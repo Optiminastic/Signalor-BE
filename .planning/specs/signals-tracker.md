@@ -45,7 +45,7 @@ No cookies, and no personal data stored.
 - **Site key:** one public, per-brand key, separate from the crawler ingest token.
   - It is public by design: it sits in page source.
   - It can be rotated (old key stops working) and switched off.
-  - It is stored hashed? No: it is public, so it is stored plainly. A short random id.
+  - It is a short random id, stored as is (it is public anyway).
 - **Ingest:** `POST /api/signals/collect/` (the request body may be sent as `text/plain` by `sendBeacon`).
   - It is **hostile by assumption.** The key must be active. The request's `Origin` (or `Referer`) host must be the brand's domain or a listed extra domain.
   - Strict schema with length caps (URL 2,048 characters, at most 20 events per batch, 16 KB body).
