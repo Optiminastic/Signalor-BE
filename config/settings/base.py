@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.apps.IntegrationsConfig",
     "apps.github_agent.apps.GithubAgentConfig",
     "apps.growth_agent.apps.GrowthAgentConfig",
+    "apps.signals.apps.SignalsConfig",
     "apps.visibility.apps.VisibilityConfig",
     "apps.recommendation.apps.RecommendationConfig",
     "apps.referrals.apps.ReferralsConfig",
