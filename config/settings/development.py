@@ -75,5 +75,7 @@ REST_FRAMEWORK = {
         "public_api_read": None,
         "public_api_write": None,
         "growth_agent": None,
+        "signals_collect_ip": None,
+        "signals_collect_site": None,
     },
 }

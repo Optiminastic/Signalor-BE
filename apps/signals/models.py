@@ -1,0 +1,113 @@
+"""Signals tracker storage (epic Feature 4). No personal data: no IP address, no user
+agent string, no cookie id. A visitor is a hash salted with a key that is deleted
+after a day, so it can't be traced back or linked across days."""
+
+from __future__ import annotations
+
+import secrets
+
+from django.db import models
+
+SITE_KEY_BYTES = 9  # 12 url-safe characters
+
+
+def new_site_key() -> str:
+    return secrets.token_urlsafe(SITE_KEY_BYTES)
+
+
+class TrackerSite(models.Model):
+    """A brand's tracker. The key is public: it sits in the brand's page source."""
+
+    organization = models.OneToOneField(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="tracker_site"
+    )
+    key = models.CharField(max_length=40, unique=True, default=new_site_key)
+    # Hosts besides the brand's own domain that may send events (e.g. a shop subdomain).
+    extra_domains = models.JSONField(default=list, blank=True)
+    is_active = models.BooleanField(default=True)
+    rotated_at = models.DateTimeField(null=True, blank=True)
+    first_event_at = models.DateTimeField(null=True, blank=True)
+    last_event_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"TrackerSite<{self.organization_id}>"
+
+
+class TrackedVisit(models.Model):
+    """One visit: the same anonymous visitor with under 30 minutes between events.
+    Attribution is decided once, from the first page of the visit."""
+
+    class Source(models.TextChoices):
+        PLACEMENT = "placement", "Tagged Signalor link"
+        BACKLINK = "backlink", "Backlink site"
+        AI = "ai", "AI engine"
+        SEARCH = "search", "Search"
+        REFERRAL = "referral", "Other site"
+        DIRECT = "direct", "Direct"
+
+    site = models.ForeignKey(TrackerSite, on_delete=models.CASCADE, related_name="visits")
+    visitor_hash = models.CharField(max_length=64)
+    started_at = models.DateTimeField()
+    last_seen_at = models.DateTimeField()
+    landing_path = models.CharField(max_length=512, blank=True, default="")
+    source = models.CharField(max_length=12, choices=Source.choices)
+    # The referring host, or the engine's name for AI visits.
+    source_detail = models.CharField(max_length=255, blank=True, default="")
+    # The ledger action credited ("growth_task:812"), or "" when none can be named.
+    action_id = models.CharField(max_length=64, blank=True, default="")
+    tagged = models.BooleanField(default=False)  # arrived through a signed placement tag
+    country = models.CharField(max_length=2, blank=True, default="")
+    device = models.CharField(max_length=10, blank=True, default="")
+    browser = models.CharField(max_length=20, blank=True, default="")
+    pageviews = models.PositiveIntegerField(default=0)
+    engaged_seconds = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["site", "started_at"]),
+            models.Index(fields=["site", "action_id", "started_at"]),
+            models.Index(fields=["site", "visitor_hash", "last_seen_at"]),
+        ]
+
+
+class TrackedPageview(models.Model):
+    visit = models.ForeignKey(TrackedVisit, on_delete=models.CASCADE, related_name="pages")
+    # The script's id for this pageview; unique, so a resent beacon is stored once.
+    event_id = models.UUIDField(unique=True)
+    path = models.CharField(max_length=512, blank=True, default="")
+    at = models.DateTimeField()
+    seconds_visible = models.PositiveIntegerField(default=0)
+    max_scroll = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["visit", "at"])]
+
+
+class TrackedDaily(models.Model):
+    """Daily totals per source and action, rebuilt from visits; kept after the raw
+    visits expire (90 days)."""
+
+    site = models.ForeignKey(TrackerSite, on_delete=models.CASCADE, related_name="daily")
+    day = models.DateField()
+    source = models.CharField(max_length=12)
+    action_id = models.CharField(max_length=64, blank=True, default="")
+    visits = models.PositiveIntegerField(default=0)
+    tagged_visits = models.PositiveIntegerField(default=0)
+    pageviews = models.PositiveIntegerField(default=0)
+    engaged_seconds = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "day", "source", "action_id"], name="signals_daily_unique"
+            )
+        ]
+        indexes = [models.Index(fields=["site", "action_id", "day"])]

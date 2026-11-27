@@ -10,8 +10,9 @@ from apps.analyzer.views._shared import _scoped_run
 from core.permissions.throttling import PollingThrottle
 
 from .ledger.adapters import ADAPTERS
-from .ledger.build import build_ledger, clamp_days, safe_citations, serialize
+from .ledger.build import Extras, build_ledger, clamp_days, safe_citations, serialize
 from .ledger.citations import citations_for
+from .traffic import traffic_by_action
 
 
 class ActionLedgerView(APIView):
@@ -38,10 +39,17 @@ class ActionLedgerView(APIView):
         since = now - timedelta(days=days)
         ledger = build_ledger(org, since, ADAPTERS)
         cited, cited_ok = safe_citations(citations_for, org, ledger.actions, since)
+        visits = traffic_by_action(org, since, now)
+        tracking = visits is not None
+        visits = visits or {}
+
+        def extras(a) -> Extras:
+            return Extras(cited=cited.get(a.id), traffic=visits.get(a.id), tracking=tracking)
+
         return Response(
             {
-                "actions": [serialize(a, now, cited.get(a.id)) for a in ledger.actions],
-                "sources": {**ledger.sources, "citations": cited_ok},
+                "actions": [serialize(a, now, extras(a)) for a in ledger.actions],
+                "sources": {**ledger.sources, "citations": cited_ok, "tracker": tracking},
                 "days": days,
             }
         )

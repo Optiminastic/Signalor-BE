@@ -222,6 +222,10 @@ REST_FRAMEWORK = {
         "user": "600/hour",
         # Cost-incurring routes (LLM, full re-analysis, auto-fix, blog gen).
         "expensive": "10/minute",
+        # Signals tracker collect endpoint (public): per visitor IP, and per site key
+        # (one request carries up to 20 events). See apps/signals/collect/throttles.py.
+        "signals_collect_ip": "120/minute",
+        "signals_collect_site": "600/minute",
         # AI chat — per-message Gemini cost; allow burst for normal convo.
         "ai_chat": "30/minute",
         # DataForSEO-backed routes (domain analytics, citation enrich,

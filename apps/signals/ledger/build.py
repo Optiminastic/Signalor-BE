@@ -12,9 +12,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from .types import STAGE_KEYS, LedgerAction, Result
+from .types import BACKLINK_KINDS, STAGE_KEYS, LedgerAction, Result
 
 if TYPE_CHECKING:
+    from apps.signals.traffic import ActionTraffic
+
     from .citations import Citations
 
 logger = logging.getLogger(__name__)
@@ -23,6 +25,16 @@ MAX_ACTIONS = 500
 # The first outcome window: before it passes there is nothing to judge yet.
 FIRST_WINDOW = timedelta(days=7)
 DEFAULT_DAYS, MIN_DAYS, MAX_DAYS = 90, 1, 365
+
+
+@dataclass(frozen=True)
+class Extras:
+    """What other signals add to one action: its citations, and its tracked visits.
+    ``tracking`` is False when the brand has no tracker sending events."""
+
+    cited: Citations | None = None
+    traffic: ActionTraffic | None = None
+    tracking: bool = False
 
 
 @dataclass(frozen=True)
@@ -107,9 +119,40 @@ def _prompts(cited: Citations | None) -> list[dict[str, Any]]:
     return [{"prompt": p, "engine": e, "at": _iso(at)} for p, e, at in cited.prompts]
 
 
-def serialize(action: LedgerAction, now: datetime, cited: Citations | None = None) -> dict[str, Any]:
+def _traffic(action: LedgerAction, extras: Extras) -> dict[str, int | None]:
+    """Visits only for backlinks, the one kind a visit can be credited to (a tag or
+    its referring site). Null when not measured, a real 0 when measured and none came."""
+    unknown: dict[str, int | None] = {
+        "clicks": None,
+        "visits": None,
+        "carts": None,
+        "orders": None,
+        "revenue": None,
+    }
+    if not extras.tracking or action.kind not in BACKLINK_KINDS or action.live_at is None:
+        return unknown
+    t = extras.traffic
+    visits = t.visits if t else 0
+    tagged = t.tagged_visits if t else 0
+    return {**unknown, "visits": visits, "clicks": tagged if action.source == "growth_task" else None}
+
+
+def _result(action: LedgerAction, now: datetime, traffic: dict[str, int | None]) -> tuple[Result, str]:
+    visits = traffic["visits"] or 0
+    if visits > 0:
+        return (
+            Result.DIRECT,
+            f"{visits} visit{'s' if visits != 1 else ''} arrived through this link (tracked on your site).",
+        )
+    return result_for(action, now)
+
+
+def serialize(action: LedgerAction, now: datetime, extras: Extras | None = None) -> dict[str, Any]:
     """The API shape, matching the frontend's SignalAction (snake_case on the wire)."""
-    result, why = result_for(action, now)
+    extras = extras or Extras()
+    cited = extras.cited
+    traffic = _traffic(action, extras)
+    result, why = _result(action, now, traffic)
     return {
         "id": action.id,
         "source": action.source,
@@ -124,8 +167,8 @@ def serialize(action: LedgerAction, now: datetime, cited: Citations | None = Non
         "stages": _stages(action, cited),
         # AI answers that cited the action's own page: prompt, engine, when.
         "citations": _prompts(cited),
-        # Not measured until the tracker exists: null, never zero.
-        "traffic": {"clicks": None, "visits": None, "carts": None, "orders": None, "revenue": None},
+        # Null when not measured, never a made-up zero.
+        "traffic": traffic,
         "result": str(result),
         "why": why,
         "windows": [],
