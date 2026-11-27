@@ -29,8 +29,8 @@ That lets a brand see which actions earn money.
 
 | # | Feature | Status | Spec | Plan | Depends On | Effort |
 |---|---------|--------|------|------|------------|--------|
-| 1 | Signals tab and action timeline (fake data) | todo | - | - | - | M |
-| 2 | Action ledger API (existing action sources) | todo | - | - | #1 | M |
+| 1 | Signals tab and action timeline (fake data) | building | - | - | - | M |
+| 2 | Action ledger API (existing action sources) | building | - | - | #1 | M |
 | 3 | Tagged links on everything Signalor creates | todo | - | - | #2 | S |
 | 4 | Owned tracker: script, ingest, visits and AI referrals | todo | - | - | #3 | L |
 | 5 | Tracker install: setup page and GitHub Agent PR | todo | - | - | #4 | S |
@@ -85,6 +85,16 @@ Each conversion is attached to its journey, and through it to the placement or A
 
 Turns the signals Signalor already collects into daily series per URL and per brand: `CrawlerHit`, prompt tracking citations (`PromptPresence`), `RankObservation`, `BrandMention`, GSC clicks and queries, and the tracker's visits and conversions.
 This is what the outcome engine reads; each series knows when it has no data, so missing data reads as unknown.
+Prompt citations are kept per prompt and per engine (ChatGPT, Gemini, Claude, Perplexity), so an action's "Cited" stage can name the exact prompts that started citing its page.
+
+### Prompt performance linked to actions (part of Features 7 and 9)
+
+The Prompts tab already shows each tracked prompt's visibility, sentiment, mentions, and per-engine results over time.
+Signals adds the missing link both ways:
+- **Outcomes → action drawer:** "Cited for 2 prompts" lists those prompts with their before vs after per engine.
+- **Prompts → prompt detail:** a "What moved this prompt" list of the actions that touched the cited page, each with its Direct / Likely / Mixed label.
+
+(Requested 2026-11-27.)
 
 ### Feature 8: Outcome engine: windows and Direct / Likely / Mixed
 
