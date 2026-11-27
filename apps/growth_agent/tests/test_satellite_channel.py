@@ -7,12 +7,15 @@ No network: the writer model, the blog store and IndexNow are faked.
 Run: python manage.py test apps.growth_agent.tests.test_satellite_channel --settings=config.settings.test
 """
 
+import html
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import parse_qs, urlparse
 
 from django.test import SimpleTestCase, override_settings
 
 from apps.analyzer.services.indexnow import SubmissionResult
+from apps.signals.tagging import resolve_placement
 
 from ..models import GrowthAction, GrowthTask
 from ..services.control import actions
@@ -117,6 +120,32 @@ class SatelliteChannelTests(ExecutionTestCase):
         self.assertIn('rel="sponsored noopener"', post["content_html"])
         self.assertEqual(post["brand_ref"], f"org:{self.pro_org.id}")
         self.assertEqual(outcome.payload["bing"], "not_sent")  # no satellite IndexNow key set
+
+    def test_the_draft_carries_a_tagged_link_for_this_task_and_keeps_brand_url_plain(self):
+        prepared = self.prepare()
+        self.assertEqual(prepared.payload["brand_url"], "https://brand-pro.com")
+        link = urlparse(prepared.payload["link_url"])
+        query = parse_qs(link.query)
+        self.assertEqual(link.netloc, "brand-pro.com")
+        self.assertEqual(query["utm_source"], ["betterversus.com"])
+        self.assertEqual(resolve_placement(query["sg"][0]), f"growth_task:{self.task.id}")
+
+    def test_the_published_link_is_the_tagged_one_and_still_sponsored(self):
+        prepared = self.prepare()
+        _, put = self.execute(prepared)
+        post = put.call_args.args[0]
+        self.assertEqual(post["content_html"].count("<a "), 1)
+        tagged = html.escape(prepared.payload["link_url"], quote=True)
+        self.assertIn(f'<a href="{tagged}" rel="sponsored noopener">', post["content_html"])
+        self.assertEqual(post["brand_url"], "https://brand-pro.com")
+
+    def test_a_payload_approved_before_tagging_keeps_its_plain_link(self):
+        prepared = self.prepare()
+        del prepared.payload["link_url"]
+        _, put = self.execute(prepared)
+        self.assertIn(
+            '<a href="https://brand-pro.com" rel="sponsored noopener">', put.call_args.args[0]["content_html"]
+        )
 
     @override_settings(SATELLITE_INDEXNOW_KEY="sat-key")
     def test_with_a_satellite_key_the_new_page_is_sent_to_bing(self):
