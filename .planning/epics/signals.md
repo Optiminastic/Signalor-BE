@@ -31,8 +31,8 @@ That lets a brand see which actions earn money.
 |---|---------|--------|------|------|------------|--------|
 | 1 | Signals tab and action timeline (fake data) | building | - | - | - | M |
 | 2 | Action ledger API (existing action sources) | building | - | - | #1 | M |
-| 3 | Tagged links on everything Signalor creates | todo | - | - | #2 | S |
-| 4 | Owned tracker: script, ingest, visits and AI referrals | todo | - | - | #3 | L |
+| 3 | Tagged links on everything Signalor creates | building | - | - | #2 | S |
+| 4 | Owned tracker: script, ingest, visits and AI referrals | building | - | - | #3 | L |
 | 5 | Tracker install: setup page and GitHub Agent PR | todo | - | - | #4 | S |
 | 6 | Conversions: add to cart, checkout, purchase | todo | - | - | #4 | M |
 | 7 | Signal adapters: per-URL time series | todo | - | - | #2 | M |
@@ -149,6 +149,9 @@ Rollups feed the Plan tab's Impact column, the Overview's AI traffic KPI and the
   - The outcome engine (Feature 8) has no open-source equivalent and is Signalor's own code.
 - **Out of scope for this epic:** session replay and heatmaps, Shopify and WordPress plugins (outside the current Signalor + GitHub App focus), and order webhooks (Stripe or Shopify), which are a follow-up for purchases the script misses.
 - **Prerequisite for search queries on backlinks:** finish the satellite GSC setup in production (`SATELLITE_GSC_ORG_SLUG`, add the 5 domains to GSC, run `mark_satellite_links_sponsored`).
+- **Operations for Feature 4 (before release):**
+  - Schedule `python manage.py run_signals_rollup` hourly (cron or the scheduler service), to rebuild daily totals and expire raw visits after 90 days.
+  - Production needs Redis as the cache (it already is), for rate limits, dedupe and the daily salt.
 - **Frontend first:** each feature should end in something visible in the dashboard. Feature 1 runs on sample data so the UI can be reviewed before the backend exists.
 - **Already in place:** `CrawlerHit` plus the crawler ingest and Next.js middleware (AI bots), `crawler_access.py` (robots policy against real visits), and the Plan tab's lag model.
 - **Backend:** `ranking-be` (Django).
