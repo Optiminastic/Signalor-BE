@@ -170,7 +170,9 @@ class ActionLedgerViewTests(_Fixtures):
         self.assertEqual(resp.status_code, 200)
         body = resp.json()
         self.assertEqual(body["days"], 90)
-        self.assertEqual(set(body["sources"]), {"growth_task", "github_fix", "auto_fix", "user_action"})
+        self.assertEqual(
+            set(body["sources"]), {"growth_task", "github_fix", "auto_fix", "user_action", "citations"}
+        )
         self.assertTrue(all(body["sources"].values()))
         [action] = body["actions"]
         self.assertEqual(
