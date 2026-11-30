@@ -114,6 +114,7 @@ class _Base(TestCase):
             mock.patch.object(run_mod, "discover_sitemap", return_value={"urls": urls, "error": ""}),
             mock.patch.object(run_mod, "fetch_robots", return_value={"allowed": allowed or {}}),
             mock.patch.object(run_mod, "fetch_html", side_effect=lambda u: pages.get(u)),
+            mock.patch.object(run_mod.time, "sleep"),
         ):
             run_mod.run_product_audit(audit.id)
         audit.refresh_from_db()
@@ -175,3 +176,82 @@ class ApiTests(_Base):
         self.assertEqual(body["pages"][0]["issues"][0]["code"], "no_schema")  # worst first
         self.assertEqual(body["top_issues"][0]["count"], 1)
         self.assertEqual(self.call("get", "products/", email="x@evil.com").status_code, 404)
+
+
+class PoliteFetchTests(SimpleTestCase):
+    """Stores behind Cloudflare answer bursts with 429; the audit waits and retries once."""
+
+    def resp(self, status, retry_after=None):
+        headers = {"content-type": "text/html; charset=utf-8"}
+        if retry_after is not None:
+            headers["retry-after"] = retry_after
+        return mock.Mock(status_code=status, headers=headers, text="<html></html>")
+
+    def test_a_429_is_retried_once_after_the_retry_after_wait(self):
+        with (
+            mock.patch.object(run_mod, "_http_get", side_effect=[self.resp(429, "3"), self.resp(200)]) as get,
+            mock.patch.object(run_mod.time, "sleep") as sleep,
+        ):
+            self.assertEqual(run_mod.fetch_html("https://b.co/products/a"), "<html></html>")
+        self.assertEqual(get.call_count, 2)
+        sleep.assert_called_once_with(3)
+
+    def test_a_long_retry_after_is_capped_and_a_second_429_raises(self):
+        with (
+            mock.patch.object(run_mod, "_http_get", side_effect=[self.resp(429, "600"), self.resp(429)]),
+            mock.patch.object(run_mod.time, "sleep") as sleep,
+        ):
+            with self.assertRaises(run_mod.RateLimited):
+                run_mod.fetch_html("https://b.co/products/a")
+        sleep.assert_called_once_with(run_mod.MAX_RETRY_WAIT)
+
+    def test_pages_are_fetched_with_a_pause_between_them(self):
+        pages = {u: page(FULL) for u in ("https://b.co/products/a", "https://b.co/products/b")}
+        with (
+            mock.patch.object(run_mod, "fetch_html", side_effect=lambda u: pages[u]),
+            mock.patch.object(run_mod.time, "sleep") as sleep,
+        ):
+            run_mod._check(list(pages), True)
+        sleep.assert_called_once_with(run_mod.FETCH_PAUSE)  # between pages, not before the first
+
+
+class RateLimitedAuditTests(_Base):
+    """Real case (the3dprintingstore.in, 2026-11-30): Shopify answered every page 429."""
+
+    def run_with(self, urls, fetch):
+        audit = ProductAudit.objects.create(organization=self.org, site_url="https://b.co")
+        with (
+            mock.patch.object(run_mod, "discover_sitemap", return_value={"urls": urls, "error": ""}),
+            mock.patch.object(run_mod, "fetch_robots", return_value={"allowed": {}}),
+            mock.patch.object(run_mod, "fetch_html", side_effect=fetch) as fetched,
+            mock.patch.object(run_mod.time, "sleep"),
+        ):
+            run_mod.run_product_audit(audit.id)
+        audit.refresh_from_db()
+        return audit, fetched.call_count
+
+    def test_three_rate_limited_pages_in_a_row_stop_the_crawl_and_say_why(self):
+        urls = [f"https://b.co/products/p{i}" for i in range(22)]
+        audit, calls = self.run_with(urls, mock.Mock(side_effect=run_mod.RateLimited("x")))
+        self.assertEqual(calls, 3)  # stopped, not 22 retries
+        self.assertEqual(audit.product_count, 0)
+        self.assertIn("Found 22 product pages, but the site rate-limited our crawler", audit.note)
+        self.assertNotIn("No product pages found", audit.note)
+
+    def test_partial_crawl_reports_how_far_it_got(self):
+        urls = [f"https://b.co/products/p{i}" for i in range(5)]
+        replies = [
+            page(FULL, body="£89.00"),
+            run_mod.RateLimited("x"),
+            run_mod.RateLimited("x"),
+            run_mod.RateLimited("x"),
+        ]
+        audit, _ = self.run_with(urls, mock.Mock(side_effect=replies))
+        self.assertEqual(audit.product_count, 1)
+        self.assertEqual(
+            audit.note, "Stopped early: the site rate-limited our crawler. 1 of 5 product pages checked."
+        )
+
+    def test_pages_that_fail_for_other_reasons_are_not_called_rate_limited(self):
+        audit, _ = self.run_with(["https://b.co/products/a"], lambda u: None)
+        self.assertEqual(audit.note, "Found 1 product page, but none could be loaded.")
