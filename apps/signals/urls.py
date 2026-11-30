@@ -1,10 +1,15 @@
 from django.urls import path
 
 from .collect.views import CollectView, ScriptView, ServerCollectView, TrackerSettingsView
-from .views import ActionLedgerView, SalesView
+from .views import ActionLedgerView, ActionWindowsView, SalesView
 
 urlpatterns = [
     path("runs/s/<str:slug>/actions/", ActionLedgerView.as_view(), name="signals-actions"),
+    path(
+        "runs/s/<str:slug>/actions/<str:action_id>/windows/",
+        ActionWindowsView.as_view(),
+        name="signals-action-windows",
+    ),
     path("runs/s/<str:slug>/sales/", SalesView.as_view(), name="signals-sales"),
     path("runs/s/<str:slug>/tracker/", TrackerSettingsView.as_view(), name="signals-tracker"),
     path("collect/", CollectView.as_view(), name="signals-collect"),
