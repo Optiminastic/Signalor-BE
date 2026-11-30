@@ -43,6 +43,9 @@ EXPIRE_AFTER = timedelta(hours=24)
 STUCK_UNSUBMITTED = timedelta(hours=1)
 CALL_TIMEOUT = 60
 NO_GOOGLE = "No Google Business listing found for your domain."
+GOOGLE_LOOKUP_FAILED = (
+    "Couldn't look up your Google listing right now. It will be tried again on the next refresh."
+)
 SNAP = ReviewSnapshot.Status
 
 
@@ -79,11 +82,9 @@ def check_can_start(org) -> None:
         raise RefreshRefused("Today's reviews budget is used up. Try again tomorrow.", "budget")
 
 
-def _google_source(org, refresh: ReviewRefresh) -> ReviewSource | None:
-    """The stored Google listing, or one looked up now (one paid live call)."""
-    source = ReviewSource.objects.filter(organization=org, kind=ReviewSource.Kind.GOOGLE).first()
-    if source is not None:
-        return source
+def _lookup_listing(org, refresh: ReviewRefresh) -> tuple[ReviewSource | None, str]:
+    """One paid live lookup. Returns (source, note): an error is never reported as
+    "not found" (2026-11-30: an out-of-credit account produced a false "not found")."""
     market = org_market(org)
     query = {
         "keyword": org.name,
@@ -91,20 +92,32 @@ def _google_source(org, refresh: ReviewRefresh) -> ReviewSource | None:
         "language_code": market.language_code,
     }
     try:
-        body = post_live(INFO_LIVE, [query], timeout=CALL_TIMEOUT, max_retries=0)
+        body = post_live(INFO_LIVE, [query], timeout=CALL_TIMEOUT, max_retries=0, check_tasks=False)
     except API_ERRORS:
-        return None
+        return None, GOOGLE_LOOKUP_FAILED
     _add_cost(refresh.id, body_cost(body))
+    status = first_task(body).get("status_code")
+    if status in NO_RESULTS:
+        return None, NO_GOOGLE
+    if status != READY:
+        return None, GOOGLE_LOOKUP_FAILED
     listing = match_listing(body, domain_of(org.url or ""))
     if listing is None:
-        return None
-    return ReviewSource.objects.create(
+        return None, NO_GOOGLE
+    source = ReviewSource.objects.create(
         organization=org,
         kind=ReviewSource.Kind.GOOGLE,
         external_id=listing.cid,
         name=listing.name,
         url=listing.url,
     )
+    return source, ""
+
+
+def _google_source(org, refresh: ReviewRefresh) -> tuple[ReviewSource | None, str]:
+    """The stored Google listing, or one looked up now."""
+    source = ReviewSource.objects.filter(organization=org, kind=ReviewSource.Kind.GOOGLE).first()
+    return (source, "") if source is not None else _lookup_listing(org, refresh)
 
 
 def _trustpilot_source(org) -> ReviewSource | None:
@@ -171,10 +184,10 @@ def run_refresh(refresh_id: int) -> None:
     """Look up sources and submit one review task per source."""
     refresh = ReviewRefresh.objects.select_related("organization").get(pk=refresh_id)
     org = refresh.organization
-    google = _google_source(org, refresh)
+    google, note = _google_source(org, refresh)
     sources = [s for s in (google, _trustpilot_source(org)) if s is not None]
-    if google is None:
-        ReviewRefresh.objects.filter(pk=refresh.pk).update(notes=[NO_GOOGLE])
+    if note:
+        ReviewRefresh.objects.filter(pk=refresh.pk).update(notes=[note])
     snapshots = [ReviewSnapshot.objects.create(refresh=refresh, source=s) for s in sources]
     for snapshot in snapshots:
         _submit(snapshot, org)

@@ -241,8 +241,31 @@ class LifecycleTests(_Base):
             return {"status_code": 20000, "tasks": [{"id": "t", "status_code": 20100, "cost": 0.001}]}
 
         with mock.patch.object(service, "post_live", side_effect=post):
-            service.start_refresh(self.org, background=False)
+            refresh = service.start_refresh(self.org, background=False)
         self.assertEqual(list(ReviewSnapshot.objects.values_list("source__kind", flat=True)), ["trustpilot"])
+        refresh.refresh_from_db()
+        # An error is never reported as "not found" (out of credit gave a false "not found").
+        self.assertEqual(refresh.notes, [service.GOOGLE_LOOKUP_FAILED])
+
+    def test_lookup_with_no_results_is_not_found(self):
+        empty = {
+            "status_code": 20000,
+            "tasks": [{"status_code": 40102, "status_message": "No Search Results.", "cost": 0.01}],
+        }
+        refresh, _ = self.refresh_with(
+            info_body=empty, google_body={}, trustpilot_body=with_items("trustpilot_get", [])
+        )
+        self.assertEqual(refresh.notes, [service.NO_GOOGLE])
+
+    def test_lookup_refused_by_the_api_is_a_failed_lookup(self):
+        refused = {
+            "status_code": 20000,
+            "tasks": [{"status_code": 40200, "status_message": "Payment Required.", "cost": 0}],
+        }
+        refresh, _ = self.refresh_with(
+            info_body=refused, google_body={}, trustpilot_body=with_items("trustpilot_get", [])
+        )
+        self.assertEqual(refresh.notes, [service.GOOGLE_LOOKUP_FAILED])
 
     @override_settings(REVIEWS_DAILY_BUDGET_USD=0.012)
     def test_budget_skips_the_rest(self):
