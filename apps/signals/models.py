@@ -297,3 +297,71 @@ class AiMentionQuestion(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["snapshot", "kind", "ai_search_volume"])]
+
+
+class ShoppingCheck(models.Model):
+    """One Google Shopping check of a brand's audited products (DataForSEO Merchant)."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="shopping_checks"
+    )
+    audit = models.ForeignKey(
+        ProductAudit, on_delete=models.SET_NULL, null=True, related_name="shopping_checks"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING, db_index=True)
+    market = models.CharField(max_length=2, default="US")
+    products_checked = models.PositiveSmallIntegerField(default=0)
+    found_count = models.PositiveSmallIntegerField(default=0)
+    undercut_count = models.PositiveSmallIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    error = models.CharField(max_length=500, blank=True, default="")
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["organization", "created_at"])]
+
+
+class ShoppingListing(models.Model):
+    """One product's Google Shopping result: found or not, price, other sellers."""
+
+    class State(models.TextChoices):
+        SEARCHING = "searching", "Waiting for the search"
+        SUBMITTING_SELLERS = "submitting", "Asking for sellers"
+        SELLERS = "sellers", "Waiting for sellers"
+        DONE = "done", "Done"
+        FAILED = "failed", "Couldn't check"
+        EXPIRED = "expired", "Timed out"
+        SKIPPED = "skipped", "Skipped (budget)"
+
+    shopping_check = models.ForeignKey(ShoppingCheck, on_delete=models.CASCADE, related_name="listings")
+    page = models.ForeignKey(ProductAuditPage, on_delete=models.CASCADE, related_name="shopping_listings")
+    keyword = models.CharField(max_length=300)
+    state = models.CharField(max_length=12, choices=State.choices, default=State.SEARCHING, db_index=True)
+    search_task_id = models.CharField(max_length=64, blank=True, default="")
+    sellers_task_id = models.CharField(max_length=64, blank=True, default="")
+    found = models.BooleanField(null=True)
+    rank = models.PositiveSmallIntegerField(null=True, blank=True)
+    price = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    price_mismatch = models.BooleanField(default=False)
+    rating = models.FloatField(null=True, blank=True)
+    reviews_count = models.PositiveIntegerField(null=True, blank=True)
+    shopping_url = models.URLField(max_length=2048, blank=True, default="")
+    product_ids = models.JSONField(default=dict, blank=True)  # product_id / data_docid / gid
+    sellers = models.JSONField(default=list, blank=True)
+    cheapest_other = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    is_cheapest = models.BooleanField(null=True)
+    competitors = models.JSONField(default=list, blank=True)
+    error = models.CharField(max_length=300, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["state", "created_at"])]

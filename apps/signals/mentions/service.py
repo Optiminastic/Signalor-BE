@@ -81,13 +81,20 @@ def brand_for(org) -> Brand:
         if run
         else []
     )
+    url = org.url or (run.url if run else "")
+    return Brand(domain_of(url), [d for d in (domain_of(u) for u in urls) if d], org_market(org, url))
+
+
+def org_market(org, url: str = "") -> Market:
+    """The brand's market, shared by AI mentions and Google Shopping: the chosen one,
+    else the site's country, else its tracker currency's, else the US."""
     config = AiMentionConfig.objects.filter(organization=org).first()
     site = TrackerSite.objects.filter(organization=org).first()
-    url = org.url or (run.url if run else "")
-    market = market_for(
-        chosen=config.market if config else "", url=url, currency=site.currency if site else ""
+    return market_for(
+        chosen=config.market if config else "",
+        url=url or org.url or "",
+        currency=site.currency if site else "",
     )
-    return Brand(domain_of(url), [d for d in (domain_of(u) for u in urls) if d], market)
 
 
 def check_can_start(org) -> None:

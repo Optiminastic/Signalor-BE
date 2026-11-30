@@ -467,6 +467,11 @@ SIGNALS_PUBLIC_API_URL = os.getenv("SIGNALS_PUBLIC_API_URL", "").rstrip("/")
 # Signals > AI mentions (DataForSEO LLM Mentions): refreshes stop for the day once
 # the day's recorded spend, across all brands, reaches this many US dollars.
 AI_MENTIONS_DAILY_BUDGET_USD = float(os.getenv("AI_MENTIONS_DAILY_BUDGET_USD", "10"))
+
+# Shopping > Google Shopping checks (DataForSEO Merchant): own daily cap, and how many
+# audited products per brand are checked (best-scoring first).
+SHOPPING_CHECKS_DAILY_BUDGET_USD = float(os.getenv("SHOPPING_CHECKS_DAILY_BUDGET_USD", "5"))
+SHOPPING_CHECK_MAX_PRODUCTS = int(os.getenv("SHOPPING_CHECK_MAX_PRODUCTS", "20"))
 BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000").rstrip("/")
 # Cloudinary-hosted with f_auto so email clients that don't render SVG
 # (Outlook etc.) get a PNG fallback automatically.

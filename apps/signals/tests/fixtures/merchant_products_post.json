@@ -1,0 +1,37 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "11300552-1710-0179-2000-5fd0a46bd9f0",
+   "status_code": 20100,
+   "status_message": "Task Created.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 0,
+   "path": [
+    "v3",
+    "merchant",
+    "google",
+    "products",
+    "task_post"
+   ],
+   "data": {
+    "api": "merchant",
+    "function": "products",
+    "keyword": "trail running shoes",
+    "location_code": 2826,
+    "language_code": "en",
+    "tag": "probe",
+    "se_type": "products",
+    "se": "google"
+   },
+   "result": null
+  }
+ ]
+}

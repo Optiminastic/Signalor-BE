@@ -2,6 +2,7 @@ from django.urls import path
 
 from .collect.views import CollectView, ScriptView, ServerCollectView, TrackerSettingsView
 from .mentions.views import AiMentionsMarketView, AiMentionsRefreshView, AiMentionsView
+from .products.google.views import GoogleShoppingStartView
 from .products.views import ProductAuditStartView, ProductAuditView
 from .views import ActionLedgerView, ActionWindowsView, SalesView
 
@@ -26,6 +27,11 @@ urlpatterns = [
         name="signals-ai-mentions-market",
     ),
     path("runs/s/<str:slug>/products/audit/", ProductAuditStartView.as_view(), name="signals-products-audit"),
+    path(
+        "runs/s/<str:slug>/products/google-shopping/",
+        GoogleShoppingStartView.as_view(),
+        name="signals-products-google-shopping",
+    ),
     path("runs/s/<str:slug>/tracker/", TrackerSettingsView.as_view(), name="signals-tracker"),
     path("collect/", CollectView.as_view(), name="signals-collect"),
     path("server/collect/", ServerCollectView.as_view(), name="signals-server-collect"),

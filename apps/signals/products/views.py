@@ -13,6 +13,7 @@ from apps.signals.models import ProductAudit
 from apps.signals.scoping import org_for
 from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
+from .google.views import google_shopping_summary
 from .run import audit_in_progress, start_product_audit
 from .score import ISSUES
 
@@ -73,7 +74,9 @@ class ProductAuditView(APIView):
         if err is not None:
             return err
         audit = ProductAudit.objects.filter(organization=org).order_by("-created_at").first()
-        return Response({"audit": _summary(audit) if audit else None})
+        return Response(
+            {"audit": _summary(audit) if audit else None, "google_shopping": google_shopping_summary(org)}
+        )
 
 
 class ProductAuditStartView(APIView):
