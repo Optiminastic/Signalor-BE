@@ -12,7 +12,7 @@ from urllib.parse import urlparse
 
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.db.models.functions import Greatest
 
 from apps.signals.models import TrackedConversion, TrackedPageview, TrackedVisit, TrackerSite
@@ -24,6 +24,8 @@ from .sources import attribute
 logger = logging.getLogger(__name__)
 
 VISIT_GAP = timedelta(minutes=30)
+# A browser pageview this soon after the server's for the same visitor and path is the same page.
+ALIAS_WINDOW = timedelta(minutes=2)
 DEDUPE_SECONDS = 24 * 3600
 BACKLINK_CACHE_SECONDS = 600
 MAX_PATH = 512
@@ -88,7 +90,7 @@ def _first_seen(event: Event, site: TrackerSite) -> bool:
         return True
 
 
-def _open_visit(site: TrackerSite, client: Client, now: datetime) -> TrackedVisit | None:
+def open_visit(site: TrackerSite, client: Client, now: datetime) -> TrackedVisit | None:
     vh = privacy.visitor_hash(privacy.daily_salt(now.date()), site.pk, client.ip, client.user_agent)
     return (
         TrackedVisit.objects.filter(site=site, visitor_hash=vh, last_seen_at__gte=now - VISIT_GAP)
@@ -99,9 +101,9 @@ def _open_visit(site: TrackerSite, client: Client, now: datetime) -> TrackedVisi
 
 def _visit(site: TrackerSite, event: Event, client: Client, now: datetime) -> TrackedVisit:
     """The visitor's open visit, or a new one credited from this first page."""
-    open_visit = _open_visit(site, client, now)
-    if open_visit:
-        return open_visit
+    existing = open_visit(site, client, now)
+    if existing:
+        return existing
     vh = privacy.visitor_hash(privacy.daily_salt(now.date()), site.pk, client.ip, client.user_agent)
     credit = attribute(event.url, event.referrer, site_host(site), backlink_hosts(site))
     return TrackedVisit.objects.create(
@@ -120,14 +122,33 @@ def _visit(site: TrackerSite, event: Event, client: Client, now: datetime) -> Tr
     )
 
 
-def _pageview(site: TrackerSite, event: Event, client: Client, now: datetime) -> bool:
+def _alias_server_pageview(visit: TrackedVisit, event: Event, path: str, now: datetime) -> bool:
+    """When the site's middleware already reported this page, link the browser's id to
+    it instead of counting the page twice. True when linked."""
+    page = (
+        TrackedPageview.objects.filter(
+            visit=visit, path=path, alias_id__isnull=True, at__gte=now - ALIAS_WINDOW
+        )
+        .order_by("-at")
+        .first()
+    )
+    if page is None:
+        return False
+    TrackedPageview.objects.filter(pk=page.pk).update(alias_id=event.id)
+    return True
+
+
+def record_pageview(
+    site: TrackerSite, event: Event, client: Client, now: datetime, *, from_server: bool = False
+) -> bool:
     visit = _visit(site, event, client, now)
+    path = urlparse(event.url).path[:MAX_PATH]
+    if not from_server and site.server_pageviews_at and _alias_server_pageview(visit, event, path, now):
+        return True
     try:
         with transaction.atomic():
             # Path only: a query string can carry emails or tokens.
-            TrackedPageview.objects.create(
-                visit=visit, event_id=event.id, path=urlparse(event.url).path[:MAX_PATH], at=now
-            )
+            TrackedPageview.objects.create(visit=visit, event_id=event.id, path=path, at=now)
     except IntegrityError:
         return False  # already stored
     TrackedVisit.objects.filter(pk=visit.pk).update(pageviews=F("pageviews") + 1, last_seen_at=now)
@@ -136,7 +157,8 @@ def _pageview(site: TrackerSite, event: Event, client: Client, now: datetime) ->
 
 def _engage(site: TrackerSite, event: Event) -> bool:
     """Seconds and scroll are cumulative for the pageview, so keep the largest seen."""
-    page = TrackedPageview.objects.filter(event_id=event.pv, visit__site=site).first() if event.pv else None
+    by_id = Q(event_id=event.pv) | Q(alias_id=event.pv)
+    page = TrackedPageview.objects.filter(by_id, visit__site=site).first() if event.pv else None
     if page is None:
         return False
     extra = max(0, event.seconds - page.seconds_visible)
@@ -154,12 +176,12 @@ def _conversion_visit(site: TrackerSite, event: Event, client: Client, now: date
     if event.pv:
         page = (
             TrackedPageview.objects.select_related("visit")
-            .filter(event_id=event.pv, visit__site=site)
+            .filter(Q(event_id=event.pv) | Q(alias_id=event.pv), visit__site=site)
             .first()
         )
         if page:
             return page.visit
-    return _open_visit(site, client, now)
+    return open_visit(site, client, now)
 
 
 def order_hash(site: TrackerSite, order_id: str) -> str:
@@ -190,7 +212,7 @@ def _conversion(site: TrackerSite, event: Event, client: Client, now: datetime) 
 
 def _store(site: TrackerSite, event: Event, client: Client, now: datetime) -> bool:
     if event.type == "pageview":
-        return _pageview(site, event, client, now)
+        return record_pageview(site, event, client, now)
     if event.type == "conversion":
         return _conversion(site, event, client, now)
     return _engage(site, event)

@@ -40,8 +40,10 @@ class InstallPiecesTests(SimpleTestCase):
 
     def test_the_middleware_reads_the_token_from_env_never_inline(self):
         source = install.crawler_middleware(API, "15", False).source
-        self.assertIn("process.env.SIGNALOR_CRAWLER_TOKEN", source)
-        self.assertIn(f"{API}/api/analyzer/crawler/ingest/", source)
+        self.assertIn("process.env.SIGNALOR_SERVER_TOKEN", source)
+        self.assertIn(f"{API}/api/signals/server/collect/", source)
+        self.assertIn("next-router-prefetch", source)
+        self.assertIn("event.waitUntil", source)
         self.assertIn("gptbot", source)
         self.assertNotIn('token: "', source)
 
@@ -76,7 +78,7 @@ class FixerTests(TestCase):
         key = TrackerSite.objects.get(organization=self.org).key
         self.assertIn(f'data-site="{key}"', paths["app/layout.tsx"].new_content)
         self.assertEqual(paths["app/layout.tsx"].sha, "abc")
-        self.assertTrue(any("SIGNALOR_CRAWLER_TOKEN" in n for n in result.notes))
+        self.assertTrue(any("SIGNALOR_SERVER_TOKEN" in n for n in result.notes))
 
     def test_an_existing_middleware_is_never_overwritten(self):
         result = self.build(
@@ -97,3 +99,31 @@ class FixerTests(TestCase):
         result = self.build({"app/layout.tsx": {"text": LAYOUT, "sha": "abc"}})
         self.assertEqual((result.edits, result.skipped), ([], [fixers.SIGNALS_TRACKING]))
         self.assertTrue(result.notes)
+
+
+class MiddlewareMatcherTests(SimpleTestCase):
+    def test_the_matcher_skips_assets_but_keeps_pages_and_robots(self):
+        """Evaluated with JavaScript's own string rules (via Node), as Next.js will read it."""
+        import json
+        import re
+        import shutil
+        import subprocess
+        from unittest import SkipTest
+
+        node = shutil.which("node")
+        if not node:
+            raise SkipTest("node is not installed")
+        source = install.crawler_middleware(API, "15", False).source
+        # The matcher's TypeScript string literal, quotes included, exactly as written.
+        line = next(ln for ln in source.splitlines() if ln.strip().startswith("matcher:"))
+        literal = line[line.index('"') : line.rindex('"') + 1]
+        paths = [
+            "/products/trail-shoe",
+            "/robots.txt",
+            "/images/hero.webp",
+            "/_next/static/c.js",
+            "/shop/apng",
+        ]
+        script = f"const re = new RegExp('^' + {literal} + '$'); console.log(JSON.stringify({json.dumps(paths)}.map(p => re.test(p))))"
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)  # noqa: S603
+        self.assertEqual(json.loads(out.stdout), [True, True, False, False, True], out.stderr)

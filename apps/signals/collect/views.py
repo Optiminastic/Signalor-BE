@@ -19,7 +19,8 @@ from core.permissions.throttling import PollingThrottle
 from . import privacy
 from .ingest import Client, allowed_origin, host_of, record
 from .payload import BadPayload, parse_batch
-from .throttles import CollectIPThrottle, CollectSiteThrottle
+from .server import parse_server_batch, record_server, server_token, site_for_token
+from .throttles import CollectIPThrottle, CollectSiteThrottle, ServerCollectThrottle
 
 SCRIPT = (Path(__file__).resolve().parent.parent / "static" / "signals" / "signalor.js").read_text(
     encoding="utf-8"
@@ -65,6 +66,29 @@ class CollectView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
+class ServerCollectView(APIView):
+    """POST /api/signals/server/collect/ - pageviews, orders and crawler hits from a
+    Next.js site's server (middleware and order-success page), with the secret server
+    token as a Bearer token. Server-reported orders are verified."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+    throttle_classes = [ServerCollectThrottle]
+    parser_classes: list = []
+
+    def post(self, request):
+        token = request.META.get("HTTP_AUTHORIZATION", "").removeprefix("Bearer ").strip()
+        site = site_for_token(token)
+        if site is None:
+            return Response({"detail": "Invalid server token."}, status=status.HTTP_401_UNAUTHORIZED)
+        try:
+            batch = parse_server_batch(request.body)
+        except BadPayload:
+            return Response(status=status.HTTP_400_BAD_REQUEST)
+        record_server(site, batch, timezone.now())
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
 class ScriptView(APIView):
     """GET /api/signals/s.js - the tracker script, cached for an hour."""
 
@@ -97,6 +121,10 @@ class TrackerSettingsView(APIView):
             {
                 "site_key": site.key,
                 "script_tag": f'<script defer src="{src}" data-site="{site.key}"></script>',
+                # Secret: for the site's server (SIGNALOR_SERVER_TOKEN), never its pages.
+                "server_token": server_token(site),
+                "server_collect_url": request.build_absolute_uri("/api/signals/server/collect/"),
+                "server_pageviews": site.server_pageviews_at is not None,
                 "domains": [host_of(run.organization.url or ""), *site.extra_domains],
                 "active": site.is_active,
                 "receiving": site.first_event_at is not None,

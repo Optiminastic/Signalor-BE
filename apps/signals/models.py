@@ -31,6 +31,8 @@ class TrackerSite(models.Model):
     currency = models.CharField(max_length=3, default=DEFAULT_CURRENCY)
     rotated_at = models.DateTimeField(null=True, blank=True)
     first_event_at = models.DateTimeField(null=True, blank=True)
+    # When the site's middleware started reporting pageviews from the server.
+    server_pageviews_at = models.DateTimeField(null=True, blank=True)
     last_event_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -82,6 +84,8 @@ class TrackedPageview(models.Model):
     visit = models.ForeignKey(TrackedVisit, on_delete=models.CASCADE, related_name="pages")
     # The script's id for this pageview; unique, so a resent beacon is stored once.
     event_id = models.UUIDField(unique=True)
+    # The browser script's id for the same page, when the server reported it first.
+    alias_id = models.UUIDField(unique=True, null=True, blank=True)
     path = models.CharField(max_length=512, blank=True, default="")
     at = models.DateTimeField()
     seconds_visible = models.PositiveIntegerField(default=0)
@@ -139,6 +143,8 @@ class TrackedConversion(models.Model):
     currency = models.CharField(max_length=3, blank=True, default="")
     # sha256(site, order id) for purchases that carry one; "" otherwise.
     order_hash = models.CharField(max_length=64, blank=True, default="")
+    # True when the store's own server reported it (not the visitor's browser).
+    verified = models.BooleanField(default=False)
     event_id = models.UUIDField(unique=True)
     at = models.DateTimeField()
     created_at = models.DateTimeField(auto_now_add=True)

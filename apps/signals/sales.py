@@ -99,6 +99,7 @@ def sales_summary(org, days: int, now: datetime, titles: dict[str, str]) -> dict
     visits = TrackedVisit.objects.filter(site=site, started_at__gte=since)
     conversions = TrackedConversion.objects.filter(site=site, visit__started_at__gte=since)
     agg = conversions.aggregate(**conversion_counts(site))
+    verified = conversions.filter(verified=True).aggregate(**conversion_counts(site))
     total_visits = visits.count()
     return {
         "currency": site.currency,
@@ -110,6 +111,9 @@ def sales_summary(org, days: int, now: datetime, titles: dict[str, str]) -> dict
             "orders": agg["orders"],
             "revenue": _money(agg["revenue"]),
             "conversion_rate": _rate(agg["orders"], total_visits),
+            # Orders the store's own server reported; the rest came from browsers.
+            "verified_orders": verified["orders"],
+            "verified_revenue": _money(verified["revenue"]),
         },
         "funnel": _funnel(site, visits, conversions),
         "by_source": _by_source(site, visits, conversions),

@@ -226,6 +226,8 @@ REST_FRAMEWORK = {
         # (one request carries up to 20 events). See apps/signals/collect/throttles.py.
         "signals_collect_ip": "120/minute",
         "signals_collect_site": "600/minute",
+        # Server-to-server collect from a site's middleware (every page request).
+        "signals_server_collect": "3000/minute",
         # AI chat — per-message Gemini cost; allow burst for normal convo.
         "ai_chat": "30/minute",
         # DataForSEO-backed routes (domain analytics, citation enrich,

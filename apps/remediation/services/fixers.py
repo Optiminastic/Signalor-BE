@@ -280,15 +280,15 @@ def _crawler_middleware_edit(client, profile, branch, api_base: str, result: Fix
     if existing:
         result.notes.append(
             f"This site already has `{existing}`, so AI-crawler reporting wasn't added automatically. "
-            "Add it by hand from Signalor (Signals > Website > Crawlers)."
+            "Add it by hand from Signalor (Signals > Outcomes, tracker card)."
         )
         return None
     mw = install.crawler_middleware(api_base, profile.get("next_version", ""), src_dir)
     result.notes.append(
-        f"To turn on AI-crawler reporting, set `{install.TOKEN_ENV}` in your hosting environment. "
-        "Copy the value from Signalor (Signals > Website > Crawlers); it is not in this pull request."
+        f"To turn on server-side visit and AI-crawler reporting, set `{install.TOKEN_ENV}` in your hosting "
+        "environment. Copy the value from Signalor (Signals > Outcomes, tracker card); it is not in this pull request."
     )
-    return FileEdit(mw.path, mw.source, "Report AI crawler visits to Signalor")
+    return FileEdit(mw.path, mw.source, "Report page requests and AI crawler visits to Signalor")
 
 
 def _apply_signals_tracking(client, profile, branch, run, result: FixResult) -> None:

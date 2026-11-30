@@ -77,5 +77,6 @@ REST_FRAMEWORK = {
         "growth_agent": None,
         "signals_collect_ip": None,
         "signals_collect_site": None,
+        "signals_server_collect": None,
     },
 }

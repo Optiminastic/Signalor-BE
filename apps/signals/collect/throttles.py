@@ -52,3 +52,14 @@ class CollectSiteThrottle(_FailOpenThrottle):
         except (ValueError, AttributeError):
             return None
         return self.cache_format % {"scope": self.scope, "ident": str(site)[:40]} if site else None
+
+
+class ServerCollectThrottle(_FailOpenThrottle):
+    """Per server token (from the Authorization header); requests without one are
+    refused by the view, so there's nothing to count."""
+
+    scope = "signals_server_collect"
+
+    def get_cache_key(self, request, view) -> str | None:
+        token = request.META.get("HTTP_AUTHORIZATION", "").removeprefix("Bearer ").strip()
+        return self.cache_format % {"scope": self.scope, "ident": token[-24:]} if token else None

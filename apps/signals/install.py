@@ -3,7 +3,7 @@ Feature 5): the visit tracker script in the root layout, and a middleware that
 reports AI crawler visits. Pure: strings in, strings out.
 
 Nothing secret is written into the customer's repo. The tracker key is public by
-design; the crawler token is read from an environment variable the owner sets.
+design; the server token is read from an environment variable the owner sets.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from dataclasses import dataclass
 from apps.analyzer.crawler_bots import AI_CRAWLERS
 
 SCRIPT_PATH = "/api/signals/s.js"
-CRAWLER_INGEST_PATH = "/api/analyzer/crawler/ingest/"
-TOKEN_ENV = "SIGNALOR_CRAWLER_TOKEN"
+SERVER_COLLECT_PATH = "/api/signals/server/collect/"
+TOKEN_ENV = "SIGNALOR_SERVER_TOKEN"
 # Next.js 16 renamed middleware.ts to proxy.ts (and the export to `proxy`).
 PROXY_SINCE_MAJOR = 16
 MIDDLEWARE_STEMS = ("middleware", "proxy")
@@ -62,32 +62,61 @@ def middleware_candidates(src_dir: bool) -> list[str]:
 _BOT_PATTERN = "|".join(needle for _key, needle, _label in AI_CRAWLERS)
 
 
+# Written into a TypeScript string, so `\\.` there becomes the regex `\.` (a literal dot).
+_MATCHER = r"/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|map|woff2?)$).*)"
+
+
 def crawler_middleware(api_base: str, version: str, src_dir: bool) -> MiddlewareFile:
-    """A middleware that reports AI crawler requests to Signalor, fire-and-forget."""
+    """A middleware that reports page requests and AI crawler visits to Signalor from
+    the server (fire-and-forget, never delaying the page)."""
     proxy = next_major(version) >= PROXY_SINCE_MAJOR
     name = "proxy" if proxy else "middleware"
-    ingest = f"{api_base.rstrip('/')}{CRAWLER_INGEST_PATH}"
-    source = f"""// {name}.ts - reports AI crawler visits to signalor.ai (fire-and-forget).
-// Set {TOKEN_ENV} in your hosting environment: copy it from Signalor (Signals > Website > Crawlers).
-import {{ NextResponse, type NextRequest }} from "next/server"
+    collect = f"{api_base.rstrip('/')}{SERVER_COLLECT_PATH}"
+    source = f"""// {name}.ts - reports page requests and AI crawler visits to signalor.ai from the server.
+// Set {TOKEN_ENV} in your hosting environment: copy it from Signalor (Signals > Outcomes, tracker card).
+import {{ NextResponse, type NextFetchEvent, type NextRequest }} from "next/server"
 
 const AI_BOTS = /{_BOT_PATTERN}/i
+const OTHER_BOTS = /bot|crawl|spider|slurp|headless|preview|monitor/i
 const TOKEN = process.env.{TOKEN_ENV}
+const COLLECT = "{collect}"
 
-export function {name}(req: NextRequest) {{
+function isPrefetch(req: NextRequest): boolean {{
+  return (
+    req.headers.has("next-router-prefetch") ||
+    req.headers.get("purpose") === "prefetch" ||
+    (req.headers.get("sec-purpose") ?? "").includes("prefetch")
+  )
+}}
+
+/** A real page view: a GET for HTML, or a client-side navigation (RSC). */
+function isPage(req: NextRequest): boolean {{
+  if (req.method !== "GET" || isPrefetch(req)) return false
+  return req.headers.has("rsc") || (req.headers.get("accept") ?? "").includes("text/html")
+}}
+
+function report(event: NextFetchEvent, payload: Record<string, string>): void {{
+  const sent = fetch(COLLECT, {{
+    method: "POST",
+    headers: {{ authorization: `Bearer ${{TOKEN}}`, "content-type": "application/json" }},
+    body: JSON.stringify({{ events: [payload] }}),
+  }}).catch(() => undefined)
+  event.waitUntil(sent)
+}}
+
+export function {name}(req: NextRequest, event: NextFetchEvent) {{
   const ua = req.headers.get("user-agent") ?? ""
   if (TOKEN && AI_BOTS.test(ua)) {{
-    void fetch("{ingest}", {{
-      method: "POST",
-      headers: {{ "content-type": "application/json" }},
-      body: JSON.stringify({{ token: TOKEN, hits: [{{ path: req.nextUrl.pathname, user_agent: ua }}] }}),
-    }}).catch(() => {{}})
+    report(event, {{ type: "crawler", path: req.nextUrl.pathname, ua }})
+  }} else if (TOKEN && !OTHER_BOTS.test(ua) && isPage(req)) {{
+    const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || (req.headers.get("x-real-ip") ?? "")
+    report(event, {{ type: "pageview", url: req.nextUrl.href, referrer: req.headers.get("referer") ?? "", ip, ua }})
   }}
   return NextResponse.next()
 }}
 
 export const config = {{
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  matcher: ["{_MATCHER}"],
 }}
 """
     return MiddlewareFile(path=f"{'src/' if src_dir else ''}{name}.ts", source=source)
