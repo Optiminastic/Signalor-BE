@@ -127,3 +127,19 @@ class MiddlewareMatcherTests(SimpleTestCase):
         script = f"const re = new RegExp('^' + {literal} + '$'); console.log(JSON.stringify({json.dumps(paths)}.map(p => re.test(p))))"
         out = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=30)  # noqa: S603
         self.assertEqual(json.loads(out.stdout), [True, True, False, False, True], out.stderr)
+
+
+class GithubStatusFrameworkTests(TestCase):
+    def test_the_status_says_which_framework_the_repo_uses(self):
+        from apps.github_agent.models import GithubInstallation
+
+        org = Organization.objects.create(name="Brand", owner_email="o@b.co", url="https://b.co")
+        run = AnalysisRun.objects.create(url="https://b.co", organization=org, email="o@b.co")
+        resp = self.client.get(f"/api/github/runs/s/{run.slug}/status/")
+        self.assertEqual(resp.json()["framework"], "")
+        GithubInstallation.objects.create(
+            organization=org, installation_id=5, repo_full_name="b/site", repo_profile={"framework": "nextjs"}
+        )
+        self.assertEqual(
+            self.client.get(f"/api/github/runs/s/{run.slug}/status/").json()["framework"], "nextjs"
+        )
