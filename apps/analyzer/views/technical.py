@@ -640,12 +640,15 @@ class CrawlerLogsView(APIView):
 
         from django.db.models import Count
         from django.db.models.functions import TruncDate
-        from django.shortcuts import get_object_or_404
         from django.utils import timezone
 
         from ..crawler_bots import BOT_LABELS
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        # Scoped: this response carries the org's ingest token, a write credential, so
+        # a verified caller must never get another brand's (404, like every scoped run).
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         org = run.organization
         if org is None:
             return Response({"detail": "Run has no organization."}, status=status.HTTP_400_BAD_REQUEST)
