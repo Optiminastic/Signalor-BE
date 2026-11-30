@@ -33,9 +33,9 @@ That lets a brand see which actions earn money.
 | 2 | Action ledger API (existing action sources) | building | - | - | #1 | M |
 | 3 | Tagged links on everything Signalor creates | building | - | - | #2 | S |
 | 4 | Owned tracker: script, ingest, visits and AI referrals | building | - | - | #3 | L |
-| 5 | Tracker install: setup page and GitHub Agent PR | todo | - | - | #4 | S |
-| 6 | Conversions: add to cart, checkout, purchase | todo | - | - | #4 | M |
-| 7 | Signal adapters: per-URL time series | todo | - | - | #2 | M |
+| 5 | Tracker install: setup page and GitHub Agent PR | building | - | - | #4 | S |
+| 6 | Conversions: add to cart, checkout, purchase | building | - | - | #4 | M |
+| 7 | Signal adapters: per-URL time series | building | - | - | #2 | M |
 | 8 | Outcome engine: windows and Direct / Likely / Mixed | todo | - | - | #6, #7 | M |
 | 9 | Outcome UI and rollups (Plan, Overview, weekly report) | todo | - | - | #8 | M |
 
