@@ -9,9 +9,11 @@ from rest_framework.views import APIView
 from apps.analyzer.views._shared import _scoped_run
 from core.permissions.throttling import PollingThrottle
 
-from .ledger.adapters import ADAPTERS
+from .collect.ingest import ALL_TIME
+from .ledger.adapters import ADAPTERS, growth_actions
 from .ledger.build import Extras, build_ledger, clamp_days, safe_citations, serialize
 from .ledger.citations import citations_for
+from .sales import clamp_sales_days, sales_summary
 from .traffic import ai_visits, traffic_by_action
 
 
@@ -55,3 +57,23 @@ class ActionLedgerView(APIView):
                 "days": days,
             }
         )
+
+
+class SalesView(APIView):
+    """GET /api/signals/runs/s/<slug>/sales/?days=30 - Shopping > Insights: carts,
+    checkouts, orders and revenue from tracked visits, by source and by action.
+    Scoped like every run endpoint; null totals without a tracker."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        org = run.organization
+        if org is None:
+            return Response({"detail": "Run has no organization."}, status=status.HTTP_400_BAD_REQUEST)
+        days = clamp_sales_days(request.query_params.get("days"))
+        titles = {a.id: a.title for a in growth_actions(org, ALL_TIME)}
+        return Response({"sales": sales_summary(org, days, timezone.now(), titles), "days": days})

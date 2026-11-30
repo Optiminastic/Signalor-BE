@@ -17,8 +17,8 @@ from django.db import transaction
 from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
-from apps.signals.models import TrackedDaily, TrackedVisit, TrackerSite
-from apps.signals.traffic import RAW_RETENTION
+from apps.signals.models import TrackedConversion, TrackedDaily, TrackedVisit, TrackerSite
+from apps.signals.traffic import RAW_RETENTION, conversion_counts
 
 
 def rebuild_day(site: TrackerSite, day: date) -> int:
@@ -36,6 +36,14 @@ def rebuild_day(site: TrackerSite, day: date) -> int:
             engaged=Sum("engaged_seconds"),
         )
     )
+    sold = {
+        (c["visit__source"], c["visit__action_id"]): c
+        for c in TrackedConversion.objects.filter(
+            site=site, visit__started_at__gte=start, visit__started_at__lt=start + timedelta(days=1)
+        )
+        .values("visit__source", "visit__action_id")
+        .annotate(**conversion_counts(site))
+    }
     daily = [
         TrackedDaily(
             site=site,
@@ -46,6 +54,7 @@ def rebuild_day(site: TrackerSite, day: date) -> int:
             tagged_visits=r["tagged"],
             pageviews=r["pageviews"] or 0,
             engaged_seconds=r["engaged"] or 0,
+            **_commerce(sold.get((r["source"], r["action_id"]))),
         )
         for r in rows
     ]
@@ -53,6 +62,17 @@ def rebuild_day(site: TrackerSite, day: date) -> int:
         TrackedDaily.objects.filter(site=site, day=day).delete()
         TrackedDaily.objects.bulk_create(daily)
     return len(daily)
+
+
+def _commerce(c: dict | None) -> dict:
+    if not c:
+        return {}
+    return {
+        "carts": c["carts"],
+        "checkouts": c["checkouts"],
+        "orders": c["orders"],
+        "revenue": c["revenue"] or 0,
+    }
 
 
 def expire_raw(now: datetime) -> int:

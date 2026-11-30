@@ -7,7 +7,7 @@ import vm from 'node:vm'
 
 const SOURCE = readFileSync(new URL('../../static/signals/signalor.js', import.meta.url), 'utf8')
 
-function browser({ dnt = '0', gpc = false, site = 'abcd1234', href = 'https://brand.co.uk/', referrer = 'https://chatgpt.com/' } = {}) {
+function browser({ dnt = '0', gpc = false, site = 'abcd1234', href = 'https://brand.co.uk/', referrer = 'https://chatgpt.com/', dataLayer } = {}) {
   const sent = []
   const listeners = {}
   const on = (name, fn) => (listeners[name] = fn)
@@ -27,6 +27,7 @@ function browser({ dnt = '0', gpc = false, site = 'abcd1234', href = 'https://br
     crypto: { randomUUID: () => crypto.randomUUID() },
     history: { pushState: (_s, _t, url) => (location.href = url) },
     addEventListener: on,
+    dataLayer,
   }
   const navigator = {
     doNotTrack: dnt,
@@ -36,6 +37,8 @@ function browser({ dnt = '0', gpc = false, site = 'abcd1234', href = 'https://br
   vm.runInNewContext(SOURCE, { window, document, navigator, URL, JSON, Math, Date })
   return { sent, listeners, window, document }
 }
+
+const conversions = sent => sent.flatMap(b => b.events).filter(e => e.type === 'conversion')
 
 test('a page load sends one pageview with the site key and outside referrer', () => {
   const { sent } = browser()
@@ -71,4 +74,34 @@ test('hiding the page sends engagement with the deepest scroll', () => {
   assert.equal(engage.type, 'engage')
   assert.equal(engage.scroll, 50)
   assert.ok(engage.seconds >= 0)
+})
+
+test('a purchase already in the dataLayer is sent, tied to the pageview', () => {
+  const dataLayer = [{ event: 'purchase', ecommerce: { transaction_id: 'T-1042', value: 49.99, currency: 'GBP' } }]
+  const { sent } = browser({ dataLayer })
+  const [c] = conversions(sent)
+  assert.deepEqual([c.name, c.value, c.currency, c.order], ['purchase', 49.99, 'GBP', 'T-1042'])
+  assert.equal(c.pv, sent[0].events[0].id)
+})
+
+test('later pushes and the gtag format are caught; other events are ignored', () => {
+  const { sent, window } = browser({ dataLayer: [] })
+  window.dataLayer.push({ event: 'add_to_cart', ecommerce: { value: '19.50', currency: 'gbp' } })
+  window.dataLayer.push(['event', 'begin_checkout', { value: 69, currency: 'GBP' }])
+  window.dataLayer.push({ event: 'page_view' }, { ecommerce: null })
+  assert.deepEqual(conversions(sent).map(c => [c.name, c.value]), [['cart', 19.5], ['checkout', 69]])
+})
+
+test('signalor.track works without GA4, and bad values are cleaned instead of breaking the batch', () => {
+  const { sent, window } = browser()
+  window.signalor.track('purchase', { value: 'abc', currency: 'pounds', order_id: 'x'.repeat(100) })
+  window.signalor.track('refund', { value: 5 })
+  const [c] = conversions(sent)
+  assert.deepEqual([c.name, c.value, c.currency, c.order.length], ['purchase', 0, '', 64])
+  assert.equal(conversions(sent).length, 1)
+})
+
+test('nothing is sent under do not track, conversions included', () => {
+  const { sent } = browser({ dnt: '1', dataLayer: [{ event: 'purchase', ecommerce: { value: 10 } }] })
+  assert.equal(sent.length, 0)
 })

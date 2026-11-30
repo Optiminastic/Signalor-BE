@@ -84,4 +84,45 @@
   w.addEventListener('pagehide', engage)
 
   pageview()
+
+  // --- Conversions: the store's GA4 ecommerce events, and signalor.track() ---
+  var CONVERSIONS = { add_to_cart: 'cart', begin_checkout: 'checkout', purchase: 'purchase' }
+  var MAX_VALUE = 1000000
+
+  function conversion(name, data) {
+    data = data || {}
+    var value = Number(data.value)
+    var currency = typeof data.currency === 'string' && /^[A-Za-z]{3}$/.test(data.currency) ? data.currency : ''
+    send([{
+      id: uuid(),
+      type: 'conversion',
+      name: name,
+      pv: page ? page.id : null,
+      value: isFinite(value) && value > 0 ? Math.min(value, MAX_VALUE) : 0,
+      currency: currency,
+      order: String(data.transaction_id || data.order_id || '').slice(0, 64),
+    }])
+  }
+
+  // dataLayer.push({ event: 'purchase', ecommerce: {...} }) or gtag('event', 'purchase', {...}).
+  function fromDataLayer(entry) {
+    if (!entry || typeof entry !== 'object') return
+    var name = entry.event ? CONVERSIONS[entry.event] : entry[0] === 'event' && CONVERSIONS[entry[1]]
+    if (name) conversion(name, entry.event ? entry.ecommerce || entry : entry[2])
+  }
+
+  var layer = (w.dataLayer = w.dataLayer || [])
+  for (var i = 0; i < layer.length; i++) fromDataLayer(layer[i])
+  var layerPush = layer.push
+  layer.push = function () {
+    for (var j = 0; j < arguments.length; j++) fromDataLayer(arguments[j])
+    return layerPush.apply(layer, arguments)
+  }
+
+  // For stores without GA4 ecommerce: signalor.track('purchase', { value: 49.99, currency: 'GBP', order_id: '1042' })
+  w.signalor = {
+    track: function (name, data) {
+      if (name === 'cart' || name === 'checkout' || name === 'purchase') conversion(name, data)
+    },
+  }
 })(window, document, navigator)

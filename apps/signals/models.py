@@ -9,6 +9,8 @@ import secrets
 from django.db import models
 
 SITE_KEY_BYTES = 9  # 12 url-safe characters
+DEFAULT_CURRENCY = "GBP"
+MONEY = {"max_digits": 12, "decimal_places": 2}
 
 
 def new_site_key() -> str:
@@ -25,6 +27,8 @@ class TrackerSite(models.Model):
     # Hosts besides the brand's own domain that may send events (e.g. a shop subdomain).
     extra_domains = models.JSONField(default=list, blank=True)
     is_active = models.BooleanField(default=True)
+    # Revenue sums only conversions in this currency; no exchange rates are guessed.
+    currency = models.CharField(max_length=3, default=DEFAULT_CURRENCY)
     rotated_at = models.DateTimeField(null=True, blank=True)
     first_event_at = models.DateTimeField(null=True, blank=True)
     last_event_at = models.DateTimeField(null=True, blank=True)
@@ -101,6 +105,11 @@ class TrackedDaily(models.Model):
     tagged_visits = models.PositiveIntegerField(default=0)
     pageviews = models.PositiveIntegerField(default=0)
     engaged_seconds = models.PositiveIntegerField(default=0)
+    carts = models.PositiveIntegerField(default=0)
+    checkouts = models.PositiveIntegerField(default=0)
+    orders = models.PositiveIntegerField(default=0)
+    # In the site's currency at rebuild time.
+    revenue = models.DecimalField(default=0, **MONEY)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -111,3 +120,36 @@ class TrackedDaily(models.Model):
             )
         ]
         indexes = [models.Index(fields=["site", "action_id", "day"])]
+
+
+class TrackedConversion(models.Model):
+    """Add to cart, checkout or purchase, attached to the visit it happened in. The
+    store's order id is never stored: only a salted hash, to skip a repeated purchase
+    (a reloaded thank-you page)."""
+
+    class Kind(models.TextChoices):
+        CART = "cart", "Add to cart"
+        CHECKOUT = "checkout", "Checkout"
+        PURCHASE = "purchase", "Purchase"
+
+    site = models.ForeignKey(TrackerSite, on_delete=models.CASCADE, related_name="conversions")
+    visit = models.ForeignKey(TrackedVisit, on_delete=models.CASCADE, related_name="conversions")
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    value = models.DecimalField(default=0, **MONEY)
+    currency = models.CharField(max_length=3, blank=True, default="")
+    # sha256(site, order id) for purchases that carry one; "" otherwise.
+    order_hash = models.CharField(max_length=64, blank=True, default="")
+    event_id = models.UUIDField(unique=True)
+    at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "order_hash"],
+                condition=~models.Q(order_hash=""),
+                name="signals_conversion_order_once",
+            )
+        ]
+        indexes = [models.Index(fields=["site", "kind", "at"]), models.Index(fields=["visit"])]

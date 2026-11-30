@@ -121,10 +121,10 @@ def _prompts(cited: Citations | None) -> list[dict[str, Any]]:
     return [{"prompt": p, "engine": e, "at": _iso(at)} for p, e, at in cited.prompts]
 
 
-def _traffic(action: LedgerAction, extras: Extras) -> dict[str, int | None]:
+def _traffic(action: LedgerAction, extras: Extras) -> dict[str, int | float | None]:
     """Visits only for backlinks, the one kind a visit can be credited to (a tag or
     its referring site). Null when not measured, a real 0 when measured and none came."""
-    unknown: dict[str, int | None] = {
+    unknown: dict[str, int | float | None] = {
         "clicks": None,
         "visits": None,
         "carts": None,
@@ -134,17 +134,34 @@ def _traffic(action: LedgerAction, extras: Extras) -> dict[str, int | None]:
     if not extras.tracking or action.kind not in BACKLINK_KINDS or action.live_at is None:
         return unknown
     t = extras.traffic
-    visits = t.visits if t else 0
-    tagged = t.tagged_visits if t else 0
-    return {**unknown, "visits": visits, "clicks": tagged if action.source == "growth_task" else None}
+    if t is None:
+        return {
+            **unknown,
+            "visits": 0,
+            "clicks": 0 if action.source == "growth_task" else None,
+            "carts": 0,
+            "orders": 0,
+            "revenue": 0,
+        }
+    return {
+        "clicks": t.tagged_visits if action.source == "growth_task" else None,
+        "visits": t.visits,
+        "carts": t.carts,
+        "orders": t.orders,
+        "revenue": float(round(t.revenue, 2)),
+    }
 
 
-def _result(action: LedgerAction, now: datetime, traffic: dict[str, int | None]) -> tuple[Result, str]:
+def _result(
+    action: LedgerAction, now: datetime, traffic: dict[str, int | float | None]
+) -> tuple[Result, str]:
     visits = traffic["visits"] or 0
+    orders = traffic["orders"] or 0
     if visits > 0:
+        sold = f", {orders} of them ordered" if orders else ""
         return (
             Result.DIRECT,
-            f"{visits} visit{'s' if visits != 1 else ''} arrived through this link (tracked on your site).",
+            f"{visits} visit{'s' if visits != 1 else ''} arrived through this link{sold} (tracked on your site).",
         )
     return result_for(action, now)
 

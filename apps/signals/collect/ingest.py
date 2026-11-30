@@ -3,9 +3,11 @@ the site, origin and user agent accepted by the view."""
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from urllib.parse import urlparse
 
 from django.core.cache import cache
@@ -13,7 +15,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.db.models.functions import Greatest
 
-from apps.signals.models import TrackedPageview, TrackedVisit, TrackerSite
+from apps.signals.models import TrackedConversion, TrackedPageview, TrackedVisit, TrackerSite
 
 from . import privacy
 from .payload import Batch, Event
@@ -86,16 +88,21 @@ def _first_seen(event: Event, site: TrackerSite) -> bool:
         return True
 
 
-def _visit(site: TrackerSite, event: Event, client: Client, now: datetime) -> TrackedVisit:
-    """The visitor's open visit, or a new one credited from this first page."""
+def _open_visit(site: TrackerSite, client: Client, now: datetime) -> TrackedVisit | None:
     vh = privacy.visitor_hash(privacy.daily_salt(now.date()), site.pk, client.ip, client.user_agent)
-    open_visit = (
+    return (
         TrackedVisit.objects.filter(site=site, visitor_hash=vh, last_seen_at__gte=now - VISIT_GAP)
         .order_by("-last_seen_at")
         .first()
     )
+
+
+def _visit(site: TrackerSite, event: Event, client: Client, now: datetime) -> TrackedVisit:
+    """The visitor's open visit, or a new one credited from this first page."""
+    open_visit = _open_visit(site, client, now)
     if open_visit:
         return open_visit
+    vh = privacy.visitor_hash(privacy.daily_salt(now.date()), site.pk, client.ip, client.user_agent)
     credit = attribute(event.url, event.referrer, site_host(site), backlink_hosts(site))
     return TrackedVisit.objects.create(
         site=site,
@@ -142,14 +149,60 @@ def _engage(site: TrackerSite, event: Event) -> bool:
     return True
 
 
+def _conversion_visit(site: TrackerSite, event: Event, client: Client, now: datetime) -> TrackedVisit | None:
+    """The visit a conversion belongs to: its pageview's, else the visitor's open one."""
+    if event.pv:
+        page = (
+            TrackedPageview.objects.select_related("visit")
+            .filter(event_id=event.pv, visit__site=site)
+            .first()
+        )
+        if page:
+            return page.visit
+    return _open_visit(site, client, now)
+
+
+def order_hash(site: TrackerSite, order_id: str) -> str:
+    """The order id is never stored; this hash only lets a repeated purchase be skipped."""
+    return hashlib.sha256(f"{site.pk}|{order_id}".encode()).hexdigest() if order_id else ""
+
+
+def _conversion(site: TrackerSite, event: Event, client: Client, now: datetime) -> bool:
+    visit = _conversion_visit(site, event, client, now)
+    if visit is None or event.name is None:
+        return False  # no visit to credit it to (the script loaded too late)
+    try:
+        with transaction.atomic():
+            TrackedConversion.objects.create(
+                site=site,
+                visit=visit,
+                kind=event.name,
+                value=Decimal(str(round(event.value, 2))),
+                currency=event.currency.upper(),
+                order_hash=order_hash(site, event.order) if event.name == "purchase" else "",
+                event_id=event.id,
+                at=now,
+            )
+    except IntegrityError:
+        return False  # this event, or this order, is already counted
+    return True
+
+
+def _store(site: TrackerSite, event: Event, client: Client, now: datetime) -> bool:
+    if event.type == "pageview":
+        return _pageview(site, event, client, now)
+    if event.type == "conversion":
+        return _conversion(site, event, client, now)
+    return _engage(site, event)
+
+
 def record(site: TrackerSite, batch: Batch, client: Client, now: datetime) -> int:
     """Store the batch; returns how many events were stored."""
     stored = 0
     for event in batch.events:
         if not _first_seen(event, site):
             continue
-        ok = _pageview(site, event, client, now) if event.type == "pageview" else _engage(site, event)
-        stored += int(ok)
+        stored += int(_store(site, event, client, now))
     if stored:
         TrackerSite.objects.filter(pk=site.pk, first_event_at__isnull=True).update(first_event_at=now)
         TrackerSite.objects.filter(pk=site.pk).update(last_event_at=now)
