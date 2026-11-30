@@ -67,7 +67,8 @@ def _collect_edits(client, profile: dict, run, finding_codes: list[str]):
     agent_codes = [c for c in finding_codes if c not in fixers.SUPPORTED_FINDINGS]
 
     result = fixers.build_edits(client, profile, run, det) if det else fixers.FixResult()
-    reasoning: list[str] = []
+    # Deterministic fixers' notes (e.g. a manual step) belong in the PR description.
+    reasoning: list[str] = list(result.notes)
 
     for code in agent_codes:
         rec = Recommendation.objects.filter(analysis_run=run, finding_code=code).first()
@@ -161,11 +162,7 @@ def _fix_context(run, codes: list[str], is_content: bool) -> pr_format.FixContex
     """
     from apps.analyzer.models import Recommendation, UserAction
 
-    rec = (
-        Recommendation.objects.filter(analysis_run=run, finding_code__in=codes).first()
-        if codes
-        else None
-    )
+    rec = Recommendation.objects.filter(analysis_run=run, finding_code__in=codes).first() if codes else None
     action = (
         UserAction.objects.filter(analysis_run=run, recommendation=rec).only("id", "title").first()
         if rec
@@ -180,7 +177,10 @@ def _fix_context(run, codes: list[str], is_content: bool) -> pr_format.FixContex
     return pr_format.FixContext(
         site_url=run.url,
         pillar=getattr(rec, "pillar", "") or "",
-        headline=getattr(rec, "title", "") or (getattr(action, "title", "") or ""),
+        # No recommendation (e.g. a deterministic install): name the fix, not its code.
+        headline=getattr(rec, "title", "")
+        or getattr(action, "title", "")
+        or (fixers.SUPPORTED_FINDINGS.get(codes[0], "") if codes else ""),
         finding_codes=codes,
         task_url=task_url,
         task_label=getattr(action, "title", "") or getattr(rec, "title", "") or "",

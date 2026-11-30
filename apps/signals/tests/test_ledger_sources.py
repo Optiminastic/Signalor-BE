@@ -172,9 +172,10 @@ class ActionLedgerViewTests(_Fixtures):
         self.assertEqual(body["days"], 90)
         sources = body["sources"]
         self.assertEqual(
-            set(sources), {"growth_task", "github_fix", "auto_fix", "user_action", "citations", "tracker"}
+            set(sources),
+            {"growth_task", "github_fix", "auto_fix", "user_action", "tracker", "citations", "visits"},
         )
-        self.assertFalse(sources.pop("tracker"))  # no tracker installed for this brand
+        self.assertFalse(sources.pop("visits"))  # no tracker sending visits for this brand
         self.assertTrue(all(sources.values()))
         [action] = body["actions"]
         self.assertEqual(

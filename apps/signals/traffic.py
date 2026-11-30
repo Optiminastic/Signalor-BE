@@ -56,3 +56,26 @@ def traffic_by_action(org, since: datetime, now: datetime) -> dict[str, ActionTr
             t.visits += old.visits
             t.tagged_visits += old.tagged_visits
     return totals
+
+
+def ai_visits(org, since: datetime, now: datetime) -> dict | None:
+    """Visits from AI answers that sent people to the site (any page, not only an
+    action's): the total and the split per engine. None when no tracker is sending."""
+    site = TrackerSite.objects.filter(organization=org, is_active=True, first_event_at__isnull=False).first()
+    if site is None:
+        return None
+    raw_since = max(since, now - RAW_RETENTION)
+    rows = (
+        TrackedVisit.objects.filter(site=site, source="ai", started_at__gte=raw_since)
+        .values("source_detail")
+        .annotate(n=Count("id"))
+        .order_by("-n")
+    )
+    by_engine = [{"engine": r["source_detail"], "visits": r["n"]} for r in rows]
+    total = sum(e["visits"] for e in by_engine)
+    if since < raw_since:
+        older = TrackedDaily.objects.filter(
+            site=site, source="ai", day__gte=since.date(), day__lt=raw_since.date()
+        )
+        total += older.aggregate(n=Sum("visits"))["n"] or 0
+    return {"total": total, "by_engine": by_engine}

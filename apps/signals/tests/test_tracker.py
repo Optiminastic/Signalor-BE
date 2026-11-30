@@ -178,7 +178,9 @@ class SettingsAndLedgerTests(_Tracker):
         )
 
     def ledger_action(self):
-        return self.get(f"/api/signals/runs/s/{self.run.slug}/actions/").json()["actions"][0]
+        """The backlink action (the tracker install is listed as its own action too)."""
+        actions = self.get(f"/api/signals/runs/s/{self.run.slug}/actions/").json()["actions"]
+        return next(a for a in actions if a["id"].startswith("growth_task:"))
 
     def test_backlink_visits_fill_the_ledger_and_make_it_direct(self):
         task = self.satellite_task()

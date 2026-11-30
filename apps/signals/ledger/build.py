@@ -71,6 +71,8 @@ def build_ledger(org: Any, since: datetime, adapters: Mapping[str, Any]) -> Ledg
 
 _NOT_LIVE = {
     "open": "The pull request is open, waiting to be merged.",
+    "pr_open": "The install pull request is open. Merge it and visits start arriving.",
+    "awaiting_install": "Add the tracker to your site (the card above) to start measuring visits.",
 }
 
 

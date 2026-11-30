@@ -12,7 +12,7 @@ from core.permissions.throttling import PollingThrottle
 from .ledger.adapters import ADAPTERS
 from .ledger.build import Extras, build_ledger, clamp_days, safe_citations, serialize
 from .ledger.citations import citations_for
-from .traffic import traffic_by_action
+from .traffic import ai_visits, traffic_by_action
 
 
 class ActionLedgerView(APIView):
@@ -49,7 +49,9 @@ class ActionLedgerView(APIView):
         return Response(
             {
                 "actions": [serialize(a, now, extras(a)) for a in ledger.actions],
-                "sources": {**ledger.sources, "citations": cited_ok, "tracker": tracking},
+                "sources": {**ledger.sources, "citations": cited_ok, "visits": tracking},
+                # Visits from AI answers that recommended the brand (null when no tracker).
+                "summary": {"ai_visits": ai_visits(org, since, now)},
                 "days": days,
             }
         )

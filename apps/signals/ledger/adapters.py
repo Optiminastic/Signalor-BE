@@ -17,6 +17,7 @@ from apps.analyzer.models import GeoImprovement, Recommendation, UserAction
 from apps.github_agent.models import GithubFixJob
 from apps.growth_agent.models import GrowthTask
 from apps.organizations.models import Organization
+from apps.signals.models import TrackerSite
 
 from .types import Actor, Kind, LedgerAction
 
@@ -81,13 +82,16 @@ def _fix_title(job: GithubFixJob, titles: dict[int, str]) -> str:
 
 def github_actions(org: Organization, since: datetime) -> list[LedgerAction]:
     """Fix PRs that were opened (proposed, not live) or merged (live)."""
-    jobs = list(
-        GithubFixJob.objects.filter(
+    jobs = [
+        j
+        for j in GithubFixJob.objects.filter(
             installation__organization=org,
             status__in=[GithubFixJob.Status.OPEN, GithubFixJob.Status.MERGED],
             created_at__gte=since,
         )
-    )
+        # The tracker install PR is shown as the tracker action instead (tracker_actions).
+        if TRACKING_FIX not in (j.finding_codes or [])
+    ]
     rec_ids = {j.recommendation_id for j in jobs if j.recommendation_id}
     titles = dict(Recommendation.objects.filter(id__in=rec_ids).values_list("id", "title"))
     actions = []
@@ -177,9 +181,55 @@ def client_actions(org: Organization, since: datetime) -> list[LedgerAction]:
     ]
 
 
+# --- Signals tracker install -------------------------------------------------------
+
+TRACKING_FIX = "signals_tracking_missing"
+
+
+def _install_job(org: Organization) -> GithubFixJob | None:
+    """The latest open or merged GitHub PR that installs the tracker, if any."""
+    jobs = GithubFixJob.objects.filter(
+        installation__organization=org,
+        status__in=[GithubFixJob.Status.OPEN, GithubFixJob.Status.MERGED],
+    ).order_by("-id")
+    return next((j for j in jobs if TRACKING_FIX in (j.finding_codes or [])), None)
+
+
+def _tracker_status(live: bool, job: GithubFixJob | None) -> str:
+    if live:
+        return "receiving"
+    return "pr_open" if job and job.status == GithubFixJob.Status.OPEN else "awaiting_install"
+
+
+def tracker_actions(org: Organization, since: datetime) -> list[LedgerAction]:
+    """Installing visit tracking is an action too: waiting until the first visit
+    arrives, live from then. Listed while pending, and in the window once live."""
+    site = TrackerSite.objects.filter(organization=org).first()
+    if site is None or (site.first_event_at and site.first_event_at < since):
+        return []
+    job = _install_job(org)
+    live = site.first_event_at
+    return [
+        LedgerAction(
+            source="tracker",
+            source_id=site.id,
+            kind=Kind.TECHNICAL_FIX,
+            title="Install Signalor visit tracking",
+            actor=Actor.SIGNALOR if job else Actor.CLIENT,
+            status=_tracker_status(bool(live), job),
+            at=job.created_at if job else site.created_at,
+            live_at=live,
+            live_detail="First visit received" if live else None,
+            target_url=org.url or "",
+            evidence_url=job.pr_url if job else "",
+        )
+    ]
+
+
 ADAPTERS: dict[str, Adapter] = {
     "growth_task": growth_actions,
     "github_fix": github_actions,
     "auto_fix": auto_fix_actions,
     "user_action": client_actions,
+    "tracker": tracker_actions,
 }

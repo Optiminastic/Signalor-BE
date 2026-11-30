@@ -22,7 +22,11 @@ SUPPORTED_FINDINGS: dict[str, str] = {
     "no_jsonld": "Add JSON-LD structured data",
     "no_organization_schema": "Add Organization schema",
     "no_canonical": "Add canonical URL",
+    # Signals epic Feature 5: the visit tracker in the root layout + AI-crawler middleware.
+    "signals_tracking_missing": "Install Signalor visit and AI-crawler tracking",
 }
+
+SIGNALS_TRACKING = "signals_tracking_missing"
 
 _LAYOUT_FINDINGS = {"no_jsonld", "no_organization_schema", "no_canonical"}
 
@@ -45,6 +49,8 @@ class FixResult:
     edits: list[FileEdit] = field(default_factory=list)
     applied: list[str] = field(default_factory=list)  # finding codes turned into edits
     skipped: list[str] = field(default_factory=list)  # supported but already-done / not-applicable
+    # Plain-language notes for the PR description (e.g. a manual step the owner must do).
+    notes: list[str] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -207,6 +213,10 @@ def build_edits(client, profile: dict, run, finding_codes: list[str]) -> FixResu
     if layout_codes:
         _apply_layout_edits(client, profile, branch, brand, url, layout_codes, result)
 
+    # 4. Signals tracking (layout script + crawler middleware, one PR)
+    if SIGNALS_TRACKING in codes:
+        _apply_signals_tracking(client, profile, branch, run, result)
+
     return result
 
 
@@ -244,3 +254,64 @@ def _apply_layout_edits(client, profile, branch, brand, url, layout_codes, resul
 
     if summaries:
         result.edits.append(FileEdit(layout, src, f"Add {' + '.join(summaries)} to root layout", f["sha"]))
+
+
+# --------------------------------------------------------------------------- #
+# Signals tracking (epic Feature 5)
+# --------------------------------------------------------------------------- #
+def _tracker_layout_edit(client, profile, branch, site_key: str, api_base: str) -> FileEdit | None:
+    from apps.signals import install
+
+    layout = profile.get("layout_path")
+    f = client.get_file(layout, ref=branch) if layout else None
+    new = install.inject_tracker_into_layout(f["text"], install.script_tag(api_base, site_key)) if f else None
+    return (
+        FileEdit(layout, new, "Add the Signalor visit tracker to the root layout", f["sha"]) if new else None
+    )
+
+
+def _crawler_middleware_edit(client, profile, branch, api_base: str, result: FixResult) -> FileEdit | None:
+    """A new middleware, unless the site already has one: merging into someone's own
+    middleware isn't safe to automate, so that becomes a note instead."""
+    from apps.signals import install
+
+    src_dir = (profile.get("layout_path") or "").startswith("src/")
+    existing = next((p for p in install.middleware_candidates(src_dir) if client.get_file(p, ref=branch)), "")
+    if existing:
+        result.notes.append(
+            f"This site already has `{existing}`, so AI-crawler reporting wasn't added automatically. "
+            "Add it by hand from Signalor (Signals > Website > Crawlers)."
+        )
+        return None
+    mw = install.crawler_middleware(api_base, profile.get("next_version", ""), src_dir)
+    result.notes.append(
+        f"To turn on AI-crawler reporting, set `{install.TOKEN_ENV}` in your hosting environment. "
+        "Copy the value from Signalor (Signals > Website > Crawlers); it is not in this pull request."
+    )
+    return FileEdit(mw.path, mw.source, "Report AI crawler visits to Signalor")
+
+
+def _apply_signals_tracking(client, profile, branch, run, result: FixResult) -> None:
+    from django.conf import settings
+
+    from apps.signals.models import TrackerSite
+
+    api_base = getattr(settings, "SIGNALS_PUBLIC_API_URL", "")
+    org = getattr(run, "organization", None)
+    if not api_base or org is None:
+        result.skipped.append(SIGNALS_TRACKING)
+        result.notes.append(
+            "Signals tracking isn't configured on this Signalor server yet (SIGNALS_PUBLIC_API_URL)."
+        )
+        return
+    site, _ = TrackerSite.objects.get_or_create(organization=org)
+    edits = [
+        e
+        for e in (
+            _tracker_layout_edit(client, profile, branch, site.key, api_base),
+            _crawler_middleware_edit(client, profile, branch, api_base, result),
+        )
+        if e
+    ]
+    result.edits.extend(edits)
+    (result.applied if edits else result.skipped).append(SIGNALS_TRACKING)

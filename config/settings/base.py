@@ -458,6 +458,9 @@ FOUNDER_FROM_NAME = os.getenv("FOUNDER_FROM_NAME", "Rishi")
 
 # Branding used by drip + welcome HTML email templates.
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
+# Public base URL of this API (e.g. https://api.signalor.ai). Written into brand sites by the
+# GitHub Agent's Signals install (tracker script + crawler ingest); unset = install is skipped.
+SIGNALS_PUBLIC_API_URL = os.getenv("SIGNALS_PUBLIC_API_URL", "").rstrip("/")
 BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000").rstrip("/")
 # Cloudinary-hosted with f_auto so email clients that don't render SVG
 # (Outlook etc.) get a PNG fallback automatically.
