@@ -1,0 +1,103 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "11300612-1710-0572-2000-252076c0582b",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "business_data",
+    "google",
+    "my_business_info",
+    "live"
+   ],
+   "data": {
+    "api": "business_data",
+    "function": "my_business_info",
+    "se": "google",
+    "keyword": "acme running",
+    "location_code": 2826,
+    "language_code": "en",
+    "se_type": "my_business_info"
+   },
+   "result": [
+    {
+     "keyword": "RustyBrick, Inc.",
+     "se_domain": "google.com",
+     "location_code": 1023191,
+     "language_code": "en",
+     "check_url": "https://www.google.com/maps?cid=2946633002421908862&hl=en&gl=US",
+     "datetime": "2026-11-27 09:41:00 +00:00",
+     "item_types": [
+      "google_business_info"
+     ],
+     "items_count": 1,
+     "items": [
+      {
+       "type": "google_business_info",
+       "rank_group": 1,
+       "rank_absolute": 1,
+       "position": "left",
+       "title": "RustyBrick, Inc.",
+       "original_title": null,
+       "description": "RustyBrick, Inc. is a trailblazing software company that has been crafting innovative web and mobile applications since 1994. With a team of highly skilled and creative professionals, RustyBrick has built a solid reputation in New York, and beyond as a leading provider of website design, internet marketing services, and mobile applications for businesses and organizations. Their dedication to helping customers leverage technology for improved efficiency, cost reduction, and increased profitability has propelled them to the forefront of the industry.",
+       "category": "Software company",
+       "category_ids": null,
+       "additional_categories": [
+        "Internet marketing service",
+        "Website designer"
+       ],
+       "cid": "2946633002421908862",
+       "feature_id": "0x89c2e830ac1a4c3f:0x28e48b1a90ccf57e",
+       "address": "250 W Nyack Rd #200, West Nyack, NY 10994",
+       "address_info": {
+        "borough": null,
+        "address": "250 W Nyack Rd #200",
+        "city": "West Nyack",
+        "zip": "10994",
+        "region": "New York",
+        "country_code": "US"
+       },
+       "place_id": "ChIJP0warDDowokRfvXMkBqL5Cg",
+       "phone": "+1877-467-8789",
+       "url": "https://www.rustybrick.com/",
+       "contact_url": null,
+       "contributor_url": "https://maps.google.com/maps/contrib/104876075931666699163",
+       "book_online_url": null,
+       "domain": "www.rustybrick.com",
+       "logo": "https://lh4.googleusercontent.com/-fsVsOfiYWxE/AAAAAAAAAAI/AAAAAAAAAAA/vBRv_lPQwLU/s44-p-k-no-ns-nd/photo.jpg",
+       "main_image": "https://lh3.googleusercontent.com/grass-cs/AABkmLfn3pmwfI2tbg4AqB01ZOEJCQqTLR_Dzy6nAamr70EH3eD-HGpn8IM_cNoiyjtN87UsJzsaPDhlUvvlnzZrHoxep_MuE1PlFlADcFRMEb8ON662yfZN41RHPlb8CvY4GTfFEDKEpw=w648-h240-k-no",
+       "total_photos": 36,
+       "snippet": "250 W Nyack Rd #200, West Nyack, NY 10994",
+       "latitude": 41.097342999999995,
+       "longitude": -73.9934641,
+       "is_claimed": true,
+       "questions_and_answers_count": null,
+       "rating": {
+        "rating_type": "Max5",
+        "value": 4.7,
+        "votes_count": 83,
+        "rating_max": null
+       },
+       "hotel_rating": null,
+       "price_level": null,
+       "is_directory_item": false,
+       "directory": null,
+       "services": null
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

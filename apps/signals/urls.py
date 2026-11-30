@@ -4,6 +4,7 @@ from .collect.views import CollectView, ScriptView, ServerCollectView, TrackerSe
 from .mentions.views import AiMentionsMarketView, AiMentionsRefreshView, AiMentionsView
 from .products.google.views import GoogleShoppingStartView
 from .products.views import ProductAuditStartView, ProductAuditView
+from .reviews.views import ReviewsRefreshView, ReviewsView
 from .views import ActionLedgerView, ActionWindowsView, SalesView
 
 urlpatterns = [
@@ -15,6 +16,8 @@ urlpatterns = [
     ),
     path("runs/s/<str:slug>/sales/", SalesView.as_view(), name="signals-sales"),
     path("runs/s/<str:slug>/products/", ProductAuditView.as_view(), name="signals-products"),
+    path("runs/s/<str:slug>/reviews/", ReviewsView.as_view(), name="signals-reviews"),
+    path("runs/s/<str:slug>/reviews/refresh/", ReviewsRefreshView.as_view(), name="signals-reviews-refresh"),
     path("runs/s/<str:slug>/ai-mentions/", AiMentionsView.as_view(), name="signals-ai-mentions"),
     path(
         "runs/s/<str:slug>/ai-mentions/refresh/",

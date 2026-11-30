@@ -9,13 +9,13 @@ import logging
 from datetime import timedelta
 from decimal import Decimal
 
-import requests as http
 from django.conf import settings
 from django.db import transaction
 from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
-from apps.integrations.services.dataforseo import DataForSEOError, post_live
+from apps.integrations.services.dataforseo import post_live
+from apps.signals.dfs_tasks import API_ERRORS, CREATED, task_cost
 from apps.signals.mentions.market import Market
 from apps.signals.mentions.service import is_configured, org_market
 from apps.signals.models import ProductAudit, ShoppingCheck, ShoppingListing
@@ -28,8 +28,6 @@ SEARCH_POST = "/merchant/google/products/task_post"
 SEARCH_GET = "/merchant/google/products/task_get/advanced/{id}"
 SELLERS_POST = "/merchant/google/sellers/task_post"
 SELLERS_GET = "/merchant/google/sellers/task_get/advanced/{id}"
-READY, CREATED = 20000, 20100
-IN_QUEUE = {40601, 40602}  # "Task Handed", "Task in Queue"
 EXPIRE_AFTER = timedelta(hours=24)
 STUCK_SUBMITTING = timedelta(hours=1)
 CHECK_EVERY = timedelta(hours=24)
@@ -37,7 +35,6 @@ POLL_BATCH = 200
 CALL_TIMEOUT = 60
 S = ShoppingListing.State
 ACTIVE = [S.SEARCHING, S.SUBMITTING_SELLERS, S.SELLERS]
-API_ERRORS = (DataForSEOError, http.RequestException, ValueError)
 
 
 class CheckRefused(Exception):
@@ -89,10 +86,6 @@ def _where(market: Market) -> dict:
     return {"location_code": market.location_code, "language_code": market.language_code}
 
 
-def _task_cost(task: dict) -> Decimal:
-    return Decimal(str(task.get("cost") or 0))
-
-
 def _add_cost(check_id: int, cost: Decimal) -> None:
     if cost:
         ShoppingCheck.objects.filter(pk=check_id).update(cost_usd=F("cost_usd") + cost)
@@ -131,7 +124,7 @@ def _submit_searches(check: ShoppingCheck, listings: list[ShoppingListing]) -> N
             ShoppingListing.objects.filter(pk=li.pk).update(
                 state=S.FAILED, error=str(task.get("status_message") or "Not accepted")[:300]
             )
-    _add_cost(check.id, sum((_task_cost(t) for t in body.get("tasks") or []), Decimal(0)))
+    _add_cost(check.id, sum((task_cost(t) for t in body.get("tasks") or []), Decimal(0)))
 
 
 def finish_ready_checks() -> int:

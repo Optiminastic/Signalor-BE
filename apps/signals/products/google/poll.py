@@ -7,26 +7,22 @@ import logging
 from django.utils import timezone
 
 from apps.integrations.services.dataforseo import get_task_result, post_live
+from apps.signals.dfs_tasks import API_ERRORS, CREATED, IN_QUEUE, READY, task_cost
 from apps.signals.mentions.market import domain_of
 from apps.signals.mentions.service import org_market
 from apps.signals.models import ShoppingListing
 
 from .match import price_mismatch, read_search, read_sellers
 from .service import (
-    API_ERRORS,
     CALL_TIMEOUT,
-    CREATED,
     EXPIRE_AFTER,
-    IN_QUEUE,
     POLL_BATCH,
-    READY,
     SEARCH_GET,
     SELLERS_GET,
     SELLERS_POST,
     STUCK_SUBMITTING,
     S,
     _add_cost,
-    _task_cost,
     _where,
     budget_usd,
     finish_ready_checks,
@@ -73,7 +69,7 @@ def _submit_sellers(listing: ShoppingListing) -> None:
         _move(listing, S.SUBMITTING_SELLERS, state=S.DONE, error="Couldn't ask for other sellers.")
         return
     task = (body.get("tasks") or [{}])[0]
-    _add_cost(listing.shopping_check_id, _task_cost(task))
+    _add_cost(listing.shopping_check_id, task_cost(task))
     if task.get("status_code") == CREATED and task.get("id"):
         _move(listing, S.SUBMITTING_SELLERS, state=S.SELLERS, sellers_task_id=str(task["id"])[:64])
     else:

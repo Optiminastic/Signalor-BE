@@ -365,3 +365,98 @@ class ShoppingListing(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["state", "created_at"])]
+
+
+class ReviewSource(models.Model):
+    """Where a brand's reviews come from: its Google listing (cid) or Trustpilot page (domain)."""
+
+    class Kind(models.TextChoices):
+        GOOGLE = "google", "Google"
+        TRUSTPILOT = "trustpilot", "Trustpilot"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="review_sources"
+    )
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    external_id = models.CharField(max_length=255)  # Google cid, or the Trustpilot domain
+    name = models.CharField(max_length=255, blank=True, default="")
+    url = models.URLField(max_length=2048, blank=True, default="")
+    matched_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "kind"], name="uniq_review_source_org_kind")
+        ]
+
+
+class ReviewRefresh(models.Model):
+    """One refresh of a brand's reviews across its sources."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="review_refreshes"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING, db_index=True)
+    notes = models.JSONField(
+        default=list, blank=True
+    )  # e.g. "No Google Business listing found for your domain."
+    cost_usd = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["organization", "created_at"])]
+
+
+class ReviewSnapshot(models.Model):
+    """One source's reviews at one refresh: its rating and the newest reviews."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Waiting for results"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+        EXPIRED = "expired", "Timed out"
+
+    refresh = models.ForeignKey(ReviewRefresh, on_delete=models.CASCADE, related_name="snapshots")
+    source = models.ForeignKey(ReviewSource, on_delete=models.CASCADE, related_name="snapshots")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING, db_index=True)
+    task_id = models.CharField(max_length=64, blank=True, default="")
+    rating = models.FloatField(null=True, blank=True)
+    total_reviews = models.PositiveIntegerField(null=True, blank=True)
+    fetched = models.PositiveSmallIntegerField(default=0)
+    breakdown = models.JSONField(default=dict, blank=True)  # {"1": n, ..., "5": n} over fetched reviews
+    reply_rate = models.FloatField(null=True, blank=True)
+    recent_avg = models.FloatField(null=True, blank=True)
+    highlights = models.JSONField(default=list, blank=True)
+    error = models.CharField(max_length=300, blank=True, default="")
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class Review(models.Model):
+    """One review (third-party text, stored plain)."""
+
+    snapshot = models.ForeignKey(ReviewSnapshot, on_delete=models.CASCADE, related_name="reviews")
+    review_id = models.CharField(max_length=255, blank=True, default="")
+    rating = models.PositiveSmallIntegerField(null=True, blank=True)
+    title = models.CharField(max_length=300, blank=True, default="")
+    text = models.CharField(max_length=1000, blank=True, default="")
+    author = models.CharField(max_length=120, blank=True, default="")
+    posted_at = models.DateTimeField(null=True, blank=True)
+    replied = models.BooleanField(default=False)
+    reply_excerpt = models.CharField(max_length=300, blank=True, default="")
+    url = models.URLField(max_length=2048, blank=True, default="")
+    verified = models.BooleanField(null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["snapshot", "rating"])]
