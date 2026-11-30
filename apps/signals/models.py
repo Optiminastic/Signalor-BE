@@ -183,3 +183,55 @@ class ActionOutcome(models.Model):
         constraints = [
             models.UniqueConstraint(fields=["organization", "action_id"], name="signals_outcome_once")
         ]
+
+
+class ProductAudit(models.Model):
+    """One run of the Shopping > Product pages audit for a brand."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="product_audits"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    site_url = models.URLField(max_length=2048, blank=True, default="")
+    pages_checked = models.PositiveIntegerField(default=0)
+    pages_failed = models.PositiveIntegerField(default=0)
+    product_count = models.PositiveIntegerField(default=0)
+    ready_count = models.PositiveIntegerField(default=0)
+    avg_score = models.PositiveSmallIntegerField(null=True, blank=True)
+    note = models.CharField(max_length=300, blank=True, default="")
+    error = models.CharField(max_length=500, blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["organization", "created_at"])]
+
+
+class ProductAuditPage(models.Model):
+    """One product page in an audit: what it shows and what to fix."""
+
+    audit = models.ForeignKey(ProductAudit, on_delete=models.CASCADE, related_name="pages")
+    url = models.URLField(max_length=2048)
+    title = models.CharField(max_length=300, blank=True, default="")
+    name = models.CharField(max_length=300, blank=True, default="")
+    score = models.PositiveSmallIntegerField(default=0)
+    ready = models.BooleanField(default=False)
+    price = models.CharField(max_length=40, blank=True, default="")
+    currency = models.CharField(max_length=3, blank=True, default="")
+    availability = models.CharField(max_length=40, blank=True, default="")
+    image_count = models.PositiveIntegerField(default=0)
+    issues = models.JSONField(default=list, blank=True)
+    description_hash = models.CharField(max_length=32, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["audit", "score"])]
