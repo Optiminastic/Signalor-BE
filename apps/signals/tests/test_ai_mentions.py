@@ -248,13 +248,15 @@ class ApiTests(_Base):
         self.assertEqual(self.call("post", "ai-mentions/refresh/", email="x@evil.com").status_code, 404)
 
     def test_market_can_be_set_and_reset(self):
-        res = self.call("put", "ai-mentions/market/", data={"market": "gb"}, content_type="application/json")
+        res = self.call(
+            "patch", "ai-mentions/market/", data={"market": "gb"}, content_type="application/json"
+        )
         self.assertEqual(res.json()["market"]["code"], "GB")
         self.assertEqual(
             self.call(
-                "put", "ai-mentions/market/", data={"market": "ZZ"}, content_type="application/json"
+                "patch", "ai-mentions/market/", data={"market": "ZZ"}, content_type="application/json"
             ).status_code,
             400,
         )
-        res = self.call("put", "ai-mentions/market/", data={"market": ""}, content_type="application/json")
+        res = self.call("patch", "ai-mentions/market/", data={"market": ""}, content_type="application/json")
         self.assertEqual(res.json()["market"]["code"], "US")

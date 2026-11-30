@@ -157,12 +157,12 @@ class AiMentionsRefreshView(APIView):
 
 
 class AiMentionsMarketView(APIView):
-    """PUT runs/s/<slug>/ai-mentions/market/ {"market": "GB"} - blank resets to the site's default."""
+    """PATCH runs/s/<slug>/ai-mentions/market/ {"market": "GB"} - blank resets to the site's default."""
 
     permission_classes = [AllowAny]
     throttle_classes = [ExpensiveThrottle]
 
-    def put(self, request, slug):
+    def patch(self, request, slug):
         _run, org, err = org_for(request, slug)
         if err is not None:
             return err
