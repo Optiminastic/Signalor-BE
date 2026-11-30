@@ -1,0 +1,104 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "business_data",
+    "google",
+    "reviews",
+    "task_get",
+    "00000000-0000-0000-0000-000000000000"
+   ],
+   "data": {
+    "se_type": "reviews",
+    "se": "google",
+    "api": "business_data",
+    "function": "reviews",
+    "id": "00000000-0000-0000-0000-000000000000",
+    "limit": 1000
+   },
+   "result": [
+    {
+     "keyword": "hedonism wines",
+     "type": "google_reviews",
+     "se_domain": "google.co.uk",
+     "location_code": 1006886,
+     "language_code": "en",
+     "check_url": "https://test.com/check_url",
+     "datetime": "2026-11-30 05:46:53 +00:00",
+     "title": "gJ$",
+     "sub_title": "nyk",
+     "rating": {
+      "rating_type": "Max5",
+      "value": 0.3410351647429509,
+      "votes_count": 52,
+      "rating_max": 97
+     },
+     "feature_id": "r`j",
+     "place_id": "lv<",
+     "cid": "moU",
+     "reviews_count": 1,
+     "items_count": 1,
+     "items": [
+      {
+       "type": "google_reviews_search",
+       "rank_group": 45,
+       "rank_absolute": 241,
+       "position": "right",
+       "review_text": "ReviewTextc1ef3201-9bac-4354-8d83-9de9e599397f",
+       "original_review_text": "OriginalReviewTextddc7bf95-25b6-4fb4-9e8f-3a5d8b3f6d28",
+       "original_language": "OriginalLanguage224bad54-0e72-452d-b7fb-4feab6d02af9",
+       "time_ago": "TimeAgo4cbdb92c-9def-45b6-a5f6-7ca327424ab2",
+       "timestamp": "2026-03-23 17:52:08 +00:00",
+       "rating": {
+        "rating_type": "Percents",
+        "value": 0.7901764651713489,
+        "votes_count": 116,
+        "rating_max": 4
+       },
+       "reviews_count": 50,
+       "photos_count": 225,
+       "local_guide": true,
+       "profile_name": "ProfileName8feaa1c8-47f2-46fa-8529-4f213f2ea09e",
+       "profile_url": "ProfileUrlb125126d-e117-4ede-a7b7-f765e08e66c8",
+       "review_url": "ReviewUrl93ac5d8c-23d2-4da2-bbc7-1406fc2c48d0",
+       "profile_image_url": "ProfileImageUrl17c5673e-daf2-437f-ac59-509e0499b282",
+       "owner_answer": "OwnerAnswer90e185e0-1370-4e1a-a47b-0c6ca1342e76",
+       "original_owner_answer": "OriginalOwnerAnswerf2e5dfaf-85d9-49c8-8385-796933b3ffc6",
+       "owner_time_ago": "OwnerTimeAgo397685fd-6a20-404f-8090-3b44919e5db5",
+       "owner_timestamp": "2025-09-04 22:28:25 +00:00",
+       "review_id": "ReviewIdd8634cf3-60e6-4d6c-a4a3-ab6c86b9089f",
+       "review_highlights": [
+        {
+         "feature": "key5dc6e6fd-5d43-4cb4-bbeb-c49fa13e5759",
+         "assessment": "valued079b7f3-fe4e-49f0-8af6-69013545e12c"
+        },
+        {
+         "feature": "keyb475e2a7-8715-4c63-9d98-4f383a6b9494",
+         "assessment": "valueb98acb38-b620-4599-bf40-c465d8d19722"
+        },
+        {
+         "feature": "keya4706a03-2c94-4f78-ad2e-0e7bad8468c2",
+         "assessment": "value008a0b33-eb7b-420f-ad53-9ef168dbf9d1"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

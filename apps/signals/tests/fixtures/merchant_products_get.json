@@ -1,0 +1,123 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "merchant",
+    "google",
+    "products",
+    "task_get",
+    "advanced",
+    "00000000-0000-0000-0000-000000000000"
+   ],
+   "data": {
+    "se_type": "products",
+    "se": "google",
+    "api": "merchant",
+    "function": "products",
+    "limit": 1000
+   },
+   "result": [
+    {
+     "keyword": "iphone",
+     "type": "shopping",
+     "se_domain": "google.com",
+     "location_code": 2840,
+     "language_code": "en",
+     "check_url": "https://www.google.com/search?q=iphone&hl=en&gl=US&udm=28&gws_rd=cr&uule=w+CAIQIFISCQs2MuSEtepUEUK33kOSuTsc&shoprs=CAESDRILCQAAAADQElNBGAEqBmlwaG9uZTIZCAUSBk92ZXIgNSINEgsJAAAAANASU0EYAQ",
+     "datetime": "2026-11-30 05:39:32 +00:00",
+     "spell": {
+      "keyword": "Keyword",
+      "type": "did_you_mean"
+     },
+     "item_types": [
+      "google_shopping_serp",
+      "google_shopping_paid",
+      "google_shopping_sponsored_carousel",
+      "google_shopping_carousel",
+      "related_searches"
+     ],
+     "items_count": 5,
+     "items": [
+      {
+       "type": "google_shopping_serp",
+       "rank_group": 228,
+       "rank_absolute": 64,
+       "position": "right",
+       "domain": "Domain0e30ebd9-1e3b-4958-b432-f36bca306712",
+       "title": "Title59fb9cc1-4681-475a-b640-9f93586aa936",
+       "url": "Url4fd23034-dea8-40aa-99d5-65d006eb16a6",
+       "shopping_url": "ShoppingUrl05c94397-e5d0-4f57-ad63-92845dbdb97e",
+       "price": 0.7396494053915877,
+       "price_multiplier": 144,
+       "old_price": 0.30521604979357053,
+       "currency": "Currency710fe05f-cfe2-40c0-8c10-7f44db97059d",
+       "product_id": "ProductIde8fb20cf-8d97-42a3-b817-a38017a463d8",
+       "data_docid": "DataDocid7e27909a-cac9-4112-98fd-c15029de8057",
+       "seller": "Seller1667eec8-a84d-4204-9abd-d2cf393c9ad0",
+       "reviews_count": 12,
+       "is_best_match": true,
+       "product_rating": {
+        "type": "rating_element",
+        "position": "right",
+        "rating_type": "Percents",
+        "value": 0.39776242658021876,
+        "votes_count": 95,
+        "rating_max": 48
+       },
+       "shop_rating": {
+        "type": "rating_element",
+        "position": "left",
+        "rating_type": "Max5",
+        "value": 0.6248361082855424,
+        "votes_count": 29,
+        "rating_max": 21
+       },
+       "shop_ad_aclk": "ShopAdAclk26644d42-3c4a-4c39-a742-8a3ec62d05c7",
+       "gid": "Gida7fd984f-6841-473f-8c5d-2458cbbdf5f7",
+       "delivery_info": {
+        "delivery_message": "DeliveryMessageab50f412-782c-49e6-b0b8-5ffab580cee3",
+        "delivery_price": {
+         "current": 0.75,
+         "regular": 0.7,
+         "max_value": 0.06,
+         "currency": "Currency00eab9f0-e41f-485b-b680-aa3fe4a66853",
+         "is_price_range": false,
+         "displayed_price": "DisplayedPricea99772f8-8439-448a-ad2c-bdf0b8b276ba"
+        }
+       },
+       "stores_count_info": {
+        "count": 142,
+        "displayed_text": "DisplayedTexta2e9774f-6c68-4809-9fbd-f91ad26a0f5b",
+        "count_from_text": true
+       }
+      },
+      {
+       "type": "google_shopping_paid",
+       "rank_group": 183,
+       "rank_absolute": 239,
+       "position": "left",
+       "domain": "Domaine75ad3d0-0c0f-497e-ac80-6fb041ecce85",
+       "title": "Title46fcdcc6-421b-4f4a-a889-ff92d8131da4",
+       "url": "Url8cafbecc-7442-4ae0-ae96-179c586109df",
+       "shop_ad_aclk": "ShopAdAclk68943c63-54bb-4dae-b2f8-758c59ccc06d"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

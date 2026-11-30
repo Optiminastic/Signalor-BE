@@ -12,6 +12,13 @@ the client, written from a planned topic (``planning/satellite.py``).
 The client link is added here, never by the model: the article text is
 HTML-escaped by ``render_html`` and the single link to the client carries
 ``rel="sponsored"``, as Google asks for placed links.
+
+The visible link is tagged (``link_url``: UTMs plus a signed placement token from
+``apps.signals.tagging``) so a click is credited to this exact article. The tag is
+part of the approved payload, so the owner approves the exact link that goes live.
+``brand_url`` stays the plain client address: it is stored on the post and used to
+match client links. Payloads approved before tagging have no ``link_url`` and keep
+their plain link, so no approval is invalidated.
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ from django.conf import settings
 
 from apps.analyzer import blog_store
 from apps.analyzer.services import indexnow, satellite_publish
+from apps.signals.tagging import placement_token, tag_link
 
 from ...models import ActionVersion, GrowthAction, GrowthProgram, GrowthTask
 from .article import ArticleDraft, render_html, render_markdown, slugify
@@ -61,6 +69,20 @@ def sponsored_mention(brand: str, brand_url: str) -> str:
         f'<p><em>Featured partner: <a href="{url}" rel="sponsored noopener">{name}</a>. '
         "signalor.ai features partner brands in its articles.</em></p>"
     )
+
+
+def _tagged_link(task: GrowthTask, site: str) -> str:
+    """The client address tagged with this task's placement, for the article's link."""
+    return tag_link(
+        task.cycle.program.organization.url or "",
+        token=placement_token("growth_task", task.id),
+        source_site=satellite_publish.site_domain(site),
+    )
+
+
+def _link(payload: dict) -> str:
+    """The link to show: the tagged one, or the plain one for payloads approved before tagging."""
+    return payload.get("link_url") or payload.get("brand_url", "")
 
 
 def article_html(article: ArticleDraft, brand: str, brand_url: str) -> str:
@@ -117,6 +139,7 @@ class SatelliteContentChannel:
             "slug": slug,
             "site": site,
             "brand_url": task.cycle.program.organization.url or "",
+            "link_url": _tagged_link(task, site),
             "mode": mode,
         }
         return Prepared(
@@ -187,7 +210,7 @@ class SatelliteContentChannel:
             site=site,
             slug=slug,
             title=article.title,
-            content_html=article_html(article, brand, payload.get("brand_url", "")),
+            content_html=article_html(article, brand, _link(payload)),
             brand_url=payload.get("brand_url", ""),
             description=article.meta_description,
         )
@@ -201,7 +224,7 @@ class SatelliteContentChannel:
             site=site,
             slug=slug,
             title=article.title,
-            content_html=article_html(article, brand, payload.get("brand_url", "")),
+            content_html=article_html(article, brand, _link(payload)),
             brand_url=payload.get("brand_url", ""),
             brand_ref=brand_ref(task),
             description=article.meta_description,

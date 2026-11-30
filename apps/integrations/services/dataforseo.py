@@ -41,7 +41,17 @@ def _auth() -> tuple[str, str]:
     return (login, password)
 
 
-def _post(path: str, payload: list[dict]) -> dict:
+def _post(
+    path: str,
+    payload: list[dict],
+    *,
+    timeout: int = TIMEOUT_SECONDS,
+    max_retries: int = 3,
+    check_tasks: bool = True,
+) -> dict:
+    """POST one or more tasks. Slow, paid endpoints pass a longer timeout and fewer
+    retries: every retry is billed again. Task-based endpoints (task_post) pass
+    check_tasks=False and read each task's own status (20100 = created)."""
     from apps.integrations._http import request_with_retry
 
     resp = request_with_retry(
@@ -49,7 +59,8 @@ def _post(path: str, payload: list[dict]) -> dict:
         f"{API_BASE}{path}",
         json=payload,
         auth=_auth(),
-        timeout=TIMEOUT_SECONDS,
+        timeout=timeout,
+        max_retries=max_retries,
     )
     # Translate HTTP-level errors to DataForSEOError so callers (and the
     # DomainAnalyticsView exception handler) can surface a clean 502/503
@@ -66,10 +77,30 @@ def _post(path: str, payload: list[dict]) -> dict:
     # DataForSEO returns 200/20000 at the envelope level even when individual
     # tasks fail (auth scope, missing subscription, malformed target). Surface
     # the first per-task failure so callers see the real problem.
-    for task in body.get("tasks") or []:
+    for task in (body.get("tasks") or []) if check_tasks else []:
         task_status = task.get("status_code")
         if task_status and task_status != DATAFORSEO_OK_STATUS:
             raise DataForSEOError(f"{path}: {task_status} {task.get('status_message')}")
+    return body
+
+
+post_live = _post  # public name for callers outside this module
+
+
+def get_task_result(path: str, *, timeout: int = TIMEOUT_SECONDS) -> dict:
+    """GET a task-based result (task_get). Free to call. Per-task statuses such as
+    "in queue" are returned to the caller, not raised; only transport, auth or
+    envelope failures raise."""
+    from apps.integrations._http import request_with_retry
+
+    resp = request_with_retry("GET", f"{API_BASE}{path}", auth=_auth(), timeout=timeout, max_retries=1)
+    if resp.status_code == 402:
+        raise DataForSEOError(f"{path}: 402 Payment Required.")
+    if not resp.ok:
+        raise DataForSEOError(f"{path}: HTTP {resp.status_code} from DataForSEO upstream.")
+    body = resp.json()
+    if body.get("status_code") != DATAFORSEO_OK_STATUS:
+        raise DataForSEOError(f"{path}: {body.get('status_code')} {body.get('status_message')}")
     return body
 
 

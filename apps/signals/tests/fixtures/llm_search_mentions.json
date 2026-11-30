@@ -1,0 +1,173 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "sandbox",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "ai_optimization",
+    "llm_mentions",
+    "search_mentions",
+    "live"
+   ],
+   "data": {
+    "api": "ai_optimization",
+    "function": "search_mentions",
+    "target": [
+     {
+      "domain": "example.com",
+      "search_filter": "include"
+     },
+     {
+      "domain": "other.com",
+      "search_filter": "exclude"
+     }
+    ],
+    "location_code": 2840,
+    "language_code": "en",
+    "limit": 3,
+    "order_by": [
+     "ai_search_volume,desc"
+    ]
+   },
+   "result": [
+    {
+     "total_count": 73955,
+     "offset": 0,
+     "search_after_token": "eyJDdXJyZW50T2Zmc2V0IjozLCJSYXdSZXF1ZXN0Ijp7InRhcmdldCI6W3sidHlwZSI6ImtleXdvcmQiLCJrZXl3b3JkIjoiYm13Iiwic2VhcmNoX3Njb3BlIjpbImFuc3dlciJdLCJzZWFyY2hfdHlwZSI6ImluY2x1ZGUiLCJlbnRyeV90eXBlIjoid29yZF9tYXRjaCJ9XSwicGxhdGZvcm0iOiJjaGF0X2dwdCIsImxhbmd1YWdlIjoiZW4iLCJsb2NhdGlvbiI6Mjg0MCwibGltaXQiOjMsIm9mZnNldCI6MCwib3JkZXJfYnkiOm51bGwsInNlYXJjaF9hZnRlcl90b2tlbiI6bnVsbCwiYWlkIjoxfSwiU2VhcmNoQWZ0ZXJEYXRhIjp7IlZlcnNpb24iOjEsIlNlYXJjaEFmdGVyVmFsdWVzIjp7ImFpX3NlYXJjaF92b2x1bWUiOjQ5MjEsImRhdGUiOiIyMDI2LTEwLTAyVDEwOjI4OjI3WiIsImhhc2giOi0zOTI4NDQyNzkyODkwODkxMDk5fSwiVG9rZW5SZWFsT2Zmc2V0IjowfX0=",
+     "items_count": 3,
+     "items": [
+      {
+       "platform": "chat_gpt",
+       "model_name": "gpt-5-6",
+       "location_code": 2840,
+       "language_code": "en",
+       "question": "which car is called poor man's bmw?",
+       "answer": "The car most famously called the **\u201cpoor man\u2019s BMW\u201d is the Datsun 510** (also sold as the Datsun 1600 in some markets). [www.jalopnik.com](https://www.jalopnik.com/2148915/poor-mans-bmw-japanese-car-datsun-510/?utm_source=chatgpt.com)\n\nIt earned that nickname because it offered **rear-wheel drive, independent suspension, lightweight construction, and sporty handling** at a much lower price than contemporary BMWs\u2014especially the **BMW 1600-2/2002**. [wikipedia.classicistranieri.com](https://wikipedia.classicistranieri.com/en/articles/d/a/t/Datsun_510.html?utm_source=chatgpt.com)\n\nThere are other cars that have been given the nickname in different eras\u2014for example, the **Pontiac G8 GXP** has been called a \u201cpoor man\u2019s BMW M5.\u201d [en.wikipedia.org](https://en.wikipedia.org/wiki/Pontiac_%28automobile%29?utm_source=chatgpt.com)\n\n**But if someone simply says \u201cthe poor man\u2019s BMW,\u201d the classic answe",
+       "sources": [
+        {
+         "source_name": "Jalopnik",
+         "thumbnail": null,
+         "rank": 1,
+         "title": "Why The Datsun 510 Earned The Poor Man's BMW Title",
+         "domain": "www.jalopnik.com",
+         "url": "https://www.jalopnik.com/2148915/poor-mans-bmw-japanese-car-datsun-510/?utm_source=chatgpt.com",
+         "publication_date": null
+        },
+        {
+         "source_name": "Wikipedia",
+         "thumbnail": null,
+         "rank": 2,
+         "title": null,
+         "domain": "wikipedia.classicistranieri.com",
+         "url": "https://wikipedia.classicistranieri.com/en/articles/d/a/t/Datsun_510.html?utm_source=chatgpt.com",
+         "publication_date": null
+        },
+        {
+         "source_name": "en.wikipedia.org",
+         "thumbnail": null,
+         "rank": 3,
+         "title": "Pontiac (automobile)",
+         "domain": "en.wikipedia.org",
+         "url": "https://en.wikipedia.org/wiki/Pontiac_%28automobile%29?utm_source=chatgpt.com",
+         "publication_date": null
+        }
+       ],
+       "ai_search_volume": 10712,
+       "first_response_at": "2026-03-21 10:09:18 +00:00",
+       "last_response_at": "2026-10-02 10:20:36 +00:00",
+       "brand_entities": null,
+       "is_web_search_based": true
+      },
+      {
+       "platform": "chat_gpt",
+       "model_name": "gpt-5-6",
+       "location_code": 2840,
+       "language_code": "en",
+       "question": "what car is the poor man's bmw?",
+       "answer": "The **Datsun 510** is probably the most historically recognized \u201cpoor man\u2019s BMW,\u201d especially as a cheaper alternative to the **BMW 2002**. [www.jalopnik.com](https://www.jalopnik.com/2148915/poor-mans-bmw-japanese-car-datsun-510/?utm_source=chatgpt.com)\n\nFor **modern cars**, though, **Mazda**\u2014especially the Mazda3/Mazda6\u2014is often given that nickname because of its handling-focused character and lower price. [www.cars.com](https://www.cars.com/research/mazda-mazda6-2015/consumer-reviews/?page=7&utm_source=chatgpt.com)\n\nIf you mean **a current car you can buy today**, I can narrow it down.",
+       "sources": [
+        {
+         "source_name": "Jalopnik",
+         "thumbnail": null,
+         "rank": 1,
+         "title": "Why The Datsun 510 Earned The Poor Man's BMW Title",
+         "domain": "www.jalopnik.com",
+         "url": "https://www.jalopnik.com/2148915/poor-mans-bmw-japanese-car-datsun-510/?utm_source=chatgpt.com",
+         "publication_date": null
+        },
+        {
+         "source_name": "Cars.com",
+         "thumbnail": null,
+         "rank": 2,
+         "title": "2015 Mazda Mazda6 Consumer Reviews | Cars.com",
+         "domain": "www.cars.com",
+         "url": "https://www.cars.com/research/mazda-mazda6-2015/consumer-reviews/?page=7&utm_source=chatgpt.com",
+         "publication_date": null
+        }
+       ],
+       "ai_search_volume": 8756,
+       "first_response_at": "2026-08-28 10:01:24 +00:00",
+       "last_response_at": "2026-10-02 12:45:32 +00:00",
+       "brand_entities": null,
+       "is_web_search_based": true
+      },
+      {
+       "platform": "chat_gpt",
+       "model_name": "gpt-5-6",
+       "location_code": 2840,
+       "language_code": "en",
+       "question": "what are 7 types of logos?",
+       "answer": "Yes. I searched the web, and the **7 commonly recognized types of logos** are: [www.logolabs.org](https://www.logolabs.org/logo-guide/types-of-logos?utm_source=chatgpt.com)\n\n| # | Logo type | What it means | Example |\n|---|---|---|---|\n| **1** | **Wordmark** | The full brand name styled as typography | Google, Coca-Cola |\n| **2** | **Lettermark** | Initials or abbreviated letters | IBM, HBO |\n| **3** | **Pictorial Mark** | A recognizable image or icon | Apple, Target |\n| **4** | **Abstract Mark** | A non-literal, custom symbol | Nike, Pepsi |\n| **5** | **Mascot** | An illustrated character representing the brand | KFC, Michelin |\n| **6** | **Combination Mark** | Text + symbol used together | Adidas, Lacoste |\n| **7** | **Emblem** | Text and imagery contained inside a badge/seal | BMW, Starbucks |\n\n\n### Easy way to remember them\n\n**Text-based:**  \n- Wordmark \u2192 full name  \n- Lettermark \u2192 i",
+       "sources": [
+        {
+         "source_name": "LogoLabs",
+         "thumbnail": null,
+         "rank": 1,
+         "title": "The 7 Types of Logos, With Famous Examples | Logo Guide | LogoLabs",
+         "domain": "www.logolabs.org",
+         "url": "https://www.logolabs.org/logo-guide/types-of-logos?utm_source=chatgpt.com",
+         "publication_date": null
+        },
+        {
+         "source_name": "Magnt",
+         "thumbnail": null,
+         "rank": 2,
+         "title": "Types of Logos: The 7 Main Types (With Examples) | Magnt",
+         "domain": "magnt.com",
+         "url": "https://magnt.com/blog/types-of-logos?utm_source=chatgpt.com",
+         "publication_date": null
+        },
+        {
+         "source_name": "playyy.ai",
+         "thumbnail": null,
+         "rank": 3,
+         "title": "7 Types of Logos, and the Versions Each One Needs | Playyy",
+         "domain": "playyy.ai",
+         "url": "https://playyy.ai/blog/types-of-logos?utm_source=chatgpt.com",
+         "publication_date": null
+        }
+       ],
+       "ai_search_volume": 4921,
+       "first_response_at": "2025-10-30 06:42:23 +00:00",
+       "last_response_at": "2026-10-02 10:28:27 +00:00",
+       "brand_entities": null,
+       "is_web_search_based": true
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

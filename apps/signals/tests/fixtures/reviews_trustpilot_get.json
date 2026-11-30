@@ -1,0 +1,83 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "business_data",
+    "trustpilot",
+    "reviews",
+    "task_get",
+    "00000000-0000-0000-0000-000000000000"
+   ],
+   "data": {
+    "api": "business_data",
+    "function": "reviews",
+    "se": "trustpilot",
+    "id": "00000000-0000-0000-0000-000000000000",
+    "limit": 1000
+   },
+   "result": [
+    {
+     "domain": "www.dugood.org",
+     "type": "trustpilot_reviews",
+     "se_domain": "trustpilot.com",
+     "check_url": "https://test.com/check_url",
+     "datetime": "2026-11-30 05:49:37 +00:00",
+     "title": null,
+     "location": null,
+     "reviews_count": null,
+     "rating": null,
+     "items_count": 1,
+     "items": [
+      {
+       "type": "trustpilot_review_search",
+       "rank_group": 1,
+       "rank_absolute": 1,
+       "position": "left",
+       "url": "I=W",
+       "rating": {
+        "rating_type": "Max5",
+        "value": 0.6296819862171874,
+        "votes_count": 112,
+        "rating_max": 24
+       },
+       "verified": true,
+       "language": "/U(",
+       "timestamp": "2026-11-30 05:50:22 +00:00",
+       "title": "8i[",
+       "review_text": "4T1",
+       "review_images": null,
+       "user_profile": {
+        "name": "Name5b8dd1d5-3adb-4b45-aa1c-88a5dcff62c4",
+        "url": "Url4ab950f4-26b9-4159-b6ec-7c8f6e851a43",
+        "image_url": "Avatarc6ce9996-da15-4e20-8433-746c0ed1e859",
+        "location": "Locationsd5c3e982-7eb2-4a58-a8b7-d297291156e5",
+        "reviews_count": 231
+       },
+       "responses": [
+        {
+         "title": "Title5a015f9a-9dee-4a82-b4eb-f58fe8793b13",
+         "text": "ResponseText0d0c8b2c-80d7-4461-a94a-1459d06b1bcd",
+         "timestamp": "2025-01-25 02:03:02 +00:00"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -65,6 +65,7 @@ INSTALLED_APPS = [
     "apps.integrations.apps.IntegrationsConfig",
     "apps.github_agent.apps.GithubAgentConfig",
     "apps.growth_agent.apps.GrowthAgentConfig",
+    "apps.signals.apps.SignalsConfig",
     "apps.visibility.apps.VisibilityConfig",
     "apps.recommendation.apps.RecommendationConfig",
     "apps.referrals.apps.ReferralsConfig",
@@ -221,6 +222,12 @@ REST_FRAMEWORK = {
         "user": "600/hour",
         # Cost-incurring routes (LLM, full re-analysis, auto-fix, blog gen).
         "expensive": "10/minute",
+        # Signals tracker collect endpoint (public): per visitor IP, and per site key
+        # (one request carries up to 20 events). See apps/signals/collect/throttles.py.
+        "signals_collect_ip": "120/minute",
+        "signals_collect_site": "600/minute",
+        # Server-to-server collect from a site's middleware (every page request).
+        "signals_server_collect": "3000/minute",
         # AI chat — per-message Gemini cost; allow burst for normal convo.
         "ai_chat": "30/minute",
         # DataForSEO-backed routes (domain analytics, citation enrich,
@@ -453,6 +460,20 @@ FOUNDER_FROM_NAME = os.getenv("FOUNDER_FROM_NAME", "Rishi")
 
 # Branding used by drip + welcome HTML email templates.
 FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
+# Public base URL of this API (e.g. https://api.signalor.ai). Written into brand sites by the
+# GitHub Agent's Signals install (tracker script + crawler ingest); unset = install is skipped.
+SIGNALS_PUBLIC_API_URL = os.getenv("SIGNALS_PUBLIC_API_URL", "").rstrip("/")
+
+# Signals > AI mentions (DataForSEO LLM Mentions): refreshes stop for the day once
+# the day's recorded spend, across all brands, reaches this many US dollars.
+AI_MENTIONS_DAILY_BUDGET_USD = float(os.getenv("AI_MENTIONS_DAILY_BUDGET_USD", "10"))
+
+# Shopping > Google Shopping checks (DataForSEO Merchant): own daily cap, and how many
+# audited products per brand are checked (best-scoring first).
+SHOPPING_CHECKS_DAILY_BUDGET_USD = float(os.getenv("SHOPPING_CHECKS_DAILY_BUDGET_USD", "5"))
+SHOPPING_CHECK_MAX_PRODUCTS = int(os.getenv("SHOPPING_CHECK_MAX_PRODUCTS", "20"))
+# Shopping > Reviews (DataForSEO Business Data: Google and Trustpilot): own daily cap.
+REVIEWS_DAILY_BUDGET_USD = float(os.getenv("REVIEWS_DAILY_BUDGET_USD", "2"))
 BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000").rstrip("/")
 # Cloudinary-hosted with f_auto so email clients that don't render SVG
 # (Outlook etc.) get a PNG fallback automatically.

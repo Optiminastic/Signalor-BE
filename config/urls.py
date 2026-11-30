@@ -15,6 +15,7 @@ urlpatterns = [
     path("api/integrations/", include("apps.integrations.urls")),
     path("api/github/", include("apps.github_agent.urls")),
     path("api/growth/", include("apps.growth_agent.urls")),
+    path("api/signals/", include("apps.signals.urls")),
     path("api/integrations/nextjs/", include("apps.public_api.nextjs_dashboard_urls")),
     path("api/v1/public/", include("apps.public_api.urls")),
     path("api/keys/", include("apps.public_api.dashboard_urls")),

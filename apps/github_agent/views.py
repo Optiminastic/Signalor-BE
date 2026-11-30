@@ -288,9 +288,7 @@ class GithubOrgSelectRepoView(APIView):
         repo = (request.data.get("repo_full_name") or "").strip()
         org = _org_for_email(email, _org_id_param(request))
         if not org:
-            return Response(
-                {"error": "No organization for this email."}, status=status.HTTP_400_BAD_REQUEST
-            )
+            return Response({"error": "No organization for this email."}, status=status.HTTP_400_BAD_REQUEST)
         inst = _active_installation_for_org(org.id)
         if not inst:
             return Response(
@@ -312,9 +310,7 @@ class GithubOrgSelectRepoView(APIView):
             "reason": "Chosen manually.",
             "candidates": (inst.repo_detection or {}).get("candidates", []),
         }
-        inst.save(
-            update_fields=["repo_full_name", "repo_locked", "repo_detection", "updated_at"]
-        )
+        inst.save(update_fields=["repo_full_name", "repo_locked", "repo_detection", "updated_at"])
         return Response({"repo_full_name": inst.repo_full_name, "repo_locked": True})
 
 
@@ -340,9 +336,7 @@ class GithubCallbackView(APIView):
         try:
             self._link_installation(int(installation_id), state)
         except Exception:
-            logger.exception(
-                "GitHub callback failed (installation_id=%s, state=%s)", installation_id, state
-            )
+            logger.exception("GitHub callback failed (installation_id=%s, state=%s)", installation_id, state)
             return self._redirect(frontend, state, "error")
         return self._redirect(frontend, state, "connected")
 
@@ -471,6 +465,9 @@ class GithubStatusView(APIView):
                 "connected": bool(inst),
                 "repo_full_name": inst.repo_full_name if inst else "",
                 "repositories": inst.repositories if inst else [],
+                # From the stored repo profile ("nextjs" / "unknown"); lets the dashboard pick the
+                # right tracking setup (server-side for Next.js).
+                "framework": (inst.repo_profile or {}).get("framework", "") if inst else "",
                 "supported_findings": _run_fixable_findings(run),
                 "fixability": fixability,
                 "jobs": [_job_dict(j) for j in jobs],

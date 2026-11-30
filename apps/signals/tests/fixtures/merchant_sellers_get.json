@@ -1,0 +1,112 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "00000000-0000-0000-0000-000000000000",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "merchant",
+    "google",
+    "sellers",
+    "task_get",
+    "advanced",
+    "00000000-0000-0000-0000-000000000000"
+   ],
+   "data": {
+    "se_type": "sellers",
+    "se": "google",
+    "api": "merchant",
+    "function": "sellers",
+    "limit": 1000
+   },
+   "result": [
+    {
+     "product_id": "1113158713975221117",
+     "type": "shops_list",
+     "se_domain": "google.com",
+     "location_code": 2840,
+     "language_code": "en",
+     "check_url": "https://www.google.com/search?ibp=oshop&q=cid%3A1113158713975221117&gl=US&hl=en&udm=28&prds=catalogid:1113158713975221117,pvt:hg,pvo:3&gws_rd=cr&uule=w+CAIQIFISCQs2MuSEtepUEUK33kOSuTsc",
+     "datetime": "2026-11-30 05:39:44 +00:00",
+     "title": null,
+     "url": null,
+     "image_url": null,
+     "rating": null,
+     "item_types": [
+      "shops_list",
+      "buy_on_google"
+     ],
+     "items_count": 2,
+     "items": [
+      {
+       "type": "shops_list",
+       "rank_group": 148,
+       "rank_absolute": 255,
+       "position": "right",
+       "domain": "Domain3d5a811d-3463-4087-8cc1-f1bfc6ae7a45",
+       "title": "Title5e888fa5-f93a-4558-bf89-25fdd8634d12",
+       "url": "Url013f6c8c-f77e-4f4f-9976-c533e945a074",
+       "details": "Details144831eb-74e1-431c-acc5-a8101e192139",
+       "base_price": 0.7982475483368884,
+       "tax": 0.254418591494287,
+       "shipping_price": 0.2865938933111205,
+       "total_price": 0.09895645626410465,
+       "currency": "Currencye4086e82-525c-4220-825d-a733cf6338a5",
+       "price_multiplier": 116,
+       "displayed_payment_breakdown": "DisplayedPriceMultiplier182994ec-bc92-45fa-982f-a890be9016fc",
+       "seller_name": "SellerName86bb81bc-c94c-4649-9129-f1a2b1cf58ee",
+       "rating": {
+        "type": "rating_element",
+        "position": "left",
+        "rating_type": "Max5",
+        "value": 0.8377671406626326,
+        "votes_count": 56,
+        "rating_max": 15
+       },
+       "shop_ad_aclk": "ShopAdAclkf9303453-2492-49bc-b343-a08135317b29",
+       "product_condition": "ProductCondition4206f843-1ca7-413b-9c6a-b9a66a093e5c",
+       "product_annotation": "SpecialOfferLabel7740d351-f3bc-472c-ab17-7f151f3af234",
+       "product_availability": "in_stock"
+      },
+      {
+       "type": "buy_on_google",
+       "rank_group": 46,
+       "rank_absolute": 241,
+       "position": "right",
+       "domain": "Domainff797b6f-c08f-4cd6-864e-67c442fbb69e",
+       "title": "Titleacfebe0a-5661-45f8-9286-a025c76983b8",
+       "url": "Url9f09bc5e-262e-49f4-b730-808bf43a98d3",
+       "details": "Detailsd0fd81dc-228c-4c19-b175-c3956777271b",
+       "base_price": 0.518228875362303,
+       "tax": 0.5413733867404816,
+       "shipping_price": 0.724353650155354,
+       "total_price": 0.9357460774556107,
+       "currency": "Currencya0b55a89-bccd-43ac-be95-3bfdf8f00d8b",
+       "seller_name": "SellerName6a04194f-3611-4376-a28b-98882a0f8c19",
+       "rating": {
+        "type": "rating_element",
+        "position": "left",
+        "rating_type": "Percents",
+        "value": 0.22109106295004433,
+        "votes_count": 190,
+        "rating_max": 61
+       },
+       "shop_ad_aclk": "ShopAdAclkd4d7d03d-2b77-4427-96f5-427306f4e7ed"
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
