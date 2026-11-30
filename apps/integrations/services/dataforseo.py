@@ -41,7 +41,9 @@ def _auth() -> tuple[str, str]:
     return (login, password)
 
 
-def _post(path: str, payload: list[dict]) -> dict:
+def _post(path: str, payload: list[dict], *, timeout: int = TIMEOUT_SECONDS, max_retries: int = 3) -> dict:
+    """POST one or more tasks. Slow, paid endpoints pass a longer timeout and fewer
+    retries: every retry is billed again."""
     from apps.integrations._http import request_with_retry
 
     resp = request_with_retry(
@@ -49,7 +51,8 @@ def _post(path: str, payload: list[dict]) -> dict:
         f"{API_BASE}{path}",
         json=payload,
         auth=_auth(),
-        timeout=TIMEOUT_SECONDS,
+        timeout=timeout,
+        max_retries=max_retries,
     )
     # Translate HTTP-level errors to DataForSEOError so callers (and the
     # DomainAnalyticsView exception handler) can surface a clean 502/503
@@ -71,6 +74,9 @@ def _post(path: str, payload: list[dict]) -> dict:
         if task_status and task_status != DATAFORSEO_OK_STATUS:
             raise DataForSEOError(f"{path}: {task_status} {task.get('status_message')}")
     return body
+
+
+post_live = _post  # public name for callers outside this module
 
 
 def _extract_items(body: dict) -> list[dict]:

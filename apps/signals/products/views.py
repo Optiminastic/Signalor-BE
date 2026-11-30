@@ -9,8 +9,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.analyzer.views._shared import _scoped_run
 from apps.signals.models import ProductAudit
+from apps.signals.scoping import org_for
 from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
 from .run import audit_in_progress, start_product_audit
@@ -62,19 +62,6 @@ def _summary(audit: ProductAudit) -> dict:
     }
 
 
-def _org(request, slug):
-    run, err = _scoped_run(request, slug)
-    if err is not None:
-        return None, None, err
-    if run.organization is None:
-        return (
-            None,
-            None,
-            Response({"detail": "Run has no organization."}, status=status.HTTP_400_BAD_REQUEST),
-        )
-    return run, run.organization, None
-
-
 class ProductAuditView(APIView):
     """GET runs/s/<slug>/products/ - the latest product page audit (null if none)."""
 
@@ -82,7 +69,7 @@ class ProductAuditView(APIView):
     throttle_classes = [PollingThrottle]
 
     def get(self, request, slug):
-        _run, org, err = _org(request, slug)
+        _run, org, err = org_for(request, slug)
         if err is not None:
             return err
         audit = ProductAudit.objects.filter(organization=org).order_by("-created_at").first()
@@ -96,7 +83,7 @@ class ProductAuditStartView(APIView):
     throttle_classes = [ExpensiveThrottle]
 
     def post(self, request, slug):
-        run, org, err = _org(request, slug)
+        run, org, err = org_for(request, slug)
         if err is not None:
             return err
         if audit_in_progress(org):

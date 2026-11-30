@@ -1,0 +1,346 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "sandbox",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "ai_optimization",
+    "llm_mentions",
+    "multi_target_metrics",
+    "live"
+   ],
+   "data": {
+    "api": "ai_optimization",
+    "function": "multi_target_metrics",
+    "targets": [
+     {
+      "key": "brand",
+      "target": [
+       {
+        "domain": "a.com"
+       }
+      ]
+     },
+     {
+      "key": "rival",
+      "target": [
+       {
+        "domain": "b.com"
+       }
+      ]
+     }
+    ],
+    "location_code": 2840,
+    "language_code": "en"
+   },
+   "result": [
+    {
+     "total_count": 2,
+     "offset": 0,
+     "items_count": 2,
+     "aggregated_metrics": {
+      "location": [
+       {
+        "key": 2840,
+        "mentions": 97374,
+        "ai_search_volume": 2029342
+       }
+      ],
+      "language": [
+       {
+        "key": "en",
+        "mentions": 97374,
+        "ai_search_volume": 2029342
+       }
+      ],
+      "platform": [
+       {
+        "key": "chat_gpt",
+        "mentions": 97374,
+        "ai_search_volume": 2029342
+       }
+      ],
+      "sources_domain": [
+       {
+        "key": "www.edmunds.com",
+        "mentions": 7713,
+        "ai_search_volume": 205642
+       },
+       {
+        "key": "www.caranddriver.com",
+        "mentions": 7513,
+        "ai_search_volume": 257640
+       },
+       {
+        "key": "www.consumerreports.org",
+        "mentions": 6175,
+        "ai_search_volume": 191224
+       }
+      ],
+      "search_results_domain": [
+       {
+        "key": "www.edmunds.com",
+        "mentions": 12857,
+        "ai_search_volume": 397864
+       },
+       {
+        "key": "www.caranddriver.com",
+        "mentions": 10883,
+        "ai_search_volume": 375181
+       },
+       {
+        "key": "www.kbb.com",
+        "mentions": 10360,
+        "ai_search_volume": 290075
+       }
+      ],
+      "brand_entities_title": [
+       {
+        "key": "BMW",
+        "mentions": 1123,
+        "ai_search_volume": 9855
+       },
+       {
+        "key": "Audi",
+        "mentions": 552,
+        "ai_search_volume": 5147
+       },
+       {
+        "key": "BMW X5",
+        "mentions": 367,
+        "ai_search_volume": 5536
+       }
+      ],
+      "brand_entities_category": [
+       {
+        "key": "vehicle",
+        "mentions": 11600,
+        "ai_search_volume": 199409
+       },
+       {
+        "key": "brand",
+        "mentions": 3972,
+        "ai_search_volume": 84507
+       },
+       {
+        "key": "company",
+        "mentions": 3416,
+        "ai_search_volume": 60298
+       }
+      ],
+      "total": {
+       "mentions": 97374,
+       "ai_search_volume": 2029342
+      }
+     },
+     "items": [
+      {
+       "key": "bmw",
+       "location": [
+        {
+         "key": 2840,
+         "mentions": 77321,
+         "ai_search_volume": 1621848
+        }
+       ],
+       "language": [
+        {
+         "key": "en",
+         "mentions": 77321,
+         "ai_search_volume": 1621848
+        }
+       ],
+       "platform": [
+        {
+         "key": "chat_gpt",
+         "mentions": 77321,
+         "ai_search_volume": 1621848
+        }
+       ],
+       "sources_domain": [
+        {
+         "key": "www.edmunds.com",
+         "mentions": 5957,
+         "ai_search_volume": 166082
+        },
+        {
+         "key": "www.caranddriver.com",
+         "mentions": 6173,
+         "ai_search_volume": 212851
+        },
+        {
+         "key": "www.consumerreports.org",
+         "mentions": 4881,
+         "ai_search_volume": 152440
+        }
+       ],
+       "search_results_domain": [
+        {
+         "key": "www.edmunds.com",
+         "mentions": 10091,
+         "ai_search_volume": 319484
+        },
+        {
+         "key": "www.caranddriver.com",
+         "mentions": 8855,
+         "ai_search_volume": 313823
+        },
+        {
+         "key": "www.kbb.com",
+         "mentions": 8009,
+         "ai_search_volume": 227326
+        }
+       ],
+       "brand_entities_title": [
+        {
+         "key": "BMW",
+         "mentions": 1123,
+         "ai_search_volume": 9855
+        },
+        {
+         "key": "Audi",
+         "mentions": 232,
+         "ai_search_volume": 3050
+        },
+        {
+         "key": "BMW X5",
+         "mentions": 367,
+         "ai_search_volume": 5536
+        }
+       ],
+       "brand_entities_category": [
+        {
+         "key": "vehicle",
+         "mentions": 9539,
+         "ai_search_volume": 163747
+        },
+        {
+         "key": "brand",
+         "mentions": 3322,
+         "ai_search_volume": 72233
+        },
+        {
+         "key": "company",
+         "mentions": 2826,
+         "ai_search_volume": 51861
+        }
+       ],
+       "total": {
+        "mentions": 77321,
+        "ai_search_volume": 1621848
+       }
+      },
+      {
+       "key": "audi",
+       "location": [
+        {
+         "key": 2840,
+         "mentions": 36591,
+         "ai_search_volume": 704484
+        }
+       ],
+       "language": [
+        {
+         "key": "en",
+         "mentions": 36591,
+         "ai_search_volume": 704484
+        }
+       ],
+       "platform": [
+        {
+         "key": "chat_gpt",
+         "mentions": 36591,
+         "ai_search_volume": 704484
+        }
+       ],
+       "sources_domain": [
+        {
+         "key": "www.edmunds.com",
+         "mentions": 3312,
+         "ai_search_volume": 79792
+        },
+        {
+         "key": "www.caranddriver.com",
+         "mentions": 3107,
+         "ai_search_volume": 99373
+        },
+        {
+         "key": "www.consumerreports.org",
+         "mentions": 2741,
+         "ai_search_volume": 83993
+        }
+       ],
+       "search_results_domain": [
+        {
+         "key": "www.edmunds.com",
+         "mentions": 5298,
+         "ai_search_volume": 148443
+        },
+        {
+         "key": "www.caranddriver.com",
+         "mentions": 4276,
+         "ai_search_volume": 127212
+        },
+        {
+         "key": "www.kbb.com",
+         "mentions": 4280,
+         "ai_search_volume": 116663
+        }
+       ],
+       "brand_entities_title": [
+        {
+         "key": "BMW",
+         "mentions": 239,
+         "ai_search_volume": 3152
+        },
+        {
+         "key": "Audi",
+         "mentions": 549,
+         "ai_search_volume": 5140
+        },
+        {
+         "key": "BMW X5",
+         "mentions": 103,
+         "ai_search_volume": 1502
+        }
+       ],
+       "brand_entities_category": [
+        {
+         "key": "vehicle",
+         "mentions": 4445,
+         "ai_search_volume": 75651
+        },
+        {
+         "key": "brand",
+         "mentions": 1534,
+         "ai_search_volume": 33286
+        },
+        {
+         "key": "company",
+         "mentions": 1312,
+         "ai_search_volume": 22954
+        }
+       ],
+       "total": {
+        "mentions": 36591,
+        "ai_search_volume": 704484
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

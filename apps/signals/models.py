@@ -235,3 +235,65 @@ class ProductAuditPage(models.Model):
 
     class Meta:
         indexes = [models.Index(fields=["audit", "score"])]
+
+
+class AiMentionConfig(models.Model):
+    """Per-brand settings for AI mentions. Blank market = derived from the site."""
+
+    organization = models.OneToOneField(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="ai_mention_config"
+    )
+    market = models.CharField(max_length=2, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class AiMentionSnapshot(models.Model):
+    """One refresh of AI mentions for a brand (DataForSEO LLM Mentions)."""
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="ai_mention_snapshots"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    market = models.CharField(max_length=2, default="US")
+    brand_domain = models.CharField(max_length=253, blank=True, default="")
+    # {"<domain>": {"mentions": int, "ai_search_volume": int, "platforms": {"chat_gpt": {...}, "google": {...}}}}
+    totals = models.JSONField(default=dict, blank=True)
+    calls = models.PositiveSmallIntegerField(default=0)
+    cost_usd = models.DecimalField(max_digits=8, decimal_places=4, default=0)
+    error = models.CharField(max_length=500, blank=True, default="")
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["organization", "created_at"])]
+
+
+class AiMentionQuestion(models.Model):
+    """A real question asked of an AI engine: one the brand is in, or a gap."""
+
+    class Kind(models.TextChoices):
+        BRAND = "brand", "Mentions you"
+        GAP = "gap", "Competitors only"
+
+    snapshot = models.ForeignKey(AiMentionSnapshot, on_delete=models.CASCADE, related_name="questions")
+    kind = models.CharField(max_length=5, choices=Kind.choices)
+    platform = models.CharField(max_length=20)
+    question = models.CharField(max_length=500)
+    ai_search_volume = models.PositiveIntegerField(default=0)
+    answer_excerpt = models.CharField(max_length=600, blank=True, default="")
+    sources = models.JSONField(default=list, blank=True)
+    brand_cited = models.BooleanField(default=False)
+    competitors_named = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["snapshot", "kind", "ai_search_volume"])]

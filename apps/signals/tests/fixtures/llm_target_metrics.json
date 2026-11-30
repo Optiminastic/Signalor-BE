@@ -1,0 +1,140 @@
+{
+ "version": "0.1.20261117",
+ "status_code": 20000,
+ "status_message": "Ok.",
+ "time": "0 sec.",
+ "cost": 0,
+ "tasks_count": 1,
+ "tasks_error": 0,
+ "tasks": [
+  {
+   "id": "sandbox",
+   "status_code": 20000,
+   "status_message": "Ok.",
+   "time": "0 sec.",
+   "cost": 0,
+   "result_count": 1,
+   "path": [
+    "v3",
+    "ai_optimization",
+    "llm_mentions",
+    "target_metrics",
+    "live"
+   ],
+   "data": {
+    "api": "ai_optimization",
+    "function": "target_metrics",
+    "target": [
+     {
+      "domain": "example.com"
+     }
+    ],
+    "location_code": 2840,
+    "language_code": "en"
+   },
+   "result": [
+    {
+     "total_count": 0,
+     "offset": 0,
+     "items_count": 0,
+     "aggregated_metrics": {
+      "location": [
+       {
+        "key": 2840,
+        "mentions": 77525,
+        "ai_search_volume": 1626199
+       }
+      ],
+      "language": [
+       {
+        "key": "en",
+        "mentions": 77525,
+        "ai_search_volume": 1626199
+       }
+      ],
+      "platform": [
+       {
+        "key": "chat_gpt",
+        "mentions": 77525,
+        "ai_search_volume": 1626199
+       }
+      ],
+      "sources_domain": [
+       {
+        "key": "www.caranddriver.com",
+        "mentions": 6186,
+        "ai_search_volume": 213071
+       },
+       {
+        "key": "www.edmunds.com",
+        "mentions": 5973,
+        "ai_search_volume": 166323
+       },
+       {
+        "key": "www.consumerreports.org",
+        "mentions": 4903,
+        "ai_search_volume": 152858
+       }
+      ],
+      "search_results_domain": [
+       {
+        "key": "www.edmunds.com",
+        "mentions": 10126,
+        "ai_search_volume": 320132
+       },
+       {
+        "key": "www.caranddriver.com",
+        "mentions": 8875,
+        "ai_search_volume": 314182
+       },
+       {
+        "key": "www.kbb.com",
+        "mentions": 8031,
+        "ai_search_volume": 227769
+       }
+      ],
+      "brand_entities_title": [
+       {
+        "key": "BMW",
+        "mentions": 1122,
+        "ai_search_volume": 9824
+       },
+       {
+        "key": "BMW X5",
+        "mentions": 368,
+        "ai_search_volume": 5547
+       },
+       {
+        "key": "Mercedes-Benz",
+        "mentions": 305,
+        "ai_search_volume": 3092
+       }
+      ],
+      "brand_entities_category": [
+       {
+        "key": "vehicle",
+        "mentions": 9562,
+        "ai_search_volume": 164076
+       },
+       {
+        "key": "brand",
+        "mentions": 3336,
+        "ai_search_volume": 72495
+       },
+       {
+        "key": "company",
+        "mentions": 2831,
+        "ai_search_volume": 51999
+       }
+      ],
+      "total": {
+       "mentions": 77525,
+       "ai_search_volume": 1626199
+      }
+     },
+     "items": []
+    }
+   ]
+  }
+ ]
+}

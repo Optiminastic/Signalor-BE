@@ -463,6 +463,10 @@ FRONTEND_BASE_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstr
 # Public base URL of this API (e.g. https://api.signalor.ai). Written into brand sites by the
 # GitHub Agent's Signals install (tracker script + crawler ingest); unset = install is skipped.
 SIGNALS_PUBLIC_API_URL = os.getenv("SIGNALS_PUBLIC_API_URL", "").rstrip("/")
+
+# Signals > AI mentions (DataForSEO LLM Mentions): refreshes stop for the day once
+# the day's recorded spend, across all brands, reaches this many US dollars.
+AI_MENTIONS_DAILY_BUDGET_USD = float(os.getenv("AI_MENTIONS_DAILY_BUDGET_USD", "10"))
 BACKEND_BASE_URL = os.getenv("BACKEND_BASE_URL", "http://localhost:8000").rstrip("/")
 # Cloudinary-hosted with f_auto so email clients that don't render SVG
 # (Outlook etc.) get a PNG fallback automatically.
