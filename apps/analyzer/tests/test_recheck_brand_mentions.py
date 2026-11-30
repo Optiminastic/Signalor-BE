@@ -43,27 +43,34 @@ class RecheckBrandMentionsTests(TestCase):
         call_command("recheck_brand_mentions", *args, stdout=out)
         return out.getvalue()
 
+    def test_a_slug_starting_with_a_dash_is_not_read_as_an_option(self):
+        # Slugs are random tokens and can start with "-" (CI flaked on this, 2026-11-30).
+        type(self.org).objects.filter(pk=self.org.pk).update(slug="-dashslug1")
+        self.org.refresh_from_db()
+        out = self.run_command(f"--org={self.org.slug}")
+        self.assertIn("Would mark 1 answers", out)
+
     def test_dry_run_reports_and_changes_nothing(self):
-        out = self.run_command("--org", self.org.slug)
+        out = self.run_command(f"--org={self.org.slug}")
         self.assertIn("Would mark 1 answers", out)
         self.missed.refresh_from_db()
         self.assertFalse(self.missed.brand_mentioned)
 
     def test_apply_marks_only_answers_that_name_the_brand(self):
-        self.run_command("--org", self.org.slug, "--apply")
+        self.run_command(f"--org={self.org.slug}", "--apply")
         for result, expected in ((self.missed, True), (self.absent, False), (self.marked, True)):
             result.refresh_from_db()
             self.assertEqual(result.brand_mentioned, expected, result.engine)
 
     def test_never_unmarks_and_is_safe_to_rerun(self):
-        self.run_command("--org", self.org.slug, "--apply")
-        out = self.run_command("--org", self.org.slug, "--apply")
+        self.run_command(f"--org={self.org.slug}", "--apply")
+        out = self.run_command(f"--org={self.org.slug}", "--apply")
         self.assertIn("Marked 0 answers", out)
         self.marked.refresh_from_db()
         self.assertTrue(self.marked.brand_mentioned)
 
     def test_other_brands_are_untouched(self):
-        self.run_command("--org", "some-other-brand", "--apply")
+        self.run_command("--org=some-other-brand", "--apply")
         self.missed.refresh_from_db()
         self.assertFalse(self.missed.brand_mentioned)
 
