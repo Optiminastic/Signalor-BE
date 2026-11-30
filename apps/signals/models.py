@@ -159,3 +159,27 @@ class TrackedConversion(models.Model):
             )
         ]
         indexes = [models.Index(fields=["site", "kind", "at"]), models.Index(fields=["visit"])]
+
+
+class ActionOutcome(models.Model):
+    """The outcome engine's latest result for one action (Feature 8), recomputed
+    nightly by run_signals_outcomes. Derived data: safe to rebuild at any time."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="action_outcomes"
+    )
+    action_id = models.CharField(max_length=64)
+    result = models.CharField(max_length=10)
+    why = models.CharField(max_length=500)
+    window_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    signal = models.CharField(max_length=120, blank=True, default="")
+    before = models.FloatField(null=True, blank=True)
+    after = models.FloatField(null=True, blank=True)
+    computed_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "action_id"], name="signals_outcome_once")
+        ]

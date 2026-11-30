@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from .types import BACKLINK_KINDS, STAGE_KEYS, LedgerAction, Result
 
 if TYPE_CHECKING:
+    from apps.signals.models import ActionOutcome
     from apps.signals.traffic import ActionTraffic
 
     from .citations import Citations
@@ -35,6 +36,8 @@ class Extras:
     cited: Citations | None = None
     traffic: ActionTraffic | None = None
     tracking: bool = False
+    # The outcome engine's stored result (fixes and content), when it has run.
+    outcome: ActionOutcome | None = None
 
 
 @dataclass(frozen=True)
@@ -153,7 +156,10 @@ def _traffic(action: LedgerAction, extras: Extras) -> dict[str, int | float | No
 
 
 def _result(
-    action: LedgerAction, now: datetime, traffic: dict[str, int | float | None]
+    action: LedgerAction,
+    now: datetime,
+    traffic: dict[str, int | float | None],
+    outcome: ActionOutcome | None = None,
 ) -> tuple[Result, str]:
     visits = traffic["visits"] or 0
     orders = traffic["orders"] or 0
@@ -163,6 +169,8 @@ def _result(
             Result.DIRECT,
             f"{visits} visit{'s' if visits != 1 else ''} arrived through this link{sold} (tracked on your site).",
         )
+    if outcome is not None:
+        return Result(outcome.result), outcome.why
     return result_for(action, now)
 
 
@@ -171,7 +179,7 @@ def serialize(action: LedgerAction, now: datetime, extras: Extras | None = None)
     extras = extras or Extras()
     cited = extras.cited
     traffic = _traffic(action, extras)
-    result, why = _result(action, now, traffic)
+    result, why = _result(action, now, traffic, extras.outcome)
     return {
         "id": action.id,
         "source": action.source,

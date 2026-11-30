@@ -36,7 +36,7 @@ def _by_day(qs, field: str) -> Daily:
     return {r["day"]: r["n"] for r in rows}
 
 
-def _site_path(action: LedgerAction) -> str | None:
+def site_path(action: LedgerAction) -> str | None:
     """The brand page an action is about, or None for site-wide work (the home page)."""
     path = urlparse(action.target_url or "").path.rstrip("/")
     return path or None
@@ -46,7 +46,7 @@ def _crawls(org, action: LedgerAction, since: datetime) -> Daily | None:
     hits = CrawlerHit.objects.filter(organization=org)
     if not hits.exists():
         return None  # no crawler telemetry installed: unknown, not zero
-    path = _site_path(action)
+    path = site_path(action)
     return _by_day(hits.filter(hit_at__gte=since, **({"path": path} if path else {})), "hit_at")
 
 
@@ -62,7 +62,7 @@ def _citations(org, action: LedgerAction, since: datetime) -> Daily:
         host = host_of(action.evidence_url)
         rows = rows.filter(domain__in=[host, f"www.{host}"])
     else:
-        target = page_key(action.target_url) if _site_path(action) else ""
+        target = page_key(action.target_url) if site_path(action) else ""
         rows = rows.filter(is_brand=True)
     days: Counter[date] = Counter()
     for url, at in rows.values_list("url", "prompt_result__checked_at"):
@@ -78,7 +78,7 @@ def _visits(org, action: LedgerAction, since: datetime) -> Daily | None:
     visits = TrackedVisit.objects.filter(site=site, started_at__gte=since)
     if action.kind in BACKLINK_KINDS:
         return _by_day(visits.filter(action_id=action.id), "started_at")
-    path = _site_path(action)
+    path = site_path(action)
     return _by_day(visits.filter(source="ai", **({"landing_path": path} if path else {})), "started_at")
 
 
@@ -107,7 +107,7 @@ def _signals(action: LedgerAction) -> list[tuple[str, Callable]]:
             ("Visits through this link / day", _visits),
             ("AI citations of the article / day", _citations),
         ]
-    where = "this page" if _site_path(action) else "your site"
+    where = "this page" if site_path(action) else "your site"
     return [
         (f"AI crawler requests to {where} / day", _crawls),
         (f"AI citations of {where} / day", _citations),

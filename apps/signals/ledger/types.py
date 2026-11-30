@@ -27,13 +27,15 @@ class Actor(StrEnum):
 class Result(StrEnum):
     """How sure we are an action caused its result (see the Signals epic).
 
-    Until the outcome engine exists only ``waiting`` and ``unknown`` are produced.
+    ``direct`` comes from tracked visits; the outcome engine (``outcomes.py``) gives
+    fixes and content ``likely``, ``mixed`` or ``flat``.
     """
 
     DIRECT = "direct"
     LIKELY = "likely"
     MIXED = "mixed"
     WAITING = "waiting"
+    FLAT = "flat"  # measured, and nothing moved
     UNKNOWN = "unknown"
 
 

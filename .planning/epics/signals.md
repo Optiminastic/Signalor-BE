@@ -36,7 +36,7 @@ That lets a brand see which actions earn money.
 | 5 | Tracker install: setup page and GitHub Agent PR | building | - | - | #4 | S |
 | 6 | Conversions: add to cart, checkout, purchase | building | - | - | #4 | M |
 | 7 | Signal adapters: per-URL time series | building | - | - | #2 | M |
-| 8 | Outcome engine: windows and Direct / Likely / Mixed | todo | - | - | #6, #7 | M |
+| 8 | Outcome engine: windows and Direct / Likely / Mixed | building | - | - | #6, #7 | M |
 | 9 | Outcome UI and rollups (Plan, Overview, weekly report) | todo | - | - | #8 | M |
 
 ---
@@ -152,6 +152,7 @@ Rollups feed the Plan tab's Impact column, the Overview's AI traffic KPI and the
 - **Operations for Feature 4 (before release):**
   - Schedule `python manage.py run_signals_rollup` hourly (cron or the scheduler service), to rebuild daily totals and expire raw visits after 90 days.
   - Production needs Redis as the cache (it already is), for rate limits, dedupe and the daily salt.
+  - Schedule `python manage.py run_signals_outcomes` nightly (Feature 8: judges fixes and content).
 - **Frontend first:** each feature should end in something visible in the dashboard. Feature 1 runs on sample data so the UI can be reviewed before the backend exists.
 - **Already in place:** `CrawlerHit` plus the crawler ingest and Next.js middleware (AI bots), `crawler_access.py` (robots policy against real visits), and the Plan tab's lag model.
 - **Backend:** `ranking-be` (Django).

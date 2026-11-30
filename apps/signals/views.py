@@ -14,6 +14,7 @@ from .ledger.adapters import ADAPTERS, growth_actions
 from .ledger.build import MAX_DAYS as MAX_LEDGER_DAYS
 from .ledger.build import Extras, build_ledger, clamp_days, safe_citations, serialize
 from .ledger.citations import citations_for
+from .models import ActionOutcome
 from .sales import clamp_sales_days, sales_summary
 from .traffic import ai_visits, traffic_by_action
 from .windows import window_rows
@@ -47,8 +48,12 @@ class ActionLedgerView(APIView):
         tracking = visits is not None
         visits = visits or {}
 
+        outcomes = {o.action_id: o for o in ActionOutcome.objects.filter(organization=org)}
+
         def extras(a) -> Extras:
-            return Extras(cited=cited.get(a.id), traffic=visits.get(a.id), tracking=tracking)
+            return Extras(
+                cited=cited.get(a.id), traffic=visits.get(a.id), tracking=tracking, outcome=outcomes.get(a.id)
+            )
 
         return Response(
             {
