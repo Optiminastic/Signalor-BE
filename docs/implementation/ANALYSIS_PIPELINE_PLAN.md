@@ -21,22 +21,41 @@ Status: proposed (2026-12-01), waiting for approval.
 
 Everything runs as one job on one worker container (`-Q analysis`, concurrency 2), so the score waits for steps it does not need, and one stuck job blocks the queue.
 
-## The three lanes
+## Small jobs, each starting when what it needs is done
+
+No single long process.
+Every slow piece is its own background job; a job starts the moment the jobs it depends on finish.
 
 ```
-            ┌──> Lane A: ANALYSIS (answers) ──> Lane B: SCORE      (~2 min)
- crawl ─────┤
-            └──> Lane C: ACTION PLAN (tasks)                     (background)
+crawl site (~45s)
+ ├─> write prompts ─┬─> ask ChatGPT ───┐
+ │                  ├─> ask Claude ────┤
+ │                  ├─> ask Gemini ────┤   all 7 done (or timed out)
+ │                  ├─> ask Perplexity ┼─────────────> SCORE (seconds)
+ │                  ├─> ask DeepSeek ──┤                   ^
+ │                  ├─> ask Grok ──────┤                   │ re-score when
+ │                  └─> ask Llama ─────┘                   │ competitors land
+ │                         └─> competitors from answers ───┘
+ ├─> competitor search ────────────────────────────────────┘
+ ├─> site checks ──> site findings (AI, ~1.5 min) ──> recommendations ──> task enrichment
+ └─> site errors report
 ```
 
-- **Lane A, analysis:** prompts, AI answers, citations, competitors.
-  - Only what the score needs.
-- **Lane B, score:** pure maths over Lane A's saved data.
-  - No network, takes seconds, safe to re-run.
-- **Lane C, action plan:** site checks, site findings, recommendations, task enrichment.
-  - Runs in parallel with Lane A; never delays the score.
-
-Each lane has its own status (`pending`, `running`, `done`, `failed`), so the dashboard shows what is ready instead of one 0-100% bar.
+- **One job per AI engine.**
+  - A slow engine (DeepSeek, Grok) only delays itself.
+  - After 25s it is recorded as "no answer" and the score goes ahead without it.
+- **Score** runs as soon as the engine jobs finish.
+  - It runs again (seconds, no network) when competitors arrive, so share of voice fills in without delaying the first score.
+- **Site findings** (the 2-minute AI call) runs in the background after the site checks.
+  - The score never waits for it.
+  - The repair retry is dropped.
+- **Rival-site crawls** are removed: they only fed the retired GEO score.
+- **Each job:**
+  - saves its own result;
+  - can be retried alone (safe to run twice);
+  - has its own status (`pending`, `running`, `done`, `failed`).
+- **The dashboard** shows each part as soon as it is ready, instead of one 0-100% bar.
+- **Expected:** score in about 1.5 to 2 minutes (crawl ~45s, plus the slowest engine capped at 25s per prompt), with the action plan following in the background.
 
 ## Score engine
 
@@ -71,10 +90,10 @@ Score = (1.3 x 0.25 + 1 x 0.25 + 50 x 0.20) / 0.70 = **15.1**.
 
 ## Never fall to zero
 
-- **Last known good:** when a lane fails or is still running, the APIs return the previous analysis's values, marked `stale` with their date, instead of 0.
+- **Last known good:** when a job fails or is still running, the APIs return the previous analysis's values, marked `stale` with their date, instead of 0.
 - **Two analysis workers:** two worker containers on the `analysis` queue (not one with 2 slots), so one crash or stall does not stop analyses.
-- **Watchdog:** a lane stuck past its time limit is re-queued once, then marked `failed` (the dashboard keeps last known good).
-- **Idempotent lanes:** each lane can be re-run safely (replace-not-append writes keyed by run).
+- **Watchdog:** a job stuck past its time limit is re-queued once, then marked `failed` (the dashboard keeps last known good).
+- **Idempotent jobs:** each job can be re-run safely (replace-not-append writes keyed by run).
 - **Per-engine time limit:** an engine that has not answered in 25s is skipped and recorded as "no answer", instead of holding the whole analysis.
 
 ## Cut unwanted requests
@@ -106,24 +125,26 @@ Each phase ships on its own and is verified before the next one starts.
 3. `/kpis/` returns the score with its inputs and which ones were left out.
 - **Done when:** unit tests cover every rule (missing input, small sample, all missing gives null), and run 11 gives 15.1.
 
-### Phase 2: split into three lanes
+### Phase 2: split into small dependent jobs
 
-1. Lane A, B and C as separate tasks; A finishes by queuing B; C starts after the crawl.
-2. Per-lane status on the run; the progress API reports lanes.
+1. One background job per box in the diagram; Celery chains for "then", a chord for "when all 7 engines are done".
+2. A job status table per run; the progress API reports each job.
 3. Two worker containers on the `analysis` queue, plus the watchdog.
-- **Done when:** killing a worker mid-analysis still completes the run, and a failing Lane C still produces a score.
+- **Done when:**
+  - killing a worker mid-analysis still completes the run;
+  - a failing engine or a failing site-findings job still produces a score.
 
 ### Phase 3: speed
 
 1. Per-engine 25s time limit.
-2. Drop rival-site crawls and the site-findings repair; site findings run in Lane C.
-3. Competitor discovery (search + AI answers) stays in Lane A, because share of voice needs it.
+2. Drop rival-site crawls and the site-findings repair; site findings run in the background.
+3. Competitor discovery (search + AI answers) feeds a re-score, so share of voice fills in without delaying the first score.
 - **Done when:** score ready in 2 minutes or less on 3 real brands.
 
 ### Phase 4: last known good
 
-1. APIs fall back to the previous analysis, marked `stale`, when the current lane failed or is running.
-- **Done when:** a forced lane failure shows the previous numbers with a date, never zeros.
+1. APIs fall back to the previous analysis, marked `stale`, when the current job failed or is running.
+- **Done when:** a forced job failure shows the previous numbers with a date, never zeros.
 
 ### Phase 5: fewer requests
 
