@@ -47,6 +47,7 @@ from .infra import (  # noqa: F401
     ChatMessage,
     LLMResponseCache,
 )
+from .pipeline import PipelineJob  # noqa: F401
 from .prompts import (  # noqa: F401
     PromptCitation,
     PromptEvalLog,
@@ -110,6 +111,7 @@ __all__ = [
     "LLMResponseCache",
     "OverviewInsightReport",
     "PageScore",
+    "PipelineJob",
     "RunScore",
     "PromptCitation",
     "PromptEvalLog",
