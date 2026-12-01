@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions.throttling import (
+    CheapReadsMixin,
     ExpensiveThrottle,
     PollingThrottle,
 )
@@ -140,7 +141,7 @@ class BacklinkCatalogView(APIView):
             )
 
 
-class BacklinkOrderListCreateView(APIView):
+class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
     """
     GET  /runs/s/<slug>/backlinks/orders/         — list orders for this run
     POST /runs/s/<slug>/backlinks/orders/         — place an order

@@ -6,6 +6,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions.throttling import (
+    CheapReadsMixin,
     ExpensiveThrottle,
 )
 
@@ -15,7 +16,7 @@ from ..models import (
 )
 
 
-class CompetitorListCreateView(APIView):
+class CompetitorListCreateView(CheapReadsMixin, APIView):
     """GET/POST /api/analyzer/runs/s/<slug>/competitors/"""
 
     permission_classes = [AllowAny]
@@ -42,6 +43,7 @@ class CompetitorListCreateView(APIView):
         from ..serializers import CompetitorSerializer
 
         return Response(CompetitorSerializer(competitor).data, status=status.HTTP_201_CREATED)
+
 
 class CompetitorDetailView(APIView):
     """PATCH/DELETE /api/analyzer/runs/s/<slug>/competitors/<id>/"""
