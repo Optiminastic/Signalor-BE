@@ -268,6 +268,11 @@ BETTER_AUTH_JWT_ALGORITHMS = [
 ]
 REQUIRE_VERIFIED_IDENTITY = os.getenv("REQUIRE_VERIFIED_IDENTITY", "false").strip().lower() == "true"
 
+# Developer API explorer at /api/_explorer/ (lists every API route and calls it).
+# Off by default; development.py turns it on. Never enable in production: it
+# publishes the full route list.
+API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower() == "true"
+
 # ── Brand endpoint observation (SEC-1a-0) ───────────────────────────────────
 # Fallback channel for unauthorized-attempt alerts on the brand edit/delete
 # endpoint (apps/organizations/observation.py). Sentry is the primary channel;

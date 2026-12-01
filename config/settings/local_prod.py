@@ -9,7 +9,12 @@ Selected via DJANGO_SETTINGS_MODULE=config.settings.local_prod in
 deploy/stack.local.env. Never used in production.
 """
 
+import os
+
 from .production import *  # noqa: F401,F403
+
+# Local only: production forces the API explorer off; here an env var may turn it on.
+API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower() == "true"
 
 # ── Relax TLS-only hardening (no Caddy/HTTPS in the local stack) ──────────
 # In production these are enforced by Caddy terminating TLS and forwarding
