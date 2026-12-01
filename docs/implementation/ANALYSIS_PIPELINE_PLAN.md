@@ -1,6 +1,6 @@
 # Analysis pipeline: faster, never zero, with a real score
 
-Status: proposed (2026-12-01), waiting for approval.
+Status: approved (2026-12-01). Building Phase 1 and 2 locally; Phase 0 (production zeros) needs production access.
 
 ## Goals
 
@@ -98,7 +98,7 @@ crawl site (~45s)
 - **C** = citation share: links in AI answers pointing to the brand's site.
 - **T** = sentiment: over answers naming the brand (50 = neutral).
 
-### Weights (proposal, to confirm)
+### Weights (approved)
 
 | Input | Weight |
 |---|---|
@@ -112,13 +112,12 @@ crawl site (~45s)
 - **Score = sum(weight x value) / sum(weights of the inputs that are available).**
 - **Missing is not zero:** an input that cannot be measured is left out and its weight shared by the others.
   - S is left out when the brand has no measured competitors (today S is a fake 100%).
-  - T is left out when no answer names the brand.
-- **Small samples pull sentiment to neutral:** T used = 50 + (T - 50) x min(1, mentions / 5).
+- **Sentiment needs 3+ naming answers:** with fewer, T is left out (approved), so a neutral 50 cannot inflate an almost invisible brand.
 - **All inputs missing** means the score is `null` ("not enough data"), never 0.
 - **Each score is a saved snapshot** per analysis (`RunScore`: inputs, weights, version), so changing the formula later never rewrites history.
 
-Example, run 11: V 1.3, S left out (0 competitors), C 1, T 50 with 1 mention.
-Score = (1.3 x 0.25 + 1 x 0.25 + 50 x 0.20) / 0.70 = **15.1**.
+Example, run 11: V 1.3, S left out (0 competitors), C 1, T left out (1 naming answer).
+Score = (1.3 x 0.25 + 1 x 0.25) / 0.50 = **1.2**: AI engines barely know the brand, and the score says so.
 
 ## Never fall to zero
 
@@ -155,7 +154,7 @@ Each phase ships on its own and is verified before the next one starts.
 1. `services/score_engine.py`: pure function, inputs to score, with the rules above.
 2. `RunScore` snapshot model and migration.
 3. `/kpis/` returns the score with its inputs and which ones were left out.
-- **Done when:** unit tests cover every rule (missing input, small sample, all missing gives null), and run 11 gives 15.1.
+- **Done when:** unit tests cover every rule (missing input, fewer than 3 mentions, all missing gives null), and run 11 gives 1.2.
 
 ### Phase 2: split into small dependent jobs
 
@@ -184,11 +183,11 @@ Each phase ships on its own and is verified before the next one starts.
 2. The dashboard Overview uses `/kpis/` only.
 - **Done when:** requests per Overview load and AI calls per analysis are below the Phase 0 baseline.
 
-## Decisions needed
+## Decisions (2026-12-01)
 
-1. The score weights above.
-2. Whether sentiment counts at all when visibility is very low (a neutral 50 adds up to 10 points to an almost invisible brand).
-3. Two worker containers in production (more memory on the server).
+1. Weights: share of voice 0.30, citation share 0.25, AI visibility 0.25, sentiment 0.20.
+2. Sentiment counts only with 3 or more naming answers.
+3. Two production worker containers: still to confirm (needs server memory).
 
 ## Depends on
 

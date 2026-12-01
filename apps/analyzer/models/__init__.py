@@ -69,6 +69,7 @@ from .run import (  # noqa: F401
     ScheduledAnalysis,
     _generate_slug,
 )
+from .score import RunScore  # noqa: F401
 from .tasks import (  # noqa: F401
     ACHIEVEMENTS_INFO,
     ACTION_TEMPLATES,
@@ -109,6 +110,7 @@ __all__ = [
     "LLMResponseCache",
     "OverviewInsightReport",
     "PageScore",
+    "RunScore",
     "PromptCitation",
     "PromptEvalLog",
     "PromptResult",

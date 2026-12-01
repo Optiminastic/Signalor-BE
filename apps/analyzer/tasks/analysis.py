@@ -942,7 +942,16 @@ def run_single_page_analysis(run_id: int):
             except Exception as exc:
                 logger.warning("Corpus ingestion failed for run %d: %s", run_id, exc)
 
-        # Finalize (no GEO score: composite_score stays empty)
+        # The Signalor score (services/score_engine.py), saved as a snapshot. Fail-soft:
+        # a scoring error never fails the analysis; /kpis/ then computes it live.
+        try:
+            from ..services.run_scoring import save_run_score
+
+            save_run_score(run)
+        except Exception as exc:
+            logger.warning("Scoring failed for run %d: %s", run_id, exc)
+
+        # Finalize (the old GEO score's composite_score stays empty)
         run.status = AnalysisRun.Status.COMPLETE
         run.progress = 100
         # Clear any stale error (e.g. a "stalled" message the watchdog set while

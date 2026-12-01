@@ -7,6 +7,7 @@ from rest_framework.views import APIView
 from core.permissions.throttling import PollingThrottle
 
 from ..services.overview_kpis import overview_kpis
+from ..services.run_scoring import score_payload
 from ._shared import _scoped_run
 
 
@@ -15,7 +16,8 @@ class OverviewKpisView(APIView):
 
     AI visibility, share of voice, citation share and sentiment for this analysis,
     each with the previous analysis's value and the change, plus AI traffic from
-    Google Analytics. Formulas: apps/analyzer/services/overview_kpis.py."""
+    Google Analytics, and the Signalor score (services/score_engine.py).
+    Formulas: apps/analyzer/services/overview_kpis.py."""
 
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
@@ -24,4 +26,4 @@ class OverviewKpisView(APIView):
         run, err = _scoped_run(request, slug)
         if err:
             return err
-        return Response(overview_kpis(run))
+        return Response({**overview_kpis(run), "score": score_payload(run)})

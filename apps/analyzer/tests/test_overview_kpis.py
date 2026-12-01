@@ -144,3 +144,31 @@ class RoundingTests(TestCase):
         """Run 11: one engine at 10% of 8 engines = 1.25, which the dashboard shows as 1.3."""
         self.assertEqual(kpis._round(1.25), 1.3)
         self.assertEqual(kpis._round(1.24), 1.2)
+
+
+class RunScoreTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Brand", url="https://brand.in", owner_email=OWNER)
+
+    def test_saved_snapshot_and_replace_on_rescore(self):
+        from apps.analyzer.models import RunScore
+        from apps.analyzer.services.run_scoring import save_run_score
+
+        # 1 of 4 answers names the brand (visibility 25), 1 of 2 citations is ours (50),
+        # no competitors (share of voice left out), 1 mention (sentiment left out).
+        run, _ = make_run(
+            self.org, mentions={"chatgpt": (1, 4)}, citations=[("brand.in", True), ("x.com", False)]
+        )
+        score = save_run_score(run)
+        self.assertEqual(score.value, 37.5)  # (0.25*25 + 0.25*50) / 0.5
+        self.assertEqual(set(score.left_out), {"share_of_voice", "sentiment"})
+        Competitor.objects.create(analysis_run=run, name="Rival", url="https://rival.in")
+        save_run_score(run)
+        self.assertEqual(RunScore.objects.filter(analysis_run=run).count(), 1)  # replaced, not duplicated
+        self.assertIn("share_of_voice", RunScore.objects.get(analysis_run=run).used)
+
+    def test_kpis_endpoint_returns_the_score_even_before_it_is_saved(self):
+        run, _ = make_run(self.org, mentions={"chatgpt": (1, 4)})
+        body = APIClient().get(f"/api/analyzer/runs/s/{run.slug}/kpis/").json()
+        self.assertEqual(body["score"]["version"], 1)
+        self.assertEqual(body["score"]["value"], 25.0)  # only visibility counts here
