@@ -97,7 +97,8 @@ def ai_traffic(run: AnalysisRun) -> dict:
     }
 
 
-def _answer_kpis(run: AnalysisRun | None) -> dict:
+def answer_kpis(run: AnalysisRun | None) -> dict:
+    """Visibility, share of voice, citation share and sentiment for one analysis."""
     if run is None:
         return {"visibility": None, "sov": None, "citations": None, "sentiment": None}
     visibility, sov = visibility_and_sov(run)
@@ -116,7 +117,7 @@ def _kpi(value, previous) -> dict:
 
 def overview_kpis(run: AnalysisRun) -> dict:
     prior = previous_run(run)
-    now, before = _answer_kpis(run), _answer_kpis(prior)
+    now, before = answer_kpis(run), answer_kpis(prior)
     return {
         "run": {"slug": run.slug, "created_at": run.created_at.isoformat()},
         "previous_run": {"slug": prior.slug, "created_at": prior.created_at.isoformat()} if prior else None,

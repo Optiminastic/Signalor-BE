@@ -43,13 +43,9 @@ class PromptCitationCollectorTests(TestCase):
 
     def _track(self, text, *, mentioned=False, cites=()):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text=text)
-        result = PromptResult.objects.create(
-            prompt_track=track, engine="chatgpt", brand_mentioned=mentioned
-        )
+        result = PromptResult.objects.create(prompt_track=track, engine="chatgpt", brand_mentioned=mentioned)
         for domain in cites:
-            PromptCitation.objects.create(
-                prompt_result=result, url=f"https://{domain}/x", domain=domain
-            )
+            PromptCitation.objects.create(prompt_result=result, url=f"https://{domain}/x", domain=domain)
         return track
 
     def test_a_lost_prompt_reports_who_was_cited_instead(self):
@@ -95,11 +91,14 @@ class CompetitorCollectorTests(TestCase):
     def setUp(self):
         self.run = AnalysisRun.objects.create(url="https://acme.com", brand_name="Acme")
 
-    def test_competitors_are_ranked_by_score(self):
-        Competitor.objects.create(analysis_run=self.run, name="Low", url="https://l.com", composite_score=30)
-        Competitor.objects.create(analysis_run=self.run, name="High", url="https://h.com", composite_score=80)
+    def test_competitors_are_ranked_by_relevance_not_the_retired_score(self):
+        Competitor.objects.create(
+            analysis_run=self.run, name="Low", url="https://l.com", relevance_score=30, composite_score=90
+        )
+        Competitor.objects.create(analysis_run=self.run, name="High", url="https://h.com", relevance_score=80)
         rows = ts.collect_competitors(self.run)
         self.assertEqual(rows[0]["name"], "High")
+        self.assertNotIn("score", rows[0])
 
     def test_no_competitors_is_none(self):
         self.assertIsNone(ts.collect_competitors(self.run))
@@ -216,11 +215,22 @@ class TemplateContractTests(SimpleTestCase):
         from apps.analyzer.prompts import render
 
         args = {
-            "brand": "B", "url": "u", "pages_block": "P", "already_found": "A",
-            "analyzer_block": "AN", "siteone_block": "S", "analytics_block": "AA",
-            "ai_visibility_block": "V", "citations_block": "C", "competitors_block": "CO",
-            "crawler_block": "CR", "coverage_block": "CV", "gaps_block": "G",
-            "authority_block": "AU", "brand_profile_block": "BP", "count": 6,
+            "brand": "B",
+            "url": "u",
+            "pages_block": "P",
+            "already_found": "A",
+            "analyzer_block": "AN",
+            "siteone_block": "S",
+            "analytics_block": "AA",
+            "ai_visibility_block": "V",
+            "citations_block": "C",
+            "competitors_block": "CO",
+            "crawler_block": "CR",
+            "coverage_block": "CV",
+            "gaps_block": "G",
+            "authority_block": "AU",
+            "brand_profile_block": "BP",
+            "count": 6,
         }
         args.update(over)
         return render("site_findings", **args)
@@ -263,7 +273,7 @@ class AttributionTests(SimpleTestCase):
         self.assertIn("AI engines already cite", out["effect"])
 
     def test_a_lost_prompt_task_names_the_prompt_it_targets(self):
-        """"AI visibility" is a category; the prompt is the actual reason."""
+        """ "AI visibility" is a category; the prompt is the actual reason."""
         out = attribution_for(
             "ai_visibility",
             "geo_prompt_lost",

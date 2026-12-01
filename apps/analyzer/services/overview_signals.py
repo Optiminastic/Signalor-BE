@@ -58,24 +58,15 @@ def _trend_direction(daily, key: str) -> str:
 
 
 def _geo_signals(run: AnalysisRun) -> dict[str, Any]:
-    page = run.page_scores.order_by("-composite_score").first()
-    pillars = {}
-    if page:
-        pillars = {
-            "content": round(page.content_score, 1),
-            "schema": round(page.schema_score, 1),
-            "eeat": round(page.eeat_score, 1),
-            "technical": round(page.technical_score, 1),
-            "entity": round(page.entity_score, 1),
-            "ai_visibility": round(page.ai_visibility_score, 1),
-        }
+    """The brand's numbers (the Overview KPIs; the GEO score is retired) and top findings."""
+    from .overview_kpis import answer_kpis
+
     recs = [
         {"title": r.title, "pillar": r.pillar, "priority": r.priority}
         for r in run.recommendations.filter(source="analyzer").order_by("priority")[:8]
     ]
     return {
-        "composite_score": round(run.composite_score, 1) if run.composite_score is not None else None,
-        "pillar_scores": pillars,
+        "kpis": answer_kpis(run),
         "top_analyzer_findings": recs,
     }
 
