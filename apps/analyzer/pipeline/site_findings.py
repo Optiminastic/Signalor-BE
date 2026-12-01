@@ -251,9 +251,7 @@ def _siteone_block(siteone: dict | None) -> str:
     if not siteone:
         return "- SiteOne technical crawl: not available for this run"
     cats = [
-        f"{c.get('name')}={c.get('score')}"
-        for c in (siteone.get("categories") or [])
-        if isinstance(c, dict)
+        f"{c.get('name')}={c.get('score')}" for c in (siteone.get("categories") or []) if isinstance(c, dict)
     ]
     deductions = []
     for cat in (siteone.get("categories") or [])[:6]:
@@ -336,7 +334,7 @@ def _citations_block(data: dict | None) -> str:
         lines.append(f"- cited instead of this brand: {cited}")
     for row in data.get("prompts") or []:
         mark = "LOST" if row["engines_mentioning"] == 0 else "ok"
-        detail = f"  [{mark}] \"{row['prompt']}\" — {row['engines_mentioning']}/{row['engines_asked']} engines"
+        detail = f'  [{mark}] "{row["prompt"]}" — {row["engines_mentioning"]}/{row["engines_asked"]} engines'
         if row.get("cited_instead"):
             detail += f"; they cited {', '.join(row['cited_instead'])}"
         lines.append(detail)
@@ -347,8 +345,7 @@ def _competitors_block(rows: list | None) -> str:
     if not rows:
         return "- Competitors: none discovered for this run"
     return "\n".join(
-        f"- {r['name']} ({r['url']}) score={r['score']}" + (f" tier={r['tier']}" if r.get("tier") else "")
-        for r in rows
+        f"- {r['name']} ({r['url']})" + (f" tier={r['tier']}" if r.get("tier") else "") for r in rows
     )
 
 
@@ -385,8 +382,7 @@ def _gaps_block(rows: list | None) -> str:
     if not rows:
         return "- Citation gaps: none recorded"
     return "\n".join(
-        f"- {r['domain']} wins {r['prompts_won']} of your prompts (status: {r.get('status')})"
-        for r in rows
+        f"- {r['domain']} wins {r['prompts_won']} of your prompts (status: {r.get('status')})" for r in rows
     )
 
 
@@ -567,7 +563,5 @@ def discover_site_findings(
             homepage_url,
             dropped[:5],
         )
-    logger.info(
-        "site_findings: kept %d site-specific findings for %s", len(kept), homepage_url
-    )
+    logger.info("site_findings: kept %d site-specific findings for %s", len(kept), homepage_url)
     return kept[:limit]
