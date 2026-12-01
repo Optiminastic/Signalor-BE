@@ -53,3 +53,21 @@ class AuthSendThrottle(UserRateThrottle):
     """OTP / email-link sends. Keyed per user; for anon, falls back to IP."""
 
     scope = "auth_send"
+
+
+class CheapReadsMixin:
+    """For views whose GET is a cheap read the dashboard loads on many pages, while
+    their writes (create, start, generate) stay strictly limited.
+
+    Reads use the polling limit; every other method keeps the view's own
+    ``throttle_classes``. Found 2026-12-01: GET prompts and GET competitors used the
+    10/minute "expensive" limit, so normal navigation hit 429 and cards rendered
+    empty."""
+
+    read_throttle_classes = [PollingThrottle]
+    READ_METHODS = ("GET", "HEAD", "OPTIONS")
+
+    def get_throttles(self):
+        if self.request.method in self.READ_METHODS:
+            return [throttle() for throttle in self.read_throttle_classes]
+        return super().get_throttles()

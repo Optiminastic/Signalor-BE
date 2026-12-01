@@ -27,6 +27,7 @@ from .brand import (  # noqa: F401
 )
 from .citations import (  # noqa: F401
     CitationOutreach,
+    DomainCategory,
 )
 from .commerce import (  # noqa: F401
     ShopifyProduct,
@@ -104,6 +105,7 @@ __all__ = [
     "BrandVisibility",
     "ChatMessage",
     "CitationOutreach",
+    "DomainCategory",
     "Competitor",
     "ContentSuggestion",
     "CrawlerHit",

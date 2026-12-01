@@ -15,6 +15,16 @@ class Competitor(models.Model):
     geography = models.CharField(max_length=80, blank=True, default="")
     pricing_model = models.CharField(max_length=80, blank=True, default="")
     estimated_revenue_band = models.CharField(max_length=40, blank=True, default="")
+    # How the competitor was found: grounded in live search results, or named in the
+    # brand's own AI answers (pipeline/competitors_from_answers.py).
+    discovery_source = models.CharField(
+        max_length=12,
+        choices=[("search", "Search"), ("ai_answers", "AI answers")],
+        default="search",
+        # The database supplies it too, so code that predates this column (a worker
+        # mid-deploy) can still insert competitors instead of hitting NOT NULL.
+        db_default="search",
+    )
     positioning = models.CharField(max_length=240, blank=True, default="")
     relevance_score = models.IntegerField(null=True, blank=True)
     composite_score = models.FloatField(null=True, blank=True)
@@ -25,4 +35,3 @@ class Competitor(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.url})"
-

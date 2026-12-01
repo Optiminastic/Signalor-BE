@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from core.permissions.throttling import (
+    CheapReadsMixin,
     ExpensiveThrottle,
 )
 
@@ -16,7 +17,7 @@ from ..models import (
 )
 
 
-class CompetitorListCreateView(APIView):
+class CompetitorListCreateView(CheapReadsMixin, APIView):
     """GET/POST /api/analyzer/runs/s/<slug>/competitors/"""
 
     permission_classes = [AllowAny]

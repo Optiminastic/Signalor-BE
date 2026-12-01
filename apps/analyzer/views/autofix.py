@@ -14,6 +14,7 @@ from apps.accounts.subscription_utils import (
     prompt_batch_would_exceed,
 )
 from core.permissions.throttling import (
+    CheapReadsMixin,
     ExpensiveThrottle,
 )
 
@@ -38,7 +39,7 @@ def _quota_email(run, org) -> str:
     return (run.email or "").strip().lower() or (getattr(org, "owner_email", "") or "").strip().lower()
 
 
-class AutoFixView(APIView):
+class AutoFixView(CheapReadsMixin, APIView):
     """GET/POST /api/analyzer/runs/s/<slug>/auto-fix/"""
 
     permission_classes = [AllowAny]
@@ -126,12 +127,15 @@ class AutoFixView(APIView):
         denied = _budget_denied(run)
         if denied is not None:
             return denied
-        reached, quota_msg = autofix_limit_reached(_quota_email(run, org), org, additional=len(recommendations))
+        reached, quota_msg = autofix_limit_reached(
+            _quota_email(run, org), org, additional=len(recommendations)
+        )
         if reached:
             return Response(plan_limit_error_response_dict(quota_msg), status=status.HTTP_403_FORBIDDEN)
 
         results = apply_fixes(run, integration, recommendations)
         return Response(results)
+
 
 class AutoFixPreviewView(APIView):
     """POST /api/analyzer/runs/s/<slug>/auto-fix/preview/ — generate fix preview without applying.
@@ -220,6 +224,7 @@ class AutoFixPreviewView(APIView):
             logger.exception("Failed to persist AutoFixJob preview (run=%s rec=%s)", run.id, rec.id)
         return Response({**preview, "cached": False})
 
+
 class AutoFixApproveView(APIView):
     """POST /api/analyzer/runs/s/<slug>/auto-fix/approve/ — apply a previewed fix via plugin."""
 
@@ -286,6 +291,7 @@ class AutoFixApproveView(APIView):
 
         return Response(result)
 
+
 class AutoFixVerifyView(APIView):
     """POST /api/analyzer/runs/s/<slug>/auto-fix/verify/ — re-fetch the page and verify the fix heuristically."""
 
@@ -339,6 +345,7 @@ class AutoFixVerifyView(APIView):
             }
         )
 
+
 class GeoImprovementsView(APIView):
     """GET /api/analyzer/runs/s/<slug>/geo-improvements/"""
 
@@ -381,6 +388,7 @@ class GeoImprovementsView(APIView):
                 "suggested_fixes": suggested_fixes,
             }
         )
+
 
 class ApplyGeoFixesAndReanalyzeView(APIView):
     """POST /api/analyzer/runs/s/<slug>/apply-geo-fixes/"""

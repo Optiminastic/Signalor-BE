@@ -13,6 +13,7 @@ from apps.accounts.subscription_utils import (
 )
 from core.permissions.middleware import _client_ip
 from core.permissions.throttling import (
+    CheapReadsMixin,
     DataForSEOThrottle,
     ExpensiveThrottle,
     PollingThrottle,
@@ -120,6 +121,7 @@ class GeneratePromptsView(APIView):
                 }
             )
 
+
 class CompetitorPromptGenerateView(APIView):
     """POST /runs/s/<slug>/competitor-prompts/generate/ — build and fire them.
 
@@ -159,17 +161,19 @@ class CompetitorPromptGenerateView(APIView):
         # rather than a silent one.
         if existing >= 10:
             return Response(
-                {"status": "ready", "detail": "Competitive prompts already generated.",
-                 "count": existing},
+                {"status": "ready", "detail": "Competitive prompts already generated.", "count": existing},
                 status=status.HTTP_200_OK,
             )
 
         _generate_and_fire_competitive_prompts(run)
         return Response(
-            {"status": "generating",
-             "detail": "Generating competitive prompts; results appear as engines answer."},
+            {
+                "status": "generating",
+                "detail": "Generating competitive prompts; results appear as engines answer.",
+            },
             status=status.HTTP_202_ACCEPTED,
         )
+
 
 class CompetitorPromptListView(APIView):
     """GET /runs/s/<slug>/competitor-prompts/ — prompts for this run where
@@ -234,7 +238,8 @@ class CompetitorPromptListView(APIView):
 
         return Response(serialized)
 
-class PromptListCreateView(APIView):
+
+class PromptListCreateView(CheapReadsMixin, APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ExpensiveThrottle]
 
@@ -299,6 +304,7 @@ class PromptListCreateView(APIView):
 
         return Response(PromptTrackSerializer(track).data, status=status.HTTP_202_ACCEPTED)
 
+
 class PromptResultDetailView(APIView):
     """GET /runs/s/<slug>/prompts/<track_id>/results/<result_id>/ — full response_text."""
 
@@ -313,6 +319,7 @@ class PromptResultDetailView(APIView):
         from ..serializers import PromptResultFullSerializer
 
         return Response(PromptResultFullSerializer(result).data)
+
 
 def _resync_geo_tasks(run) -> None:
     """Rebuild the run's prompt-driven tasks after its results change.
@@ -358,6 +365,7 @@ class RecheckPromptView(APIView):
         threading.Thread(target=_do, daemon=True).start()
         return Response({"status": "rechecking"}, status=status.HTTP_202_ACCEPTED)
 
+
 class PromptBacklinksView(APIView):
     """GET /runs/s/<slug>/prompts/<track_id>/backlinks/ — Citation Authority panel.
 
@@ -394,7 +402,8 @@ class PromptBacklinksView(APIView):
             )
         return Response(payload)
 
-class PromptOpportunitiesView(APIView):
+
+class PromptOpportunitiesView(CheapReadsMixin, APIView):
     """GET / POST /runs/s/<slug>/prompts/<track_id>/opportunities/
 
     Thin HTTP layer — delegates to ``OpportunityService`` for all logic.
@@ -418,6 +427,7 @@ class PromptOpportunitiesView(APIView):
                 {"detail": str(exc)},
                 status=status.HTTP_502_BAD_GATEWAY,
             )
+
 
 class PromptOpportunityDetailView(APIView):
     """PATCH / DELETE /runs/s/<slug>/prompts/<track_id>/opportunities/<opp_id>/"""
@@ -448,6 +458,7 @@ class PromptOpportunityDetailView(APIView):
             return Response({"detail": str(exc)}, status=status.HTTP_404_NOT_FOUND)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
+
 class PromptDeleteView(APIView):
     """DELETE /runs/s/<slug>/prompts/<track_id>/ — soft-delete a tracked prompt.
 
@@ -470,6 +481,7 @@ class PromptDeleteView(APIView):
 
         invalidate_run_aggregates(slug)
         return Response(status=status.HTTP_204_NO_CONTENT)
+
 
 class RecheckAllPromptsView(APIView):
     """POST /runs/s/<slug>/recheck-all/ — re-fire every prompt for this run."""
@@ -508,6 +520,7 @@ class RecheckAllPromptsView(APIView):
             {"status": "rechecking", "count": len(tracks)},
             status=status.HTTP_202_ACCEPTED,
         )
+
 
 class PromptRankView(APIView):
     """
@@ -719,7 +732,8 @@ class PromptRankView(APIView):
             return err
         return Response(self._serialize(query))
 
-class PromptWikipediaDraftView(APIView):
+
+class PromptWikipediaDraftView(CheapReadsMixin, APIView):
     """
     GET  /runs/s/<slug>/prompts/<int:track_id>/wikipedia/draft/
         Returns the saved draft if one exists, else 404.
@@ -864,7 +878,8 @@ Return ONLY valid JSON. No markdown fences. Schema:
 
         return Response({**payload, "cached": False})
 
-class PromptSchemaView(APIView):
+
+class PromptSchemaView(CheapReadsMixin, APIView):
     """
     GET  /runs/s/<slug>/prompts/<int:track_id>/schema/
         Returns all previously-generated artifacts for this prompt.
@@ -1031,6 +1046,7 @@ CRITICAL:
             }
         )
 
+
 class PromptCoverageView(APIView):
     """GET /runs/s/<slug>/prompt-coverage/ — does a page answer each tracked prompt?
 
@@ -1050,6 +1066,7 @@ class PromptCoverageView(APIView):
         if err is not None:
             return err
         return Response(report_for_run(run))
+
 
 class PromptAnswerBlockView(APIView):
     """POST /runs/s/<slug>/prompts/<track_id>/answer-block/ — draft the passage.
