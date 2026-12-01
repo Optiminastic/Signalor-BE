@@ -1,0 +1,69 @@
+"""Competitors named in the brand's own AI answers (a second grounded source)."""
+
+from unittest import mock
+
+from django.test import TestCase
+
+from apps.analyzer.models import AnalysisRun, Competitor, PromptCitation, PromptResult, PromptTrack
+from apps.analyzer.pipeline import competitors_from_answers as cfa
+
+
+class AnswerCompetitorTests(TestCase):
+    def setUp(self):
+        self.run = AnalysisRun.objects.create(url="https://brand.in", email="o@b.co", brand_name="Brand")
+        track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d printing store india")
+        self.results = [
+            PromptResult.objects.create(prompt_track=track, engine=e, response_text="x")
+            for e in ("a", "b", "c")
+        ]
+
+    def cite(self, domain, times, is_brand=False, title=""):
+        for result in self.results[:times]:
+            PromptCitation.objects.create(
+                prompt_result=result, url=f"https://{domain}/p", domain=domain, title=title, is_brand=is_brand
+            )
+
+    def candidates(self, existing=()):
+        return [c["domain"] for c in cfa.answer_candidates(self.run, "brand.in", set(existing))]
+
+    def test_candidates_skip_brand_platforms_one_offs_and_existing(self):
+        self.cite("rival.in", 3, title="Rival 3D prints")
+        self.cite("other.in", 2)
+        self.cite("brand.in", 3, is_brand=True)
+        self.cite("amazon.in", 3)
+        self.cite("reddit.com", 3)
+        self.cite("wikipedia.org", 3)
+        self.cite("once.in", 1)
+        self.assertEqual(self.candidates(), ["rival.in", "other.in"])
+        self.assertEqual(self.candidates(existing={"rival.in"}), ["other.in"])
+
+    def test_the_model_can_only_pick_from_candidates(self):
+        cands = [{"domain": "rival.in", "citations": 3, "titles": []}]
+        reply = '[{"domain": "rival.in", "name": "Rival"}, {"domain": "invented.com", "name": "Made up"}]'
+        with mock.patch("core.llm.client.ask_llm", return_value=reply):
+            picked = cfa.select_rivals("Brand", "brand.in", cands, 5)
+        self.assertEqual([p["domain"] for p in picked], ["rival.in"])
+
+    def test_no_candidates_means_no_model_call(self):
+        with mock.patch("core.llm.client.ask_llm") as ask:
+            self.assertEqual(cfa.select_rivals("Brand", "brand.in", [], 5), [])
+        ask.assert_not_called()
+
+    def test_tops_up_to_five_and_records_the_source(self):
+        for i in range(4):
+            Competitor.objects.create(analysis_run=self.run, name=f"S{i}", url=f"https://s{i}.in")
+        self.cite("rival.in", 3)
+        self.cite("other.in", 3)
+        reply = '[{"domain": "rival.in", "name": "Rival"}, {"domain": "other.in", "name": "Other"}]'
+        with mock.patch("core.llm.client.ask_llm", return_value=reply):
+            added = cfa.add_from_answers(self.run, "Brand")
+        self.assertEqual(added, 1)  # only one slot left
+        new = Competitor.objects.get(analysis_run=self.run, discovery_source="ai_answers")
+        self.assertEqual((new.name, new.url), ("Rival", "https://rival.in"))
+
+    def test_a_full_list_is_left_alone(self):
+        for i in range(5):
+            Competitor.objects.create(analysis_run=self.run, name=f"S{i}", url=f"https://s{i}.in")
+        with mock.patch("core.llm.client.ask_llm") as ask:
+            self.assertEqual(cfa.add_from_answers(self.run, "Brand"), 0)
+        ask.assert_not_called()

@@ -1060,6 +1060,15 @@ def run_single_page_analysis(run_id: int):
         except Exception as exc:
             logger.warning("Competitor discovery failed for run %d: %s", run_id, exc)
 
+        # Top up with rivals the AI engines cite in this run's answers, so a thin or
+        # failing search no longer leaves the brand with zero competitors.
+        try:
+            from ..pipeline.competitors_from_answers import add_from_answers
+
+            add_from_answers(run, run.brand_name or "")
+        except Exception as exc:
+            logger.warning("Competitors from AI answers failed for run %d: %s", run_id, exc)
+
         # Competitors are discovered AFTER the prompts fired, so their citations
         # were persisted with is_competitor=False (empty host set at the time).
         # Back-fill the flag now that we know the competitor hosts.
