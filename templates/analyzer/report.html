@@ -468,53 +468,27 @@
 
   <div class="page-break"></div>
 
-  <!-- ═══════════ OVERALL SCORE ═══════════ -->
-  {% if run.composite_score is not None %}
+  <!-- ═══════════ HEADLINE NUMBERS (the Overview KPIs; the GEO score is retired) ═══════════ -->
   <div class="section-eyebrow">Headline</div>
-  <h2>Overall GEO Score</h2>
-  <table class="score-hero">
-    <tr>
-      <td class="score-number-cell">
-        <div class="score-number">{{ run.composite_score|floatformat:0 }}</div>
-        <div class="score-of">/ 100</div>
-      </td>
-      <td class="score-label-cell">
-        <div class="score-label">Composite Score</div>
-        <div class="score-headline">
-          Weighted blend across content, schema, E-E-A-T, technical, entity, and AI visibility signals.
-        </div>
-        <div class="score-sub">
-          Compare to industry peers and track week-over-week movement in the dashboard.
-        </div>
-      </td>
-    </tr>
+  <h2>How AI engines see the brand</h2>
+  <table class="data">
+    <thead>
+      <tr>
+        <th>Measure</th>
+        <th>What it means</th>
+        <th style="text-align: right;">Value</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for kpi in kpi_rows %}
+      <tr>
+        <td style="font-weight: 600;">{{ kpi.label }}</td>
+        <td class="muted" style="font-size: 9pt;">{{ kpi.help }}</td>
+        <td class="num">{% if kpi.value is not None %}{{ kpi.value }}{{ kpi.unit }}{% else %}-{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
   </table>
-  {% endif %}
-
-  <!-- ═══════════ PILLAR BREAKDOWN ═══════════ -->
-  {% if main_page %}
-  <div class="section-eyebrow">Diagnosis</div>
-  <h2>Pillar Breakdown</h2>
-
-  {% for pillar in main_page_pillars %}
-  <table class="pillar-row keep-together">
-    <tr>
-      <td class="pillar-name">{{ pillar.label }}</td>
-      <td class="pillar-bar-cell">
-        <table class="pillar-bar-track">
-          <tr>
-            {% with pct=pillar.score|floatformat:"0" %}
-            <td class="pillar-bar-fill" style="width: {{ pct }}%;">&nbsp;</td>
-            <td style="width: {{ pillar.remainder }}%;">&nbsp;</td>
-            {% endwith %}
-          </tr>
-        </table>
-      </td>
-      <td class="pillar-score-num">{{ pillar.score|floatformat:1 }}</td>
-    </tr>
-  </table>
-  {% endfor %}
-  {% endif %}
 
   <!-- ═══════════ RECOMMENDATIONS ═══════════ -->
   {% if recommendations %}
@@ -548,7 +522,7 @@
       <tr>
         <th>Competitor</th>
         <th>URL</th>
-        <th style="text-align: right;">GEO Score</th>
+        <th style="text-align: right;">AI visibility</th>
       </tr>
     </thead>
     <tbody>
@@ -556,7 +530,7 @@
       <tr>
         <td style="font-weight: 600;">{{ comp.name }}</td>
         <td class="muted" style="font-size: 9pt; word-break: break-all;">{{ comp.url }}</td>
-        <td class="num">{{ comp.composite_score|floatformat:1|default:"&mdash;" }}</td>
+        <td class="num">{% if comp.visibility is not None %}{{ comp.visibility }}%{% else %}-{% endif %}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -602,22 +576,6 @@
       Cited instead: {% for domain in row.cited_domains %}{{ domain }}{% if not forloop.last %}, {% endif %}{% endfor %}
     </p>
     {% endif %}
-    {% endif %}
-  </div>
-  {% endfor %}
-  {% endif %}
-
-  <!-- ═══════════ AI PROBES ═══════════ -->
-  {% if ai_probes %}
-  <div class="section-eyebrow">AI Visibility</div>
-  <h2>Engine Probes</h2>
-  {% for probe in ai_probes %}
-  <div class="probe-card {% if probe.brand_mentioned %}probe-mentioned{% else %}probe-not-mentioned{% endif %} keep-together">
-    <p class="probe-question">{{ probe.prompt_used }}</p>
-    {% if probe.brand_mentioned %}
-    <span class="mentioned">&#x2713; Mentioned</span>
-    {% else %}
-    <span class="not-mentioned">&#x2717; Not mentioned</span>
     {% endif %}
   </div>
   {% endfor %}

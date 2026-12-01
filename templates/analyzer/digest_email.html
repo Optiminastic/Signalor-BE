@@ -13,18 +13,21 @@
         <p style="margin:8px 0 0;color:rgba(255,255,255,0.8);font-size:13px;">{{ brand_name }}</p>
       </div>
 
-      <!-- Score -->
+      <!-- AI visibility (the GEO score is retired) -->
       <div style="padding:32px 24px;text-align:center;">
-        <p style="margin:0 0 4px;color:#71717a;font-size:13px;">Your GEO Score</p>
-        <p style="margin:0;font-size:56px;font-weight:700;color:#18181b;">{{ score }}</p>
-        <p style="margin:4px 0 0;color:#a1a1aa;font-size:14px;">out of 100</p>
+        <p style="margin:0 0 4px;color:#71717a;font-size:13px;">Your AI visibility</p>
+        {% if visibility is not None %}
+        <p style="margin:0;font-size:56px;font-weight:700;color:#18181b;">{{ visibility }}%</p>
+        <p style="margin:4px 0 0;color:#a1a1aa;font-size:14px;">of AI answers name your brand</p>
+        {% else %}
+        <p style="margin:0;font-size:16px;color:#18181b;">Not measured yet</p>
+        {% endif %}
 
-        {% if score_change is not None %}
+        {% if visibility_change is not None %}
         <div style="margin-top:16px;display:inline-block;padding:6px 16px;border-radius:20px;
-          {% if score_change >= 0 %}background:#dcfce7;color:#16a34a;{% else %}background:#fef2f2;color:#dc2626;{% endif %}
+          {% if visibility_change >= 0 %}background:#dcfce7;color:#16a34a;{% else %}background:#fef2f2;color:#dc2626;{% endif %}
           font-size:14px;font-weight:600;">
-          {% if score_change >= 0 %}+{% endif %}{{ score_change }} points
-          {% if prev_score %}(was {{ prev_score }}){% endif %}
+          {% if visibility_change >= 0 %}+{% endif %}{{ visibility_change }} pts since last analysis
         </div>
         {% endif %}
       </div>

@@ -296,7 +296,6 @@ class AnalysisRunBySlugView(APIView):
                     "page_scores",
                     "competitors",  # remove this line to stop loading competitors
                     Prefetch("recommendations", queryset=recs_qs),
-                    "ai_probes",
                 )
                 .get(slug=slug)
             )
@@ -448,7 +447,6 @@ class AnalysisRunDetailView(APIView):
                     "page_scores",
                     "competitors",
                     Prefetch("recommendations", queryset=recs_qs),
-                    "ai_probes",
                 )
                 .get(pk=run_id)
             )
@@ -569,30 +567,58 @@ class ExportPDFView(APIView):
             from django.template.loader import render_to_string
             from xhtml2pdf import pisa
 
+            from ..pipeline.utils import extract_domain
+            from ..services.answer_metrics import norm_domain
+            from ..services.overview_kpis import overview_kpis, player_visibility
+
             main_page = run.page_scores.filter(url=run.url).first()
             recommendations = run.recommendations.all()
-            competitors = run.competitors.filter(scored=True)
 
-            main_page_pillars = []
-            if main_page:
-                pillar_defs = [
-                    ("Content Structure", main_page.content_score),
-                    ("Schema Markup", main_page.schema_score),
-                    ("E-E-A-T Signals", main_page.eeat_score),
-                    ("Technical GEO", main_page.technical_score),
-                    ("Entity Authority", main_page.entity_score),
-                    ("AI Visibility", main_page.ai_visibility_score),
-                ]
-                for label, score in pillar_defs:
-                    s = float(score or 0)
-                    s = max(0.0, min(100.0, s))
-                    main_page_pillars.append(
-                        {
-                            "label": label,
-                            "score": s,
-                            "remainder": 100.0 - s,
-                        }
-                    )
+            # Headline numbers: the Overview KPIs (the GEO score is retired).
+            kpis = overview_kpis(run)
+            kpi_rows = [
+                {
+                    "label": "AI visibility",
+                    "help": "Share of AI answers that name the brand",
+                    "value": kpis["ai_visibility"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Share of voice",
+                    "help": "The brand's mentions vs its tracked competitors",
+                    "value": kpis["share_of_voice"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Citation share",
+                    "help": "Links in AI answers pointing to the brand's site",
+                    "value": kpis["citation_share"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Sentiment",
+                    "help": "How positively AI describes the brand, 0-100 (50 neutral)",
+                    "value": kpis["sentiment"]["value"],
+                    "unit": "",
+                },
+                {
+                    "label": "AI traffic",
+                    "help": "Visits from AI engines (Google Analytics)",
+                    "value": kpis["ai_traffic"]["value"],
+                    "unit": " visits",
+                },
+            ]
+            visibility_by_domain = {
+                p["domain"]: p["visibility"] for p in player_visibility(run) if not p["is_brand"]
+            }
+            competitors = [
+                {
+                    "name": c.name,
+                    "url": c.url,
+                    "visibility": visibility_by_domain.get(norm_domain(extract_domain(c.url or ""))),
+                }
+                for c in run.competitors.all()
+            ]
 
             # Sort recommendations: critical → high → medium → low.
             priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -604,11 +630,10 @@ class ExportPDFView(APIView):
             context = {
                 "run": run,
                 "main_page": main_page,
-                "main_page_pillars": main_page_pillars,
+                "kpi_rows": kpi_rows,
                 "recommendations": recommendations,
                 "competitors": competitors,
                 "prompt_tracks": _prompt_benchmark_rows(run),
-                "ai_probes": run.ai_probes.all(),
             }
 
             html_string = render_to_string("analyzer/report.html", context)

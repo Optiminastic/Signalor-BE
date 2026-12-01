@@ -84,17 +84,20 @@
   </table>
 
   <!-- ══════════════════════════════════════════════
-       SECTION 1 — GEO Score
+       SECTION 1 — AI visibility (the GEO score is retired)
   ══════════════════════════════════════════════ -->
   <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-bottom:24px;background-color:#fafafa;border:1px solid #eeeeee;border-radius:4px;">
     <tr>
       <td style="padding:20px 24px;">
-        <p style="margin:0 0 12px;font-size:10px;font-weight:700;color:#aaaaaa;text-transform:uppercase;letter-spacing:0.8px;font-family:Helvetica,Arial,sans-serif;">GEO Score</p>
+        <p style="margin:0 0 12px;font-size:10px;font-weight:700;color:#aaaaaa;text-transform:uppercase;letter-spacing:0.8px;font-family:Helvetica,Arial,sans-serif;">AI visibility</p>
         <table width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
           <tr>
             <td style="vertical-align:middle;">
-              <span style="font-size:44px;font-weight:700;color:#e04a3d;font-family:Helvetica,Arial,sans-serif;line-height:1;">{{ score }}</span>
-              <span style="font-size:18px;font-weight:400;color:#cccccc;font-family:Helvetica,Arial,sans-serif;">/100</span>
+              {% if visibility is not None %}
+              <span style="font-size:44px;font-weight:700;color:#e04a3d;font-family:Helvetica,Arial,sans-serif;line-height:1;">{{ visibility }}%</span>
+              {% else %}
+              <span style="font-size:16px;font-weight:700;color:#333333;font-family:Helvetica,Arial,sans-serif;">Not measured yet</span>
+              {% endif %}
             </td>
             <td align="right" style="vertical-align:middle;">
               <table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">
@@ -111,7 +114,7 @@
           </tr>
         </table>
         <p style="margin:10px 0 0;font-size:12px;color:#888888;font-family:Helvetica,Arial,sans-serif;">
-          Your overall AI search visibility score across ChatGPT, Gemini, Perplexity, and Claude.
+          The share of AI answers that name your brand, averaged across ChatGPT, Gemini, Perplexity, Claude and more.
         </p>
       </td>
     </tr>

@@ -36,21 +36,14 @@ def _integration_for(organization_id: int):
     ).first()
 
 
-def _previous_score(run) -> float | None:
-    """The score of the run before this one, for the trend line."""
-    from apps.analyzer.models import AnalysisRun
+def _visibility_change(run) -> tuple[float | None, float | None]:
+    """(AI visibility now, change since the previous analysis) - the Overview KPI."""
+    from apps.analyzer.services.overview_kpis import brand_visibility, previous_run
 
-    prev = (
-        AnalysisRun.objects.filter(
-            organization_id=run.organization_id,
-            status=AnalysisRun.Status.COMPLETE,
-            created_at__lt=run.created_at,
-        )
-        .order_by("-created_at")
-        .values_list("composite_score", flat=True)
-        .first()
-    )
-    return float(prev) if prev is not None else None
+    now = brand_visibility(run)
+    prior = previous_run(run)
+    before = brand_visibility(prior) if prior is not None else None
+    return now, (round(now - before, 1) if now is not None and before is not None else None)
 
 
 def _top_tasks(run) -> list[dict]:
@@ -67,9 +60,7 @@ def _top_tasks(run) -> list[dict]:
         {
             "title": r.title,
             "priority": r.priority,
-            "signal": attribution_for(r.pillar or "", r.finding_code or "", r.evidence).get(
-                "signal", ""
-            ),
+            "signal": attribution_for(r.pillar or "", r.finding_code or "", r.evidence).get("signal", ""),
         }
         for r in recs[:TOP_TASKS]
     ]
@@ -94,14 +85,13 @@ def notify_analysis_complete(run) -> bool:
 
         org = getattr(run, "organization", None)
         brand = (getattr(run, "brand_name", "") or getattr(org, "name", "") or run.url).strip()
-        score = float(run.composite_score or 0)
-        prev = _previous_score(run)
+        visibility, delta = _visibility_change(run)
 
         payload = slack_blocks.analysis_complete_blocks(
             brand=brand,
             url=run.url,
-            score=score,
-            delta=None if prev is None else score - prev,
+            visibility=visibility,
+            delta=delta,
             tasks=_top_tasks(run),
             dashboard_url=_dashboard_url(getattr(org, "slug", "") or ""),
         )
@@ -109,7 +99,7 @@ def notify_analysis_complete(run) -> bool:
             token=token,
             channel=channel,
             blocks=payload,
-            fallback=f"GEO analysis complete for {brand} — {score:.0f}/100",
+            fallback=f"Analysis complete for {brand}",
         )
         return True
     except Exception:

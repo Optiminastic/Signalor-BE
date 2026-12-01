@@ -267,7 +267,6 @@ class WeeklyTestEmailView(APIView):
                 "name": c.name or "",
                 "url": c.url or "",
                 "domain": _domain(c.url or ""),
-                "composite_score": c.composite_score,
                 "relevance_score": c.relevance_score,
             }
             for c in run.competitors.order_by("-relevance_score")[:6]
@@ -344,12 +343,14 @@ class WeeklyTestEmailView(APIView):
                     }
                 )
 
+        from ..services.overview_kpis import brand_visibility
+
         context = {
             "brand_name": run.brand_name or "",
             "url": run.url or "",
             "brand_domain": _domain(run.url or ""),
             "slug": run.slug,
-            "score": round(run.composite_score or 0),
+            "visibility": brand_visibility(run),  # AI visibility; the GEO score is retired
             "competitors": competitors,
             "prompts": prompts,
             "recommendations": recommendations,
