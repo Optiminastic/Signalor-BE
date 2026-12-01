@@ -276,8 +276,9 @@ API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower(
 # Analysis speed (docs/implementation/ANALYSIS_PIPELINE_PLAN.md). The slowest engine
 # answered in 22s on real runs; past this an engine counts as "no answer".
 PROMPT_ENGINE_TIMEOUT_SEC = int(os.getenv("PROMPT_ENGINE_TIMEOUT_SEC", "30"))
-# Tracked prompts asked at once (each fans out to every engine). Was 5.
-PROMPT_PARALLELISM = int(os.getenv("PROMPT_PARALLELISM", "10"))
+# Tracked prompts asked at once (each fans out to every engine). 10 at once (70
+# connections) dropped every engine call on some runs; 5 is the long-proven setting.
+PROMPT_PARALLELISM = int(os.getenv("PROMPT_PARALLELISM", "5"))
 # Jobs mode: the run completes at the score and Actions follow as a background job.
 # Off until proven on real brands (the old one-process path runs).
 PIPELINE_JOBS_ENABLED = os.getenv("PIPELINE_JOBS_ENABLED", "false").strip().lower() == "true"

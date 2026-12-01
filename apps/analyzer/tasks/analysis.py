@@ -231,7 +231,7 @@ def _save_probes_and_tracks(
 
         # Every prompt at once (up to PROMPT_PARALLELISM): the step then takes about
         # one engine answer's time instead of two rounds of the slowest engine.
-        workers = max(1, min(total_prompts, int(getattr(_settings, "PROMPT_PARALLELISM", 10))))
+        workers = max(1, min(total_prompts, int(getattr(_settings, "PROMPT_PARALLELISM", 5))))
         with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(_process_prompt, p) for p in brand_prompts]
             for done, future in enumerate(as_completed(futures), start=1):
