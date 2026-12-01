@@ -23,15 +23,13 @@ from ..models import (
     PromptTrack,
     Recommendation,
 )
-from ..pipeline.aggregator import compute_composite, compute_static_composite, detect_industry
-from ..pipeline.ai_visibility import score_ai_visibility
+from ..pipeline.aggregator import detect_industry
 from ..pipeline.brand_naming import visibility_brand_label
 from ..pipeline.brand_visibility import run_brand_visibility
 from ..pipeline.competitors import discover_competitors
 from ..pipeline.content import score_content
 from ..pipeline.crawler import CrawlResult, crawl_page
 from ..pipeline.eeat import score_eeat
-from ..pipeline.entity import score_entity
 from ..pipeline.rec_aggregate import build_run_recommendations
 from ..pipeline.recommendations import generate_recommendations
 from ..pipeline.satisfaction import PageSignals
@@ -56,10 +54,10 @@ from .analysis import (  # noqa: F401
     start_analysis_task,
 )
 from .competitive import (  # noqa: F401
+    _competitor_page,
     _domain_label,
     _fire_competitive_prompt_fast,
     _generate_and_fire_competitive_prompts,
-    _score_competitor_static,
 )
 from .crawling import (  # noqa: F401
     _crawl_result_from_html,

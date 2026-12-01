@@ -97,27 +97,29 @@ class AnalysisRun(models.Model):
 class PageScore(models.Model):
     analysis_run = models.ForeignKey(AnalysisRun, on_delete=models.CASCADE, related_name="page_scores")
     url = models.URLField(max_length=2048)
-    content_score = models.FloatField(default=0)
+    content_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     content_details = models.JSONField(default=dict)
-    schema_score = models.FloatField(default=0)
+    schema_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     schema_details = models.JSONField(default=dict)
-    eeat_score = models.FloatField(default=0)
+    eeat_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     eeat_details = models.JSONField(default=dict)
-    technical_score = models.FloatField(default=0)
+    technical_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     technical_details = models.JSONField(default=dict)
-    entity_score = models.FloatField(default=0)
+    entity_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     entity_details = models.JSONField(default=dict)
-    ai_visibility_score = models.FloatField(default=0)
+    ai_visibility_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     ai_visibility_details = models.JSONField(default=dict)
-    composite_score = models.FloatField(default=0)
+    composite_score = models.FloatField(null=True, blank=True)  # retired GEO score: no longer written
     content_hash = models.CharField(max_length=64, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ["-composite_score"]
+        # Creation order: the homepage row is written first. (Was "-composite_score",
+        # which also let a competitor's page out-rank the brand's homepage.)
+        ordering = ["id"]
 
     def __str__(self):
-        return f"PageScore {self.url} — {self.composite_score:.1f}"
+        return f"PageScore {self.url}"
 
 
 class AIVisibilityProbe(models.Model):
@@ -215,4 +217,3 @@ class AgentLogEntry(models.Model):
 
     def __str__(self):
         return f"AgentLogEntry<{self.bot_name} {self.path}>"
-

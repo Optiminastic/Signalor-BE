@@ -85,8 +85,14 @@ FINDING_TO_PILLAR = {
 
 # Findings that can't be verified by re-crawl (require external checks)
 SKIP_RECRAWL = {
-    "brand_not_in_ai", "no_wikipedia_presence", "no_reddit_presence",
-    "not_in_google_ai", "no_reddit_ai_presence", "weak_brand_site",
+    "brand_not_in_ai",
+    "no_wikipedia_presence",
+    "no_reddit_presence",
+    "not_in_google_ai",
+    "no_reddit_ai_presence",
+    "weak_brand_site",
+    # Its scorer (score_entity, a paid call) is retired, so a re-crawl can't prove it fixed.
+    "no_social_profiles",
 }
 
 
@@ -94,23 +100,21 @@ def _run_pillar_scorer(pillar: str, crawl):
     """Run a single pillar scorer and return its findings list."""
     if pillar == "content":
         from .content import score_content
+
         _score, details = score_content(crawl)
     elif pillar == "schema":
         from .schema import score_schema
+
         _score, details = score_schema(crawl)
     elif pillar == "eeat":
         from .eeat import score_eeat
+
         _score, details = score_eeat(crawl, skip_gemini=True)
     elif pillar == "technical":
         from .technical import score_technical
+
         _score, details = score_technical(crawl)
-    elif pillar == "entity":
-        from .entity import score_entity
-        _score, details = score_entity(crawl)
-    elif pillar == "ai_visibility":
-        from .ai_visibility import score_ai_visibility
-        _score, details, _probes = score_ai_visibility(crawl)
-    else:
+    else:  # entity / ai_visibility: retired paid scorers; those findings are in SKIP_RECRAWL
         return []
 
     return details.get("findings", [])

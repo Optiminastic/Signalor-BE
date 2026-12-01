@@ -15,14 +15,12 @@ from ..models import (
     PromptTrack,
     Recommendation,
 )
-from ..pipeline.aggregator import compute_composite, detect_industry
-from ..pipeline.ai_visibility import score_ai_visibility
+from ..pipeline.aggregator import detect_industry
 from ..pipeline.brand_naming import visibility_brand_label
 from ..pipeline.brand_visibility import run_brand_visibility
 from ..pipeline.competitors import discover_competitors
 from ..pipeline.content import score_content
 from ..pipeline.eeat import score_eeat
-from ..pipeline.entity import score_entity
 from ..pipeline.rec_aggregate import build_run_recommendations
 from ..pipeline.recommendations import generate_recommendations
 from ..pipeline.satisfaction import PageSignals
@@ -333,42 +331,33 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
         run, AnalysisRun.Status.ANALYZING, 20, "Page content unavailable — checking what we can"
     )
 
-    # Content, schema, eeat all need HTML — score 0 with explanation
-    content_score, content_details = (
-        0.0,
-        {
-            "checks": {"crawl_failed": True},
-            "findings": [],
-            "note": f"Page content could not be accessed: {crawl.error}",
-        },
-    )
-    schema_score_val, schema_details = (
-        0.0,
-        {
-            "checks": {"crawl_failed": True},
-            "findings": [],
-            "note": f"Schema markup could not be checked: {crawl.error}",
-        },
-    )
-    eeat_score_val, eeat_details = (
-        0.0,
-        {
-            "checks": {"crawl_failed": True},
-            "findings": [],
-            "note": f"E-E-A-T signals could not be analyzed: {crawl.error}",
-        },
-    )
+    # Content, schema, eeat all need HTML: no checks, just the explanation
+    content_details = {
+        "checks": {"crawl_failed": True},
+        "findings": [],
+        "note": f"Page content could not be accessed: {crawl.error}",
+    }
+    schema_details = {
+        "checks": {"crawl_failed": True},
+        "findings": [],
+        "note": f"Schema markup could not be checked: {crawl.error}",
+    }
+    eeat_details = {
+        "checks": {"crawl_failed": True},
+        "findings": [],
+        "note": f"E-E-A-T signals could not be analyzed: {crawl.error}",
+    }
 
     progress._update_status(
         run, AnalysisRun.Status.ANALYZING, 40, "Checking robots.txt, sitemap and llms.txt"
     )
 
     # Technical — works without HTML (robots.txt, sitemap, llms.txt, HTTPS)
-    technical_score_val, technical_details = score_technical(crawl)
+    _, technical_details = score_technical(crawl)
 
-    # Run entity + AI visibility + brand visibility in parallel
-    entity_score_val, entity_details = 0.0, {}
-    ai_vis_score, ai_vis_details, probes_data = 0.0, {}, []
+    # Brand visibility only: the old entity and AI-visibility scorers are gone with the
+    # GEO score (their findings never became tasks).
+    probes_data: list[dict] = []
     brand_vis_result = None
 
     brand_name = visibility_brand_label(run.url, run.brand_name)
@@ -376,38 +365,11 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
         run.brand_name = brand_name
         run.save(update_fields=["brand_name"])
 
-    def _run_entity():
-        return score_entity(crawl)
-
-    def _run_ai_vis():
-        return score_ai_visibility(crawl, target_country=(run.country or "").strip() or None)
-
-    def _run_brand_vis():
-        return run_brand_visibility(brand_name, run.url)
-
     progress._update_status(run, AnalysisRun.Status.ANALYZING, 55, "Measuring AI visibility")
-
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        entity_future = executor.submit(_run_entity)
-        ai_vis_future = executor.submit(_run_ai_vis)
-        brand_vis_future = executor.submit(_run_brand_vis)
-
-        try:
-            entity_score_val, entity_details = entity_future.result()
-        except Exception as exc:
-            logger.warning("Entity scoring failed for run %d: %s", run.id, exc)
-            entity_details = {"error": str(exc)}
-
-        try:
-            ai_vis_score, ai_vis_details, probes_data = ai_vis_future.result()
-        except Exception as exc:
-            logger.warning("AI visibility failed for run %d: %s", run.id, exc)
-            ai_vis_details = {"error": str(exc)}
-
-        try:
-            brand_vis_result = brand_vis_future.result()
-        except Exception as exc:
-            logger.warning("Brand visibility failed for run %d: %s", run.id, exc)
+    try:
+        brand_vis_result = run_brand_visibility(brand_name, run.url)
+    except Exception as exc:
+        logger.warning("Brand visibility failed for run %d: %s", run.id, exc)
 
     progress._update_status(run, AnalysisRun.Status.ANALYZING, 80, "Building recommendations")
 
@@ -419,33 +381,17 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
         crawl_text=crawl.text[:2000] if crawl.text else "",
     )
 
-    progress._update_status(run, AnalysisRun.Status.SCORING, 85, "Calculating your GEO score")
-
-    composite = compute_composite(
-        content_score,
-        schema_score_val,
-        eeat_score_val,
-        technical_score_val,
-        entity_score_val,
-        ai_vis_score,
-    )
+    progress._update_status(run, AnalysisRun.Status.SCORING, 85, "Saving what we found")
 
     PageScore.objects.create(
         analysis_run=run,
         url=run.url,
-        content_score=content_score,
         content_details=content_details,
-        schema_score=schema_score_val,
         schema_details=schema_details,
-        eeat_score=eeat_score_val,
         eeat_details=eeat_details,
-        technical_score=technical_score_val,
         technical_details=technical_details,
-        entity_score=entity_score_val,
-        entity_details=entity_details,
-        ai_visibility_score=ai_vis_score,
-        ai_visibility_details=ai_vis_details,
-        composite_score=composite,
+        entity_details={},
+        ai_visibility_details={},
     )
 
     # Recommendations
@@ -454,8 +400,6 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
         "schema": schema_details,
         "eeat": eeat_details,
         "technical": technical_details,
-        "entity": entity_details,
-        "ai_visibility": ai_vis_details,
     }
     technical_details.setdefault("findings", [])
     if crawl.status_code == 403:
@@ -473,7 +417,6 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
         BrandVisibility.objects.create(analysis_run=run, **brand_vis_result)
 
     # Finalize as complete (partial), not failed
-    run.composite_score = composite
     run.status = AnalysisRun.Status.COMPLETE
     run.progress = 100
     run.error_message = f"Partial results: {crawl.error}. Content, schema, and E-E-A-T could not be analyzed."
@@ -482,7 +425,7 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
     accounting._record_spend(run)
     accounting._log_run_cost(run.id, run.llm_logs)
     progress._end_trace(run.id)
-    logger.info("Partial analysis complete for run %d: score %.1f", run.id, composite)
+    logger.info("Partial analysis complete for run %d", run.id)
 
 
 def run_single_page_analysis(run_id: int):
@@ -673,8 +616,7 @@ def run_single_page_analysis(run_id: int):
 
         # Phase 3: Run LLM-dependent pillars + brand visibility IN PARALLEL
         eeat_score_val, eeat_details = 0.0, {}
-        entity_score_val, entity_details = 0.0, {}
-        ai_vis_score, ai_vis_details, probes_data = 0.0, {}, []
+        probes_data: list[dict] = []  # the old AI-visibility probes are no longer run
         brand_vis_result = None
 
         def _run_eeat():
@@ -695,46 +637,23 @@ def run_single_page_analysis(run_id: int):
                     main_details["site_pages_scored"] = 1 + len(extra_scores)
             return main_score, main_details
 
-        def _run_entity():
-            return score_entity(crawl, industry=industry, override_brand=brand_name)
-
-        def _run_ai_vis():
-            return score_ai_visibility(
-                crawl, target_country=(run.country or "").strip() or None, override_brand=brand_name
-            )
-
         def _run_brand_vis():
             return run_brand_visibility(brand_name, run.url)
 
-        with ThreadPoolExecutor(max_workers=4) as executor:
+        # The old entity and AI-visibility scorers (paid LLM + search calls) are gone with
+        # the GEO score; their findings never became tasks (OFFPAGE_PILLARS). AI visibility
+        # now comes from the brand's tracked prompts (services/overview_kpis.py).
+        with ThreadPoolExecutor(max_workers=2) as executor:
             eeat_future = executor.submit(_run_eeat)
-            entity_future = executor.submit(_run_entity)
-            ai_vis_future = executor.submit(_run_ai_vis)
             brand_vis_future = executor.submit(_run_brand_vis)
 
             try:
                 eeat_score_val, eeat_details = eeat_future.result()
             except Exception as exc:
-                logger.warning("E-E-A-T scoring failed for run %d: %s", run_id, exc)
+                logger.warning("E-E-A-T checks failed for run %d: %s", run_id, exc)
                 eeat_details = {"error": str(exc)}
 
-            progress._update_status(
-                run, AnalysisRun.Status.ANALYZING, 18, "Checking how AI engines describe your brand"
-            )
-
-            try:
-                entity_score_val, entity_details = entity_future.result()
-            except Exception as exc:
-                logger.warning("Entity scoring failed for run %d: %s", run_id, exc)
-                entity_details = {"error": str(exc)}
-
-            progress._update_status(run, AnalysisRun.Status.ANALYZING, 22, "Measuring AI visibility")
-
-            try:
-                ai_vis_score, ai_vis_details, probes_data = ai_vis_future.result()
-            except Exception as exc:
-                logger.warning("AI visibility failed for run %d: %s", run_id, exc)
-                ai_vis_details = {"error": str(exc)}
+            progress._update_status(run, AnalysisRun.Status.ANALYZING, 22, "Checking trust signals")
 
             try:
                 brand_vis_result = brand_vis_future.result()
@@ -770,94 +689,35 @@ def run_single_page_analysis(run_id: int):
             country=(run.country or "").strip(),
         )
 
-        # Phase 4: Scoring with smoothing
-        progress._update_status(run, AnalysisRun.Status.SCORING, 80, "Calculating your GEO score")
-
-        # Score smoothing: blend LLM-dependent pillars with previous run
-        # Static pillars (content, schema, technical) are NOT smoothed — they reflect current state
-        # LLM pillars (eeat, entity, ai_visibility) are smoothed to reduce noise
-        prev_page = (
-            PageScore.objects.filter(url=run.url, analysis_run__status="complete")
-            .exclude(analysis_run=run)
-            .order_by("-created_at")
-            .first()
-        )
-
-        SMOOTH_ALPHA = 0.4  # weight for NEW score
-        if prev_page:
-            raw_eeat = eeat_score_val
-            raw_entity = entity_score_val
-            raw_ai_vis = ai_vis_score
-
-            eeat_score_val = prev_page.eeat_score * (1 - SMOOTH_ALPHA) + eeat_score_val * SMOOTH_ALPHA
-            entity_score_val = prev_page.entity_score * (1 - SMOOTH_ALPHA) + entity_score_val * SMOOTH_ALPHA
-            ai_vis_score = prev_page.ai_visibility_score * (1 - SMOOTH_ALPHA) + ai_vis_score * SMOOTH_ALPHA
-
-            logger.info(
-                "Run %d: smoothed scores - E-E-A-T: %.1f->%.1f, Entity: %.1f->%.1f, AI Vis: %.1f->%.1f",
-                run_id,
-                raw_eeat,
-                eeat_score_val,
-                raw_entity,
-                entity_score_val,
-                raw_ai_vis,
-                ai_vis_score,
-            )
-
-            # Store raw scores for transparency
-            eeat_details["raw_score"] = raw_eeat
-            eeat_details["smoothed_from_run"] = prev_page.analysis_run_id
-            entity_details["raw_score"] = raw_entity
-            ai_vis_details["raw_score"] = raw_ai_vis
-
-        composite = compute_composite(
-            content_score,
-            schema_score_val,
-            eeat_score_val,
-            technical_score_val,
-            entity_score_val,
-            ai_vis_score,
-            industry=industry,
-        )
+        # Phase 4: save what the checks found. No GEO score any more: the page rows keep
+        # the checks' details (they feed tasks and the technical views) and leave every
+        # *_score column empty. The brand's numbers are the Overview KPIs.
+        progress._update_status(run, AnalysisRun.Status.SCORING, 80, "Saving what we found")
 
         PageScore.objects.create(
             analysis_run=run,
             url=run.url,
-            content_score=content_score,
             content_details=content_details,
-            schema_score=schema_score_val,
             schema_details=schema_details,
-            eeat_score=eeat_score_val,
             eeat_details=eeat_details,
-            technical_score=technical_score_val,
             technical_details=technical_details,
-            entity_score=entity_score_val,
-            entity_details=entity_details,
-            ai_visibility_score=ai_vis_score,
-            ai_visibility_details=ai_vis_details,
-            composite_score=composite,
+            entity_details={},
+            ai_visibility_details={},
             content_hash=content_hash,
         )
 
-        # Save per-page scores for additional crawled pages
+        # Per-page rows for the additional crawled pages (details only)
         for pd in page_scores_data:
             try:
                 PageScore.objects.create(
                     analysis_run=run,
                     url=pd["url"],
-                    content_score=pd["content_score"],
                     content_details=pd["content_details"],
-                    schema_score=pd["schema_score"],
                     schema_details=pd["schema_details"],
-                    eeat_score=0,
                     eeat_details={},
-                    technical_score=0,
                     technical_details={},
-                    entity_score=0,
                     entity_details={},
-                    ai_visibility_score=0,
                     ai_visibility_details={},
-                    composite_score=0,
                 )
             except Exception:
                 pass
@@ -868,16 +728,14 @@ def run_single_page_analysis(run_id: int):
             "schema": schema_details,
             "eeat": eeat_details,
             "technical": technical_details,
-            "entity": entity_details,
-            "ai_visibility": ai_vis_details,
         }
+        # The checks' own 0-100 values, used only to rank and suppress tasks (never
+        # stored or shown): keeps the tasks exactly as they were before the score went.
         pillar_scores = {
             "content": content_score,
             "schema": schema_score_val,
             "eeat": eeat_score_val,
             "technical": technical_score_val,
-            "entity": entity_score_val,
-            "ai_visibility": ai_vis_score,
         }
         # Fold in SiteOne technical-crawl findings as tasks (otherwise display-only).
         extra_recs = siteone_crawl.to_recommendations(siteone_report) if siteone_report is not None else []
@@ -952,7 +810,7 @@ def run_single_page_analysis(run_id: int):
                     siteone_crawl.to_check_payload(siteone_report) if siteone_report is not None else None
                 ),
                 signals=_signals,
-                ai_visibility=ai_vis_details,
+                ai_visibility=None,  # the old AI-visibility scorer is gone
                 run_signals=_run_signals,
             )
             if _discovered:
@@ -1013,8 +871,7 @@ def run_single_page_analysis(run_id: int):
 
             # Score competitors in parallel (static-only, no LLM)
             def _score_comp(comp_data):
-                page_data, comp_composite = competitive._score_competitor_static(comp_data["url"])
-                return comp_data, page_data, comp_composite
+                return comp_data, competitive._competitor_page(comp_data["url"])
 
             # Each competitor is a full fetch and score of someone else's site,
             # so this is the second place the bar used to freeze.
@@ -1026,7 +883,7 @@ def run_single_page_analysis(run_id: int):
                         run, 84, 94, comps_done, total_comps, "Scoring competitor sites"
                     )
                     try:
-                        comp_data, page_data, comp_composite = future.result()
+                        comp_data, page_data = future.result()
                         comp = Competitor.objects.create(
                             analysis_run=run,
                             name=comp_data["name"],
@@ -1043,7 +900,6 @@ def run_single_page_analysis(run_id: int):
                         if page_data:
                             comp_page = PageScore.objects.create(analysis_run=run, **page_data)
                             comp.page_score = comp_page
-                            comp.composite_score = comp_composite
                             comp.scored = True
                             comp.save()
                     except Exception as exc:
@@ -1086,15 +942,14 @@ def run_single_page_analysis(run_id: int):
             except Exception as exc:
                 logger.warning("Corpus ingestion failed for run %d: %s", run_id, exc)
 
-        # Finalize
-        run.composite_score = composite
+        # Finalize (no GEO score: composite_score stays empty)
         run.status = AnalysisRun.Status.COMPLETE
         run.progress = 100
         # Clear any stale error (e.g. a "stalled" message the watchdog set while
         # this run was waiting in the queue) — it completed cleanly after all.
         run.error_message = ""
         run.save()
-        logger.info("Analysis complete for run %d: score %.1f", run_id, composite)
+        logger.info("Analysis complete for run %d", run_id)
         # Meter this run *before* dispatching more billable work. The budget gate
         # inside reads llm_cost_usd back from the database, and until this call
         # lands the just-completed run still reads as $0 there - so an account
