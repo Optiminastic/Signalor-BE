@@ -27,19 +27,13 @@ class PageScoreSerializer(serializers.ModelSerializer):
         fields = [
             "id",
             "url",
-            "content_score",
+            # Check details only: the GEO score and its pillar scores are retired.
             "content_details",
-            "schema_score",
             "schema_details",
-            "eeat_score",
             "eeat_details",
-            "technical_score",
             "technical_details",
-            "entity_score",
             "entity_details",
-            "ai_visibility_score",
             "ai_visibility_details",
-            "composite_score",
         ]
 
 
@@ -57,4 +51,3 @@ class BrandVisibilitySerializer(serializers.ModelSerializer):
             "ai_brand_facts",
             "overall_score",
         ]
-

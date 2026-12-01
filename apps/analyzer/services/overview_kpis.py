@@ -44,6 +44,39 @@ def visibility_and_sov(run: AnalysisRun) -> tuple[float | None, float | None]:
     return _round(visibility), _round(sov) if sov is not None else None
 
 
+def brand_visibility(run: AnalysisRun) -> float | None:
+    """The brand's AI visibility (0-100) for one analysis; None when it has no answers."""
+    return visibility_and_sov(run)[0]
+
+
+def player_visibility(run: AnalysisRun) -> list[dict]:
+    """AI visibility of the brand and each competitor on the same basis (matrix row means),
+    so they can be ranked against each other. Empty when the analysis has no answers."""
+    matrix = visibility_matrix(run)
+    if not matrix["engines"]:
+        return []
+    return [
+        {
+            "name": r["name"],
+            "domain": r["domain"],
+            "is_brand": r["is_brand"],
+            "visibility": _round(_row_visibility(r)),
+        }
+        for r in matrix["rows"]
+    ]
+
+
+def brand_runs(run: AnalysisRun):
+    """The brand's completed analyses (by organization, else by email), oldest first."""
+    if run.organization_id:
+        qs = AnalysisRun.objects.filter(organization_id=run.organization_id)
+    elif run.email:
+        qs = AnalysisRun.objects.filter(email=run.email)
+    else:
+        qs = AnalysisRun.objects.filter(pk=run.pk)
+    return qs.filter(status=AnalysisRun.Status.COMPLETE).order_by("created_at")
+
+
 def citation_share(run: AnalysisRun) -> int | None:
     totals = citation_totals(run)
     return round(totals["brand"] / totals["total"] * 100) if totals["total"] else None

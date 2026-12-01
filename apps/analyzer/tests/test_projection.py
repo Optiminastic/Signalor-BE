@@ -6,6 +6,8 @@ momentum is 0 and the projected gain reduces to the opportunity term alone
 trend extrapolation.
 """
 
+from unittest.mock import patch
+
 from django.test import TestCase
 
 from apps.analyzer.models import (
@@ -22,13 +24,13 @@ class ProjectionEndpointTests(TestCase):
         self.org = Organization.objects.create(
             name="Acme", owner_email="owner@acme.com", url="https://acme.com"
         )
-        # Current visibility 20 → headroom 80.
+        # Visibility is the AI-visibility KPI: 1 of the 4 chatgpt answers below names
+        # the brand → 25 → headroom 75.
         self.run = AnalysisRun.objects.create(
             url="https://acme.com",
             organization=self.org,
             email="owner@acme.com",
             status="complete",
-            composite_score=20.0,
         )
         # Prompts on a 0-100 scale: two below the 50 midpoint → 2 weak of 4.
         for score in (10.0, 30.0, 70.0, 90.0):
@@ -50,10 +52,8 @@ class ProjectionEndpointTests(TestCase):
                 brand_mentioned=False,
                 sentiment=PromptResult.Sentiment.NEUTRAL,
             )
-        # One rival below (not ahead), one within reach, one out of reach.
-        Competitor.objects.create(analysis_run=self.run, name="BelowCo", url="https://below.com", composite_score=10.0)
-        Competitor.objects.create(analysis_run=self.run, name="NearCo", url="https://near.com", composite_score=25.0)
-        Competitor.objects.create(analysis_run=self.run, name="FarCo", url="https://far.com", composite_score=90.0)
+        for name, host in (("BelowCo", "below.com"), ("NearCo", "near.com"), ("FarCo", "far.com")):
+            Competitor.objects.create(analysis_run=self.run, name=name, url=f"https://{host}")
 
     def _get(self, slug):
         return self.client.get(f"/api/analyzer/runs/s/{slug}/projection/")
@@ -69,14 +69,21 @@ class ProjectionEndpointTests(TestCase):
         )
 
     def test_visibility_projection_is_the_opportunity_uplift(self):
-        # headroom 80, weak ratio 0.5, weight 0.4 → gain 16, target 36.
+        # headroom 75, weak ratio 0.5, weight 0.4 → gain 15, target 40.
         body = self._get(self.run.slug).json()
-        self.assertEqual(body["visibility"], {"current": 20, "target": 36, "delta": 16})
+        self.assertEqual(body["visibility"], {"current": 25, "target": 40, "delta": 15})
 
     def test_competitors_within_reach_of_the_target(self):
-        body = self._get(self.run.slug).json()
+        players = [
+            {"name": "Acme", "domain": "acme.com", "is_brand": True, "visibility": 25.0},
+            {"name": "BelowCo", "domain": "below.com", "is_brand": False, "visibility": 10.0},
+            {"name": "NearCo", "domain": "near.com", "is_brand": False, "visibility": 30.0},
+            {"name": "FarCo", "domain": "far.com", "is_brand": False, "visibility": 90.0},
+        ]
+        with patch("apps.analyzer.services.overview_kpis.player_visibility", return_value=players):
+            body = self._get(self.run.slug).json()
         competitors = body["competitors"]
-        # Two rivals sit above 20 (NearCo 25, FarCo 90); only NearCo is <= target 36.
+        # Two rivals sit above 25 (NearCo 30, FarCo 90); only NearCo is <= target 40.
         self.assertEqual(competitors["total_ahead"], 2)
         self.assertEqual(competitors["to_pass"], 1)
         self.assertEqual(competitors["names"], ["NearCo"])
@@ -104,9 +111,9 @@ class ProjectionEndpointTests(TestCase):
             organization=self.org,
             email="owner@acme.com",
             status="complete",
-            composite_score=100.0,
         )
-        body = self._get(maxed.slug).json()
+        with patch("apps.analyzer.services.overview_kpis.brand_visibility", return_value=100.0):
+            body = self._get(maxed.slug).json()
         self.assertEqual(body["visibility"], {"current": 100, "target": 100, "delta": 0})
         self.assertEqual(body["competitors"]["to_pass"], 0)
 

@@ -98,6 +98,7 @@ class OnboardingStartView(APIView):
             }
         )
 
+
 class StartAnalysisView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ExpensiveThrottle]
@@ -231,8 +232,7 @@ class StartAnalysisView(APIView):
             return Response(
                 {
                     "error": (
-                        "This brand was analyzed in the last 24 hours. "
-                        "A new analysis can run once per day."
+                        "This brand was analyzed in the last 24 hours. A new analysis can run once per day."
                     ),
                     "next_allowed_at": ready_at.isoformat(),
                 },
@@ -275,6 +275,7 @@ class StartAnalysisView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
+
 class AnalysisRunBySlugView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
@@ -313,6 +314,7 @@ class AnalysisRunBySlugView(APIView):
 
         serializer = AnalysisRunDetailSerializer(run)
         return Response(serializer.data)
+
 
 class AnalysisRunListView(APIView):
     # The analysing screen polls this every 3.5s to drive the progress bar, which
@@ -363,6 +365,7 @@ class AnalysisRunListView(APIView):
 
         serializer = AnalysisRunListSerializer(page, many=True)
         return Response(serializer.data)
+
 
 class LatestRunProgressView(APIView):
     """GET /runs/progress/?email= — just enough to drive the progress bar.
@@ -419,6 +422,7 @@ class LatestRunProgressView(APIView):
             }
         )
 
+
 class AnalysisRunDetailView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]  # frequently loaded by analyzer pages
@@ -457,6 +461,7 @@ class AnalysisRunDetailView(APIView):
         serializer = AnalysisRunDetailSerializer(run)
         return Response(serializer.data)
 
+
 class AnalysisRunStatusView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]  # No throttling — this is a polling endpoint
@@ -475,9 +480,9 @@ class AnalysisRunStatusView(APIView):
                 "id": run.id,
                 "status": run.status,
                 "progress": run.progress,
-                "composite_score": run.composite_score,
             }
         )
+
 
 def _prompt_benchmark_rows(run) -> list[dict]:
     """The run's tracked buyer prompts and how each engine answered them.
@@ -636,8 +641,11 @@ class ExportPDFView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+
 class ScoreHistoryView(APIView):
-    """GET /api/analyzer/runs/history/?email=&org_id="""
+    """GET /api/analyzer/runs/history/?email=&org_id=
+
+    The brand's AI visibility per completed analysis, with the change from the one before."""
 
     permission_classes = [AllowAny]
 
@@ -667,35 +675,31 @@ class ScoreHistoryView(APIView):
         # delta computation below is correct.
         from shared.pagination import MAX_LIST_LIMIT
 
-        recent = list(
-            qs.order_by("-updated_at").values(
-                "id", "created_at", "updated_at", "composite_score", "slug"
-            )[:MAX_LIST_LIMIT]
-        )
-        data = list(reversed(recent))
+        # AI visibility per analysis (the Overview KPI; the GEO score is retired).
+        from ..services.overview_kpis import brand_visibility
+
+        recent = list(qs.order_by("-updated_at").prefetch_related("competitors")[:MAX_LIST_LIMIT])
         result = []
-        prev_score = None
-        for row in data:
-            score = round(row["composite_score"] or 0, 1)
-            delta = None
-            pct = None
-            if prev_score is not None:
-                delta = round(score - prev_score, 1)
-                if prev_score != 0:
-                    pct = round((score - prev_score) / prev_score * 100, 1)
+        prev = None
+        for run in reversed(recent):
+            visibility = brand_visibility(run)
+            delta = round(visibility - prev, 1) if visibility is not None and prev is not None else None
+            pct = round((visibility - prev) / prev * 100, 1) if delta is not None and prev else None
             result.append(
                 {
-                    "id": row["id"],
-                    "date": row["updated_at"].isoformat(),
-                    "created_at": row["created_at"].isoformat(),
-                    "composite_score": score,
-                    "slug": row["slug"],
+                    "id": run.id,
+                    "date": run.updated_at.isoformat(),
+                    "created_at": run.created_at.isoformat(),
+                    "ai_visibility": visibility,
+                    "slug": run.slug,
                     "delta_from_previous": delta,
                     "percent_change_from_previous": pct,
                 }
             )
-            prev_score = score
+            if visibility is not None:
+                prev = visibility
         return Response(result)
+
 
 class ScheduledAnalysisView(APIView):
     """GET/POST /api/analyzer/schedule/
@@ -823,6 +827,7 @@ class ScheduledAnalysisView(APIView):
             ScheduledAnalysisSerializer(schedule).data,
             status=status.HTTP_200_OK if not created else status.HTTP_201_CREATED,
         )
+
 
 class AgentLogView(APIView):
     """GET /runs/s/<slug>/agent-log/  — stub; returns empty entries + integration slots."""

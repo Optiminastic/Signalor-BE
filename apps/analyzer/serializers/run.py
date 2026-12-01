@@ -8,7 +8,7 @@ from ..models import (
     AnalysisRun,
     ScheduledAnalysis,
 )
-from .base import AIVisibilityProbeSerializer, BrandVisibilitySerializer, PageScoreSerializer
+from .base import BrandVisibilitySerializer, PageScoreSerializer
 from .brand import _url_validator
 from .competitors import CompetitorSerializer
 from .tasks import RecommendationSerializer
@@ -25,7 +25,6 @@ class AnalysisRunListSerializer(serializers.ModelSerializer):
             "run_type",
             "status",
             "progress",
-            "composite_score",
             "created_at",
         ]
 
@@ -34,7 +33,6 @@ class AnalysisRunDetailSerializer(serializers.ModelSerializer):
     page_scores = PageScoreSerializer(many=True, read_only=True)
     competitors = CompetitorSerializer(many=True, read_only=True)
     recommendations = RecommendationSerializer(many=True, read_only=True)
-    ai_probes = AIVisibilityProbeSerializer(many=True, read_only=True)
     brand_visibility = BrandVisibilitySerializer(read_only=True)
     display_brand_name = serializers.SerializerMethodField()
 
@@ -51,14 +49,12 @@ class AnalysisRunDetailSerializer(serializers.ModelSerializer):
             "run_type",
             "status",
             "progress",
-            "composite_score",
             "error_message",
             "created_at",
             "updated_at",
             "page_scores",
             "competitors",
             "recommendations",
-            "ai_probes",
             "brand_visibility",
         ]
 
@@ -195,4 +191,3 @@ class AgentLogEntrySerializer(serializers.ModelSerializer):
     class Meta:
         model = AgentLogEntry
         fields = ["id", "bot_name", "path", "status_code", "ts", "source"]
-

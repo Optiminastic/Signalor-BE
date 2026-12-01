@@ -66,6 +66,7 @@ class GAAuthURLView(APIView):
 
         return Response({"auth_url": auth_url})
 
+
 class GACallbackView(APIView):
     """POST /api/integrations/google-analytics/callback/"""
 
@@ -139,6 +140,7 @@ class GACallbackView(APIView):
             status=status.HTTP_200_OK,
         )
 
+
 class GADisconnectView(APIView):
     """DELETE /api/integrations/google-analytics/disconnect/?email="""
 
@@ -184,6 +186,7 @@ class GADisconnectView(APIView):
         integration.delete()
 
         return Response({"message": "Google Analytics disconnected."})
+
 
 class GAPropertiesListView(APIView):
     """GET /api/integrations/google-analytics/properties/?email="""
@@ -241,6 +244,7 @@ class GAPropertiesListView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+
 class GASelectPropertyView(APIView):
     """POST /api/integrations/google-analytics/select-property/"""
 
@@ -280,6 +284,7 @@ class GASelectPropertyView(APIView):
                 "integration": IntegrationSerializer(integration).data,
             }
         )
+
 
 class GASyncView(APIView):
     """POST /api/integrations/google-analytics/sync/?email="""
@@ -322,6 +327,7 @@ class GASyncView(APIView):
         start_ga4_sync(integration.id)
 
         return Response({"message": "Sync started."}, status=status.HTTP_202_ACCEPTED)
+
 
 class GADataView(APIView):
     """GET /api/integrations/google-analytics/data/?email="""
@@ -427,6 +433,7 @@ class GADataView(APIView):
 
         return Response(payload)
 
+
 class ScoreTrafficCorrelationView(APIView):
     """GET /api/integrations/score-traffic-correlation/?email="""
 
@@ -445,13 +452,15 @@ class ScoreTrafficCorrelationView(APIView):
             return err
 
         from apps.analyzer.models import AnalysisRun
+        from apps.analyzer.services.overview_kpis import brand_visibility
 
-        # Get completed analysis runs for this email (last 30)
-        runs = AnalysisRun.objects.filter(
-            email=email,
-            status=AnalysisRun.Status.COMPLETE,
-            composite_score__isnull=False,
-        ).order_by("created_at")[:30]
+        # Completed analysis runs for this email (last 30), paired with AI visibility
+        # (the Overview KPI; the GEO score is retired).
+        runs = (
+            AnalysisRun.objects.filter(email=email, status=AnalysisRun.Status.COMPLETE)
+            .prefetch_related("competitors")
+            .order_by("created_at")[:30]
+        )
 
         # Get latest GA snapshot
         try:
@@ -480,7 +489,7 @@ class ScoreTrafficCorrelationView(APIView):
             data_points.append(
                 {
                     "date": run_date,
-                    "geo_score": round(run.composite_score, 1),
+                    "ai_visibility": brand_visibility(run),
                     "sessions": ga_day.get("sessions", None),
                     "organic_sessions": ga_day.get("organic_sessions", None),
                     "url": run.url,
@@ -493,4 +502,3 @@ class ScoreTrafficCorrelationView(APIView):
                 "has_ga_data": bool(snapshot),
             }
         )
-

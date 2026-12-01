@@ -47,6 +47,7 @@ def refresh_available_at(run) -> datetime | None:
 def mark_refreshed(run) -> None:
     cache.set(_refresh_key(run), timezone.now(), int(REFRESH_INTERVAL.total_seconds()))
 
+
 _PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 _OPEN_STATUSES = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
 _DONE_STATUSES = (UserAction.ActionStatus.COMPLETED, UserAction.ActionStatus.VERIFIED)
@@ -92,6 +93,13 @@ def _action_dict(action: UserAction) -> dict:
     }
 
 
+def _ai_visibility(run) -> float | None:
+    """The brand's AI visibility (the Overview KPI; the GEO score is retired)."""
+    from .services.overview_kpis import brand_visibility
+
+    return brand_visibility(run)
+
+
 def _brief(run) -> dict:
     org = run.organization
     next_at = None
@@ -103,7 +111,7 @@ def _brief(run) -> dict:
     return {
         "website": (org.url if org else "") or run.url,
         "brand_name": run.brand_name or (org.name if org else ""),
-        "score": round(run.composite_score, 1) if run.composite_score is not None else None,
+        "ai_visibility": _ai_visibility(run),
         "last_analyzed_at": run.created_at,
         "next_analysis_at": next_at,
     }

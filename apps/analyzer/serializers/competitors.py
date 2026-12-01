@@ -25,8 +25,6 @@ class CompetitorSerializer(serializers.ModelSerializer):
             "estimated_revenue_band",
             "positioning",
             "relevance_score",
-            "composite_score",
             "scored",
             "page_score",
         ]
-

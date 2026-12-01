@@ -40,40 +40,24 @@ _DEFAULT_OPP_RATIO = 0.5
 
 
 def _brand_visibility(run: AnalysisRun) -> int:
-    """The brand's current 0-100 visibility, mirroring RankingsView's fallback."""
-    score = run.composite_score
-    if score is None:
-        brand_vis = getattr(run, "brand_visibility", None)
-        score = brand_vis.overall_score if brand_vis is not None else None
-    return round(score or 0)
+    """The brand's current AI visibility (0-100), the Overview KPI."""
+    from .overview_kpis import brand_visibility
 
-
-def _sibling_runs(run: AnalysisRun):
-    """The brand's own completed runs, scoped by organization when present else email."""
-    if run.organization_id:
-        return AnalysisRun.objects.filter(organization_id=run.organization_id, status="complete")
-    if run.email:
-        return AnalysisRun.objects.filter(email=run.email, status="complete")
-    return AnalysisRun.objects.filter(pk=run.pk, status="complete")
+    return round(brand_visibility(run) or 0)
 
 
 def _momentum_per_day(run: AnalysisRun) -> float:
-    """Average daily change in composite score across recent completed runs.
+    """Average daily change in AI visibility between the first and last completed
+    analysis in the window. 0.0 with fewer than two analyses (no trend to read)."""
+    from .overview_kpis import brand_runs, brand_visibility
 
-    Returns 0.0 when there is only one data point (no trend to read).
-    """
     cutoff = timezone.now() - timedelta(days=WINDOW_DAYS)
-    points = list(
-        _sibling_runs(run)
-        .filter(updated_at__gte=cutoff)
-        .order_by("updated_at")
-        .values_list("updated_at", "composite_score")
-    )
-    if len(points) < 2:
+    runs = list(brand_runs(run).filter(created_at__gte=cutoff))
+    if len(runs) < 2:
         return 0.0
-    (first_at, first_score), (last_at, last_score) = points[0], points[-1]
-    span_days = max(1.0, (last_at - first_at).total_seconds() / 86400)
-    return ((last_score or 0) - (first_score or 0)) / span_days
+    first, last = runs[0], runs[-1]
+    span_days = max(1.0, (last.created_at - first.created_at).total_seconds() / 86400)
+    return ((brand_visibility(last) or 0) - (brand_visibility(first) or 0)) / span_days
 
 
 def _recommendation_pct(run: AnalysisRun) -> int:
@@ -109,15 +93,14 @@ def _weak_prompt_count(scores: list[float]) -> int:
 
 
 def _competitors_ahead(run: AnalysisRun, current_vis: int) -> list[tuple[str, int]]:
-    """(name, visibility) for rivals currently scoring above the brand, weakest first."""
-    ahead: list[tuple[str, int]] = []
-    for competitor in run.competitors.all():
-        vis = competitor.composite_score
-        if vis is None:
-            vis = competitor.relevance_score
-        vis = round(vis or 0)
-        if vis > current_vis:
-            ahead.append((competitor.name or "Competitor", vis))
+    """(name, AI visibility) for rivals currently above the brand, weakest first."""
+    from .overview_kpis import player_visibility
+
+    ahead = [
+        (p["name"] or "Competitor", round(p["visibility"]))
+        for p in player_visibility(run)
+        if not p["is_brand"] and round(p["visibility"]) > current_vis
+    ]
     ahead.sort(key=lambda row: row[1])
     return ahead
 
@@ -139,9 +122,7 @@ def build_projection(run: AnalysisRun) -> dict:
     headroom = max(0, 100 - current_vis)
 
     prompt_scores = list(
-        PromptTrack.objects.filter(analysis_run=run, deleted_at__isnull=True).values_list(
-            "score", flat=True
-        )
+        PromptTrack.objects.filter(analysis_run=run, deleted_at__isnull=True).values_list("score", flat=True)
     )
     total_prompts = len(prompt_scores)
     weak_prompts = _weak_prompt_count(prompt_scores)
