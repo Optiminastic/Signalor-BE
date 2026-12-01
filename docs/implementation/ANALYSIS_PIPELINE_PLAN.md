@@ -57,6 +57,38 @@ crawl site (~45s)
 - **The dashboard** shows each part as soon as it is ready, instead of one 0-100% bar.
 - **Expected:** score in about 1.5 to 2 minutes (crawl ~45s, plus the slowest engine capped at 25s per prompt), with the action plan following in the background.
 
+## How the jobs coordinate
+
+### What exists today
+
+- The analysis queue is RabbitMQ.
+  - Quorum queue with a delivery limit, plus a dead-letter queue.
+  - A job counts as done only when the worker finishes it (`acks_late`).
+- The analysis Celery app has **no result backend**.
+  - So Celery chords ("when all 7 engines are done") cannot be used as they are.
+- Production runs one analysis worker container (2 slots).
+
+### Design: the database is the coordinator, the queue only delivers
+
+- **`PipelineJob` table:** one row per job per run.
+  - Fields: run, kind (`crawl`, `prompts`, `engine`, `score`, `competitors`, `site_findings`, ...), key (e.g. the engine name), status, attempts, started_at, finished_at, error.
+  - Unique on (run, kind, key).
+- **One deterministic `advance(run)` function** decides what runs next: a job is queued when every job it depends on is finished (`done`, `failed` or `timed_out`).
+  - It is called at the end of every job and by the watchdog.
+  - No AI is involved: plain rules, unit-tested.
+- **No double starts:** a job moves `pending -> queued` with a single conditional UPDATE (`WHERE status = 'pending'`).
+  - If two workers call `advance` at once, only one wins.
+- **"All 7 engines done" without a chord:** each engine job marks its own row finished, then calls `advance`.
+  - The score is queued by whichever call sees all 7 finished: exactly once, thanks to the conditional UPDATE.
+- **Safe redelivery:** a message for a job already `done` exits immediately.
+  - RabbitMQ redelivering after a crash cannot run work twice.
+- **Watchdog** (every minute, existing scheduler):
+  - a job `queued` or `running` past its time limit is re-queued once, then marked `failed`;
+  - then `advance` runs, so a crashed worker never stalls a run.
+- **Failures don't block the score:** the score depends on the engine jobs being *finished*, not *successful*.
+  - Only the crawl is required (a failed crawl takes today's partial-analysis path).
+- **The dashboard** reads job statuses for progress and shows each part as it lands.
+
 ## Score engine
 
 ### Inputs (each 0-100, from the run's saved answers)
