@@ -1063,9 +1063,9 @@ def run_single_page_analysis(run_id: int):
         # Top up with rivals the AI engines cite in this run's answers, so a thin or
         # failing search no longer leaves the brand with zero competitors.
         try:
-            from ..pipeline.competitors_from_answers import add_from_answers
+            from ..pipeline.competitors_from_answers import add_from_answers, brand_about
 
-            add_from_answers(run, run.brand_name or "")
+            add_from_answers(run, run.brand_name or "", brand_about(crawl))
         except Exception as exc:
             logger.warning("Competitors from AI answers failed for run %d: %s", run_id, exc)
 

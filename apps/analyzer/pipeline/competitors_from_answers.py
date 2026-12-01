@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 
 from django.db.models import Q
 
@@ -24,6 +25,7 @@ MAX_COMPETITORS = 5
 MIN_CITATIONS = 2  # cited in at least two answers, so one-off links don't qualify
 MAX_CANDIDATES = 25
 TITLES_PER_DOMAIN = 2
+ABOUT_CHARS = 300
 NOT_COMPANY = {"social", "news", "blogs", "encyclopedia", "education"}
 MARKETPLACE_HOSTS = (
     "amazon.",
@@ -50,11 +52,19 @@ MARKETPLACE_HOSTS = (
 
 
 def _excluded(domain: str, brand_domain: str, existing: set[str], known: dict[str, str]) -> bool:
+    """Not a rival: the brand itself, already listed, a marketplace, or a kind of site that is
+    not a company. The brand's OWN kind is never excluded: a social network's rivals are social
+    sites, a news site's rivals are news sites (x.com otherwise got only tools and news)."""
     if not domain or domain == brand_domain or domain.endswith(f".{brand_domain}") or domain in existing:
         return True
-    if any(h in domain for h in NON_COMPETITOR_HOST_HINTS) or any(h in domain for h in MARKETPLACE_HOSTS):
+    if any(h in domain for h in MARKETPLACE_HOSTS):
         return True
     category = known.get(domain) or rule_category(domain)
+    brand_category = known.get(brand_domain) or rule_category(brand_domain)
+    if brand_category in NOT_COMPANY and category == brand_category:
+        return False
+    if any(h in domain for h in NON_COMPETITOR_HOST_HINTS):
+        return True
     return category in NOT_COMPANY
 
 
@@ -85,24 +95,45 @@ def answer_candidates(run, brand_domain: str, existing: set[str]) -> list[dict]:
     return out
 
 
-def _prompt(brand_name: str, brand_domain: str, candidates: list[dict], limit: int) -> str:
+@dataclass(frozen=True)
+class Brand:
+    name: str
+    domain: str
+    about: str = ""  # homepage title + meta description: what the brand actually does
+
+
+def brand_about(home) -> str:
+    """What the brand does, from the crawled homepage's title and meta description."""
+    soup = getattr(home, "soup", None)
+    if soup is None:
+        return ""
+    title = soup.find("title")
+    meta = soup.find("meta", attrs={"name": "description"})
+    parts = [title.get_text(strip=True) if title else "", (meta.get("content") or "").strip() if meta else ""]
+    return " - ".join(p for p in parts if p)[:ABOUT_CHARS]
+
+
+def _prompt(brand: Brand, candidates: list[dict], limit: int) -> str:
     listing = "\n".join(
         f"- {c['domain']} (cited {c['citations']}x){': ' + ' | '.join(c['titles']) if c['titles'] else ''}"
         for c in candidates
     )
+    about = f"What the brand does: {brand.about}\n" if brand.about else ""
     return (
-        f"Brand: {brand_name} ({brand_domain}).\n"
+        f"Brand: {brand.name} ({brand.domain}).\n{about}"
         "These sites were cited by AI engines when answering questions in this brand's market.\n"
-        f"Pick up to {limit} DIRECT competitors: companies selling the same kind of product or service to the "
-        "same customers. Exclude publishers, review sites, listicles, directories, marketplaces, tools the brand "
-        "uses, and anything that is not a company competing with the brand.\n"
-        "Only choose domains from the list. Never add a company that is not listed.\n"
-        'Return ONLY a JSON array: [{"domain": "...", "name": "Company name"}]. An empty array is fine.\n\n'
+        f"Pick up to {limit} DIRECT competitors: companies offering the SAME kind of product or service as the "
+        "brand, that a customer could choose INSTEAD of the brand. NOT competitors: tools, apps and services built "
+        "on top of the brand's platform, its partners, its customers, publishers, review sites, listicles, "
+        "directories and marketplaces.\n"
+        "Only choose domains from the list. Never add a company that is not listed. Fewer than "
+        f"{limit}, or none, is fine when the list has no real rivals.\n"
+        'Return ONLY a JSON array: [{"domain": "...", "name": "Company name"}].\n\n'
         f"Cited sites:\n{listing}"
     )
 
 
-def select_rivals(brand_name: str, brand_domain: str, candidates: list[dict], limit: int) -> list[dict]:
+def select_rivals(brand: Brand, candidates: list[dict], limit: int) -> list[dict]:
     """The model's picks, kept only when the domain is one of the candidates."""
     from core.llm.client import ask_llm
     from core.llm.structured import extract_json
@@ -112,7 +143,7 @@ def select_rivals(brand_name: str, brand_domain: str, candidates: list[dict], li
     if not candidates or limit <= 0:
         return []
     text = ask_llm(
-        _prompt(brand_name, brand_domain, candidates, limit),
+        _prompt(brand, candidates, limit),
         preferred_provider=model_for("competitor_from_answers"),
         max_tokens=600,
         purpose="Competitors From AI Answers",
@@ -131,15 +162,17 @@ def select_rivals(brand_name: str, brand_domain: str, candidates: list[dict], li
     return out[:limit]
 
 
-def add_from_answers(run, brand_name: str) -> int:
-    """Top up the run's competitors (to 5) with rivals named in its AI answers."""
+def add_from_answers(run, brand_name: str, about: str = "") -> int:
+    """Top up the run's competitors (to 5) with rivals named in its AI answers.
+    ``about`` says what the brand does (see brand_about), so tools built on it aren't picked."""
     existing_rows = list(Competitor.objects.filter(analysis_run=run).values_list("url", flat=True))
     existing = {normalize(u) for u in existing_rows}
     needed = MAX_COMPETITORS - len(existing_rows)
     if needed <= 0:
         return 0
     brand_domain = normalize(run.url or "")
-    rivals = select_rivals(brand_name, brand_domain, answer_candidates(run, brand_domain, existing), needed)
+    brand = Brand(brand_name, brand_domain, about)
+    rivals = select_rivals(brand, answer_candidates(run, brand_domain, existing), needed)
     for r in rivals:
         Competitor.objects.create(
             analysis_run=run,
