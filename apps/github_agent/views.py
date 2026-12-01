@@ -543,7 +543,6 @@ class GithubFixView(APIView):
                 analysis_run=run,
                 finding_codes=[code],
                 recommendation_id=recommendation_id,
-                score_before=run.composite_score,
                 status=GithubFixJob.Status.PENDING,
             )
             tasks.start_fix_job(job.id)
@@ -633,7 +632,6 @@ class GithubContentFixView(APIView):
             analysis_run=run,
             finding_codes=["content_update"],
             content_edits=edits,
-            score_before=run.composite_score,
             status=GithubFixJob.Status.PENDING,
         )
         tasks.start_fix_job(job.id)
