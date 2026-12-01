@@ -47,6 +47,10 @@ class AnalysisRun(models.Model):
     # bar and no explanation. This says what is actually happening right now.
     phase = models.CharField(max_length=140, blank=True, default="")
     composite_score = models.FloatField(null=True, blank=True)
+    # When the run's Actions were ready. With pipeline jobs a run is COMPLETE as soon
+    # as its score is ready and Actions follow; notifications (Slack, webhooks, the
+    # digest) wait for this so they are never sent with an empty Actions list.
+    actions_ready_at = models.DateTimeField(null=True, blank=True)
     content_hash = models.CharField(max_length=64, blank=True, default="")
     error_message = models.TextField(blank=True, default="")
     # User-selected prompts from verified onboarding / post-checkout launch (empty for other flows)

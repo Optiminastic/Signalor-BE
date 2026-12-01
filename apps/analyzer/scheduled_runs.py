@@ -175,7 +175,8 @@ def execute_scheduled_analysis(schedule_id: int) -> bool:
     ScheduledAnalysis.objects.filter(pk=schedule.pk).update(last_run_slug=run.slug)
 
     _kickoff_sitemap_audit(run.id)
-    run_single_page_analysis(run.id)
+    # One process here: the digest that follows needs this run's Actions.
+    run_single_page_analysis(run.id, allow_jobs=False)
     run.refresh_from_db()
 
     if run.status == "complete":

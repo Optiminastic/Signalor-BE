@@ -52,7 +52,6 @@ def run_analysis_task(self, run_id: int) -> None:
     from apps.analyzer.models import AnalysisRun
     from apps.analyzer.tasks import run_single_page_analysis
 
-
     close_old_connections()
     try:
         run_single_page_analysis(run_id)
@@ -68,6 +67,19 @@ def run_analysis_task(self, run_id: int) -> None:
         except Exception:
             logger.exception("analysis run %d: also failed to mark row as FAILED", run_id)
         # No re-raise → no Celery retry.
+
+
+@analysis_app.task(name="analyzer.run_pipeline_job", bind=True)
+def run_pipeline_job_task(self, job_id: int) -> None:
+    """Run one pipeline job (services/pipeline/jobs.py). Safe to redeliver: the
+    coordinator starts a job only once and a finished job is a no-op. Never
+    re-raises: the job records its own failure and the run moves on."""
+    from apps.analyzer.services.pipeline.jobs import run_pipeline_job
+
+    try:
+        run_pipeline_job(job_id)
+    except Exception as exc:
+        logger.exception("pipeline job %d crashed on worker: %s", job_id, exc)
 
 
 @analysis_app.task(name="analyzer.backfill_prompt_volume", bind=True)

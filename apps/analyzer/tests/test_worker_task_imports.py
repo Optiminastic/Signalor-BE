@@ -34,6 +34,7 @@ WORKER_TASK_MODULES = [
 # task name -> the celery app expected to own it.
 EXPECTED_TASKS = {
     "analyzer.run_analysis": "analysis",
+    "analyzer.run_pipeline_job": "analysis",
     "analyzer.run_scheduled_analysis": "analysis",
     "analyzer.run_outreach_benchmark": "analysis",
     "analyzer.run_sitemap_audit": "default",

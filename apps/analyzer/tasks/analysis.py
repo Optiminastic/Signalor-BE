@@ -4,6 +4,8 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from django.utils import timezone
+
 from core.llm.client import get_collected_logs, start_log_collection
 
 from ..models import (
@@ -27,6 +29,8 @@ from ..pipeline.satisfaction import PageSignals
 from ..pipeline.schema import score_schema
 from ..pipeline.technical import score_technical
 from ..services.geo_tasks import sync_geo_signal_tasks
+from ..services.pipeline import handoff
+from ..services.pipeline.jobs import hand_off_to_actions_job, pipeline_jobs_enabled
 from ..services.satisfaction_ledger import apply_gate
 from ..services.task_enrichment import enrich_recommendations
 
@@ -432,7 +436,7 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
     logger.info("Partial analysis complete for run %d", run.id)
 
 
-def run_single_page_analysis(run_id: int):
+def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
     """Full analysis pipeline for a single page."""
     try:
         run = AnalysisRun.objects.get(pk=run_id)
@@ -726,145 +730,7 @@ def run_single_page_analysis(run_id: int):
             except Exception:
                 pass
 
-        # Phase 5: Recommendations
-        pillar_details = {
-            "content": content_details,
-            "schema": schema_details,
-            "eeat": eeat_details,
-            "technical": technical_details,
-        }
-        # The checks' own 0-100 values, used only to rank and suppress tasks (never
-        # stored or shown): keeps the tasks exactly as they were before the score went.
-        pillar_scores = {
-            "content": content_score,
-            "schema": schema_score_val,
-            "eeat": eeat_score_val,
-            "technical": technical_score_val,
-        }
-        # Fold in SiteOne technical-crawl findings as tasks (otherwise display-only).
-        extra_recs = siteone_crawl.to_recommendations(siteone_report) if siteone_report is not None else []
-        # Shared orchestrator: runs the engine over the homepage + every additional
-        # page, grounds each task in real evidence, dedupes across pages, and caps.
-        recs = build_run_recommendations(
-            pillar_details,
-            page_scores_data,
-            pillar_scores,
-            industry=industry,
-            run_url=run.url,
-            extra_recs=extra_recs,
-        )
-        # AI crawler access. Highest-severity finding the product can make: a
-        # blocked crawler caps every other effort at zero, and Cloudflare ships
-        # its AI-crawler block on by default, so sites block every engine without
-        # anyone having chosen to. Fail-soft — never gates the run.
-        try:
-            from ..services.crawler_access import build_report, to_recommendations
-
-            _access = build_report(
-                run.organization,
-                robots_txt=crawling._robots_txt_for(crawl),
-                known_urls=[p["url"] for p in page_scores_data] or [crawl.url],
-            )
-            _access_recs = to_recommendations(_access)
-            if _access_recs:
-                recs.extend(_access_recs)
-                logger.info(
-                    "Run %d: %d AI-crawler access finding(s); blocked=%s",
-                    run_id,
-                    len(_access_recs),
-                    _access.summary()["blocked_engines"],
-                )
-        except Exception:
-            logger.exception("Run %d: crawler access check failed", run_id)
-
-        # Open-ended site audit: findings the 83 fixed rules cannot express,
-        # read off the crawled pages plus every signal we already have for this
-        # run (analyzer checks, SiteOne, GA4/GSC, AI visibility). Additive and
-        # fail-soft — the rule engine's output stands on its own if this fails.
-        try:
-            from ..pipeline.site_findings import discover_site_findings
-            from ..services.overview_signals import build_overview_signals
-            from ..services.task_signals import collect_all
-
-            try:
-                _signals = build_overview_signals(run)
-            except Exception:
-                logger.exception("Run %d: overview signals unavailable for site findings", run_id)
-                _signals = None
-
-            # Everything else the run already measured: which prompts were lost and
-            # who was cited instead, real crawler telemetry, prompt-to-page
-            # coverage, competitors, citation gaps, authority, brand profile.
-            # Each collector is independently fail-soft, so a missing source costs
-            # one section of grounding rather than the whole discovery pass.
-            _run_signals = collect_all(run)
-            logger.info(
-                "Run %d: task signals available: %s",
-                run_id,
-                ", ".join(sorted(k for k, v in _run_signals.items() if v)) or "none",
-            )
-
-            _discovered = discover_site_findings(
-                [crawl, *additional_crawls],
-                brand=run.brand_name or "",
-                homepage_url=run.url,
-                existing_recs=recs,
-                pillar_details=pillar_details,
-                siteone=(
-                    siteone_crawl.to_check_payload(siteone_report) if siteone_report is not None else None
-                ),
-                signals=_signals,
-                ai_visibility=None,  # the old AI-visibility scorer is gone
-                run_signals=_run_signals,
-            )
-            if _discovered:
-                recs.extend(_discovered)
-                logger.info("Run %d: added %d site-specific findings", run_id, len(_discovered))
-        except Exception:
-            logger.exception("Run %d: site finding discovery failed", run_id)
-
-        # Satisfaction gate: drop any task a multi-signal check proves is already
-        # done on every affected page, so "already-fixed" items never surface.
-        # Suppress-only + runs on the crawl already in memory (no extra fetch).
-        try:
-            page_signals = {}
-            for _c in [crawl, *additional_crawls]:
-                _ps = PageSignals.from_crawl(_c)
-                if _ps is not None:
-                    page_signals[_ps.url] = _ps
-            recs, _suppressed = apply_gate(run, recs, page_signals)
-            if _suppressed:
-                logger.info(
-                    "Run %d: satisfaction gate suppressed %d already-done task(s): %s",
-                    run_id,
-                    len(_suppressed),
-                    sorted({r.get("finding_code") for r in _suppressed}),
-                )
-        except Exception:
-            logger.exception("Run %d: satisfaction gate failed", run_id)
-        # Draft concrete, page-specific fix content for the top-ranked tasks
-        # (best-effort; leaves the static action as fallback on any failure).
-        try:
-            # Cap lives in the service (TASK_ENRICH_TOP_N) so it is tunable
-            # without a code change; passing it here would silently override that.
-            enrich_recommendations(run, recs)
-        except Exception:
-            logger.exception("Run %d: task enrichment failed", run_id)
-        # one INSERT instead of one per recommendation (see note above).
-        Recommendation.objects.bulk_create([Recommendation(analysis_run=run, **rec) for rec in recs])
-        _run_technical_checks(run)
-
-        # GEO-signal tasks from measured prompt/citation/competitor gaps. Prompts
-        # already fired in _save_probes_and_tracks above, so results are available.
-        # Best-effort: empty (returns 0) when no prompt data; never blocks the run.
-        try:
-            n_geo = sync_geo_signal_tasks(run, industry=industry)
-            if n_geo:
-                logger.info("Run %d: added %d GEO-signal tasks", run_id, n_geo)
-        except Exception:
-            logger.exception("Run %d: GEO-signal task generation failed", run_id)
-
-        # Save brand visibility
+        # Save brand visibility (computed in phase 3)
         if brand_vis_result:
             BrandVisibility.objects.create(analysis_run=run, **brand_vis_result)
 
@@ -921,31 +787,6 @@ def run_single_page_analysis(run_id: int):
         except Exception as exc:
             logger.warning("Competitor citation reclassify failed for run %d: %s", run_id, exc)
 
-        # Epic 2: bootstrap a PENDING BrandProfile from this run's signals (BrandKit +
-        # competitors + run fields) so it can be reviewed/approved. Fail-soft — the
-        # bootstrap never raises, and an org-less run simply produces nothing.
-        try:
-            from apps.organizations.services.brand_profile import bootstrap_from_run
-
-            bootstrap_from_run(run, market_profile={})
-        except Exception as exc:
-            logger.warning("Brand profile bootstrap failed for run %d: %s", run_id, exc)
-
-        # Epic 3: ingest every page we already crawled (homepage + extras) into the
-        # org knowledge base. Fail-soft and org-scoped — anonymous runs are skipped
-        # inside the service, and ingestion never gates the run's completion.
-        from django.conf import settings as _settings
-
-        if getattr(_settings, "SIGNALOR_ENABLE_INGESTION", True):
-            try:
-                from apps.organizations.services.corpus_ingest import ingest_run_pages
-
-                pages = [{"url": crawl.url, "html": crawl.html, "text": crawl.text}]
-                pages += [{"url": c.url, "html": c.html, "text": c.text} for c in additional_crawls if c.ok]
-                ingest_run_pages(run, pages)
-            except Exception as exc:
-                logger.warning("Corpus ingestion failed for run %d: %s", run_id, exc)
-
         # The Signalor score (services/score_engine.py), saved as a snapshot. Fail-soft:
         # a scoring error never fails the analysis; /kpis/ then computes it live.
         try:
@@ -955,8 +796,35 @@ def run_single_page_analysis(run_id: int):
         except Exception as exc:
             logger.warning("Scoring failed for run %d: %s", run_id, exc)
 
+        # Everything below is the Actions phase (recommendations, site findings, task
+        # enrichment, brand profile, corpus ingest). It never delays the score above.
+        ctx = handoff.ActionsContext(
+            crawl=crawl,
+            additional_crawls=list(additional_crawls),
+            content_details=content_details,
+            schema_details=schema_details,
+            eeat_details=eeat_details,
+            technical_details=technical_details,
+            pillar_scores={
+                "content": content_score,
+                "schema": schema_score_val,
+                "eeat": eeat_score_val,
+                "technical": technical_score_val,
+            },
+            page_scores_data=page_scores_data,
+            siteone_report=siteone_report,
+            industry=industry,
+        )
+        if allow_jobs and pipeline_jobs_enabled():
+            # Jobs mode: the run is COMPLETE now (the score is ready) and the Actions
+            # job follows in the background (services/pipeline/jobs.py).
+            hand_off_to_actions_job(run, ctx)
+            return
+        _run_actions_phase(run, ctx)
+
         # Finalize (the old GEO score's composite_score stays empty)
         run.status = AnalysisRun.Status.COMPLETE
+        run.actions_ready_at = timezone.now()  # old mode: Actions are already done
         run.progress = 100
         # Clear any stale error (e.g. a "stalled" message the watchdog set while
         # this run was waiting in the queue) — it completed cleanly after all.
@@ -981,6 +849,184 @@ def run_single_page_analysis(run_id: int):
         run.save()
     finally:
         accounting._finalize_accounting(run, run_id)
+
+
+def _run_actions_phase(run: AnalysisRun, ctx: "handoff.ActionsContext") -> None:
+    """Recommendations, site findings, task enrichment, brand profile and corpus ingest.
+
+    Runs right after the analysis in old mode, or as its own background job in jobs
+    mode (services/pipeline/jobs.py). Never decides the score."""
+    from ..pipeline import siteone_crawl
+
+    run_id = run.id
+    crawl, additional_crawls = ctx.crawl, ctx.additional_crawls
+    content_details, schema_details = ctx.content_details, ctx.schema_details
+    eeat_details, technical_details = ctx.eeat_details, ctx.technical_details
+    content_score = ctx.pillar_scores.get("content", 0)
+    schema_score_val = ctx.pillar_scores.get("schema", 0)
+    eeat_score_val = ctx.pillar_scores.get("eeat", 0)
+    technical_score_val = ctx.pillar_scores.get("technical", 0)
+    page_scores_data, siteone_report, industry = ctx.page_scores_data, ctx.siteone_report, ctx.industry
+    # Phase 5: Recommendations
+    pillar_details = {
+        "content": content_details,
+        "schema": schema_details,
+        "eeat": eeat_details,
+        "technical": technical_details,
+    }
+    # The checks' own 0-100 values, used only to rank and suppress tasks (never
+    # stored or shown): keeps the tasks exactly as they were before the score went.
+    pillar_scores = {
+        "content": content_score,
+        "schema": schema_score_val,
+        "eeat": eeat_score_val,
+        "technical": technical_score_val,
+    }
+    # Fold in SiteOne technical-crawl findings as tasks (otherwise display-only).
+    extra_recs = siteone_crawl.to_recommendations(siteone_report) if siteone_report is not None else []
+    # Shared orchestrator: runs the engine over the homepage + every additional
+    # page, grounds each task in real evidence, dedupes across pages, and caps.
+    recs = build_run_recommendations(
+        pillar_details,
+        page_scores_data,
+        pillar_scores,
+        industry=industry,
+        run_url=run.url,
+        extra_recs=extra_recs,
+    )
+    # AI crawler access. Highest-severity finding the product can make: a
+    # blocked crawler caps every other effort at zero, and Cloudflare ships
+    # its AI-crawler block on by default, so sites block every engine without
+    # anyone having chosen to. Fail-soft — never gates the run.
+    try:
+        from ..services.crawler_access import build_report, to_recommendations
+
+        _access = build_report(
+            run.organization,
+            robots_txt=crawling._robots_txt_for(crawl),
+            known_urls=[p["url"] for p in page_scores_data] or [crawl.url],
+        )
+        _access_recs = to_recommendations(_access)
+        if _access_recs:
+            recs.extend(_access_recs)
+            logger.info(
+                "Run %d: %d AI-crawler access finding(s); blocked=%s",
+                run_id,
+                len(_access_recs),
+                _access.summary()["blocked_engines"],
+            )
+    except Exception:
+        logger.exception("Run %d: crawler access check failed", run_id)
+
+    # Open-ended site audit: findings the 83 fixed rules cannot express,
+    # read off the crawled pages plus every signal we already have for this
+    # run (analyzer checks, SiteOne, GA4/GSC, AI visibility). Additive and
+    # fail-soft — the rule engine's output stands on its own if this fails.
+    try:
+        from ..pipeline.site_findings import discover_site_findings
+        from ..services.overview_signals import build_overview_signals
+        from ..services.task_signals import collect_all
+
+        try:
+            _signals = build_overview_signals(run)
+        except Exception:
+            logger.exception("Run %d: overview signals unavailable for site findings", run_id)
+            _signals = None
+
+        # Everything else the run already measured: which prompts were lost and
+        # who was cited instead, real crawler telemetry, prompt-to-page
+        # coverage, competitors, citation gaps, authority, brand profile.
+        # Each collector is independently fail-soft, so a missing source costs
+        # one section of grounding rather than the whole discovery pass.
+        _run_signals = collect_all(run)
+        logger.info(
+            "Run %d: task signals available: %s",
+            run_id,
+            ", ".join(sorted(k for k, v in _run_signals.items() if v)) or "none",
+        )
+
+        _discovered = discover_site_findings(
+            [crawl, *additional_crawls],
+            brand=run.brand_name or "",
+            homepage_url=run.url,
+            existing_recs=recs,
+            pillar_details=pillar_details,
+            siteone=(siteone_crawl.to_check_payload(siteone_report) if siteone_report is not None else None),
+            signals=_signals,
+            ai_visibility=None,  # the old AI-visibility scorer is gone
+            run_signals=_run_signals,
+        )
+        if _discovered:
+            recs.extend(_discovered)
+            logger.info("Run %d: added %d site-specific findings", run_id, len(_discovered))
+    except Exception:
+        logger.exception("Run %d: site finding discovery failed", run_id)
+
+    # Satisfaction gate: drop any task a multi-signal check proves is already
+    # done on every affected page, so "already-fixed" items never surface.
+    # Suppress-only + runs on the crawl already in memory (no extra fetch).
+    try:
+        page_signals = {}
+        for _c in [crawl, *additional_crawls]:
+            _ps = PageSignals.from_crawl(_c)
+            if _ps is not None:
+                page_signals[_ps.url] = _ps
+        recs, _suppressed = apply_gate(run, recs, page_signals)
+        if _suppressed:
+            logger.info(
+                "Run %d: satisfaction gate suppressed %d already-done task(s): %s",
+                run_id,
+                len(_suppressed),
+                sorted({r.get("finding_code") for r in _suppressed}),
+            )
+    except Exception:
+        logger.exception("Run %d: satisfaction gate failed", run_id)
+    # Draft concrete, page-specific fix content for the top-ranked tasks
+    # (best-effort; leaves the static action as fallback on any failure).
+    try:
+        # Cap lives in the service (TASK_ENRICH_TOP_N) so it is tunable
+        # without a code change; passing it here would silently override that.
+        enrich_recommendations(run, recs)
+    except Exception:
+        logger.exception("Run %d: task enrichment failed", run_id)
+    # one INSERT instead of one per recommendation (see note above).
+    Recommendation.objects.bulk_create([Recommendation(analysis_run=run, **rec) for rec in recs])
+    _run_technical_checks(run)
+
+    # GEO-signal tasks from measured prompt/citation/competitor gaps. Prompts
+    # already fired in _save_probes_and_tracks above, so results are available.
+    # Best-effort: empty (returns 0) when no prompt data; never blocks the run.
+    try:
+        n_geo = sync_geo_signal_tasks(run, industry=industry)
+        if n_geo:
+            logger.info("Run %d: added %d GEO-signal tasks", run_id, n_geo)
+    except Exception:
+        logger.exception("Run %d: GEO-signal task generation failed", run_id)
+
+    # Epic 2: bootstrap a PENDING BrandProfile from this run's signals (BrandKit +
+    # competitors + run fields) so it can be reviewed/approved. Fail-soft — the
+    # bootstrap never raises, and an org-less run simply produces nothing.
+    try:
+        from apps.organizations.services.brand_profile import bootstrap_from_run
+
+        bootstrap_from_run(run, market_profile={})
+    except Exception as exc:
+        logger.warning("Brand profile bootstrap failed for run %d: %s", run_id, exc)
+
+    # Epic 3: ingest every page we already crawled (homepage + extras) into the
+    # org knowledge base. Fail-soft and org-scoped — anonymous runs are skipped
+    # inside the service, and ingestion never gates the run's completion.
+    from django.conf import settings as _settings
+
+    if getattr(_settings, "SIGNALOR_ENABLE_INGESTION", True):
+        try:
+            from apps.organizations.services.corpus_ingest import ingest_run_pages
+
+            pages = [{"url": crawl.url, "html": crawl.html, "text": crawl.text}]
+            pages += [{"url": c.url, "html": c.html, "text": c.text} for c in additional_crawls if c.ok]
+            ingest_run_pages(run, pages)
+        except Exception as exc:
+            logger.warning("Corpus ingestion failed for run %d: %s", run_id, exc)
 
 
 def _kickoff_sitemap_audit(run_id: int) -> None:

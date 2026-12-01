@@ -278,6 +278,9 @@ API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower(
 PROMPT_ENGINE_TIMEOUT_SEC = int(os.getenv("PROMPT_ENGINE_TIMEOUT_SEC", "30"))
 # Tracked prompts asked at once (each fans out to every engine). Was 5.
 PROMPT_PARALLELISM = int(os.getenv("PROMPT_PARALLELISM", "10"))
+# Jobs mode: the run completes at the score and Actions follow as a background job.
+# Off until proven on real brands (the old one-process path runs).
+PIPELINE_JOBS_ENABLED = os.getenv("PIPELINE_JOBS_ENABLED", "false").strip().lower() == "true"
 
 # ── Brand endpoint observation (SEC-1a-0) ───────────────────────────────────
 # Fallback channel for unauthorized-attempt alerts on the brand edit/delete

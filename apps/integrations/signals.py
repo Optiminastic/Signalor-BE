@@ -25,7 +25,10 @@ def notify_channels_on_complete(sender, instance: AnalysisRun, created: bool, **
     ``dispatch_uid`` guards against double-registration under autoreload. The
     notifier itself swallows failures, so a Slack outage cannot affect the save.
     """
+    # Wait for Actions too: in jobs mode a run is COMPLETE before its Actions exist.
     if instance.status != AnalysisRun.Status.COMPLETE or not instance.organization_id:
+        return
+    if instance.actions_ready_at is None:
         return
     from .services.slack.notify import notify_analysis_complete
 
