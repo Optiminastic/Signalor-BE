@@ -67,6 +67,7 @@ from .views import (
     CrawlerLogsView,
     CrawlEssentialsStatusView,
     CreateUserActionView,
+    DomainAnalysisView,
     DomainAnalyticsView,
     DomainRatingFreeView,
     EntityResolutionView,
@@ -211,6 +212,7 @@ urlpatterns = [
         CompetitorVisibilityMatrixView.as_view(),
         name="competitor-visibility-matrix",
     ),
+    path("runs/s/<str:slug>/domains/", DomainAnalysisView.as_view(), name="domain-analysis"),
     path(
         "runs/s/<str:slug>/answer-gap-faq/",
         AnswerGapFaqView.as_view(),

@@ -39,3 +39,28 @@ class CitationOutreach(models.Model):
     def __str__(self):
         return f"{self.domain} ({self.status})"
 
+
+class DomainCategory(models.Model):
+    """What kind of site a domain is (Domain analysis on the Overview).
+
+    Shared by every brand: a domain's type is a public fact, so no tenant data is
+    stored here. Filled by rules first, then by a batched model call."""
+
+    class Category(models.TextChoices):
+        BRAND = "brand", "Brand"
+        BLOGS = "blogs", "Blogs & personal sites"
+        NEWS = "news", "News / media"
+        SOCIAL = "social", "Social media"
+        ENCYCLOPEDIA = "encyclopedia", "Encyclopedia"
+        EDUCATION = "education", "Education"
+        UNCLASSIFIED = "unclassified", "Unclassified"
+
+    class Source(models.TextChoices):
+        RULES = "rules", "Rules"
+        MODEL = "model", "Model"
+
+    domain = models.CharField(max_length=255, unique=True)
+    category = models.CharField(max_length=20, choices=Category.choices)
+    source = models.CharField(max_length=10, choices=Source.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)

@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 from apps.organizations.models import Organization
 from core.permissions.throttling import (
     AuditStartThrottle,
+    CheapReadsMixin,
     ExpensiveThrottle,
     PollingThrottle,
 )
@@ -563,7 +564,7 @@ class CrawlerIngestView(APIView):
         return Response({"stored": len(rows), "ignored": ignored})
 
 
-class IndexNowView(APIView):
+class IndexNowView(CheapReadsMixin, APIView):
     """GET/POST /runs/s/<slug>/indexnow/ — push pages into Bing's index.
 
     GET returns the key, where to host it, and whether it is currently

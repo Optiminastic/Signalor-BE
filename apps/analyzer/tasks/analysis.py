@@ -614,6 +614,15 @@ def run_single_page_analysis(run_id: int):
         content_score, content_details = score_content(crawl, siteone=siteone_report)
         schema_score_val, schema_details = score_schema(crawl)
         technical_score_val, technical_details = score_technical(crawl, siteone=siteone_report)
+        if siteone_report is None:
+            # SiteOne off (as in production): build the same report shape from the
+            # pages already crawled, for the Site errors card. Attached after scoring
+            # on purpose, so it changes no score or recommendation.
+            from ..pipeline.site_report import site_report
+
+            own_report = site_report(crawl, list(additional_crawls))
+            if own_report is not None:
+                technical_details.setdefault("checks", {})["siteone"] = own_report
 
         # Score additional pages and aggregate
         all_content_scores = [content_score]
@@ -1050,6 +1059,15 @@ def run_single_page_analysis(run_id: int):
                         logger.warning("Competitor scoring failed: %s", exc)
         except Exception as exc:
             logger.warning("Competitor discovery failed for run %d: %s", run_id, exc)
+
+        # Top up with rivals the AI engines cite in this run's answers, so a thin or
+        # failing search no longer leaves the brand with zero competitors.
+        try:
+            from ..pipeline.competitors_from_answers import add_from_answers, brand_about
+
+            add_from_answers(run, run.brand_name or "", brand_about(crawl))
+        except Exception as exc:
+            logger.warning("Competitors from AI answers failed for run %d: %s", run_id, exc)
 
         # Competitors are discovered AFTER the prompts fired, so their citations
         # were persisted with is_competitor=False (empty host set at the time).

@@ -45,6 +45,12 @@ _ROUTES: dict[str, tuple[str, str]] = {
     # extraction task. Drop to a cheaper nickname via the env var if the judge gate
     # shows parity.
     "competitor_discovery": ("LLM_MODEL_COMPETITOR_DISCOVERY", "sonnet"),
+    # Domain analysis: label cited sites (wikipedia.org -> encyclopedia) into a fixed
+    # set of categories. Pure extraction from well-known names, so the cheap tier.
+    "domain_classification": ("LLM_MODEL_DOMAIN_CLASSIFICATION", "gemini"),
+    # Competitors named in real AI answers: pick direct rivals ONLY from brands the
+    # answers actually name or cite (a judgment task over a grounded list).
+    "competitor_from_answers": ("LLM_MODEL_COMPETITOR_FROM_ANSWERS", "sonnet"),
 }
 
 # Strong model a cheap-first call escalates to when its output fails validation/judge.
