@@ -43,7 +43,7 @@ For every brand with a finished analysis:
 - **Classification, cheapest first. Results are cached globally per domain** (domains are public facts, so they're shared across brands, with no tenant data):
   1. **the brand's own domain:** `brand`;
   2. **rules:** known lists (wikipedia, britannica: encyclopedia; reddit, x, youtube, linkedin, quora: social; .edu, .ac.*, coursera: education; major news outlets: news; medium, substack, dev.to, blogspot, wordpress.com: blogs);
-  3. **the rest:** one batched model call classifies them into the fixed categories from the domain and its homepage title, in the background, deterministic in format. Anything that fails stays `null` (shown as "classifying").
+  3. **the rest:** one batched model call classifies them into the fixed categories **from the domain name** (decided while building: fetching up to 40 homepages per brand added crawling and latency for little gain), in the background, deterministic in format. Anything that fails stays `null` (shown as "classifying").
 - **Model:** `DomainCategory(domain unique, category, source rules|model, classified_at)`, which is additive.
 - **Dashboard:** `useOverviewData` uses the endpoint in place of `domainAnalysis([])`. The card UI is unchanged.
 
