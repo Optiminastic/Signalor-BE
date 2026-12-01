@@ -304,3 +304,17 @@ class AttributionTests(SimpleTestCase):
             effect = attribution_for(pillar)["effect"]
             self.assertNotIn("%", effect)
             self.assertNotIn("+", effect)
+
+
+class CompetitorPromptBlockTests(TestCase):
+    """Regression: site findings crashed with KeyError 'score' once the retired GEO
+    score left the competitor rows, so no site-specific Actions were created."""
+
+    def test_the_site_findings_prompt_renders_the_real_competitor_rows(self):
+        from apps.analyzer.pipeline.site_findings import _competitors_block
+
+        run = AnalysisRun.objects.create(url="https://acme.com", brand_name="Acme")
+        Competitor.objects.create(analysis_run=run, name="Rival", url="https://rival.com", tier="direct")
+        block = _competitors_block(ts.collect_competitors(run))
+        self.assertIn("Rival (https://rival.com) tier=direct", block)
+        self.assertNotIn("score", block)

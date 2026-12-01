@@ -103,3 +103,47 @@ class MarketProfileReuseTests(SimpleTestCase):
             profile = mp.build_brand_market_profile(seed, known_pages=known)
         fetch.assert_called_once_with("https://acme.com/shipping")  # only the page not crawled yet
         self.assertEqual(len(profile["signals"]["pages_crawled"]), 4)
+
+
+class ConnectionRetryTests(SimpleTestCase):
+    """A connection dropped before any response never reached the provider: retry it."""
+
+    def test_dropped_connections_are_retried_then_succeed(self):
+        import requests
+
+        from core.llm import client
+
+        ok = mock.Mock(status_code=200)
+        with (
+            mock.patch.object(
+                client.requests,
+                "post",
+                side_effect=[requests.ConnectionError("ssl eof"), requests.ConnectionError("aborted"), ok],
+            ) as post,
+            mock.patch.object(client.time, "sleep"),
+        ):
+            self.assertIs(client._post_with_connection_retry("u", {}, {}, 30), ok)
+        self.assertEqual(post.call_count, 3)
+
+    def test_gives_up_after_the_retries(self):
+        import requests
+
+        from core.llm import client
+
+        with (
+            mock.patch.object(client.requests, "post", side_effect=requests.ConnectionError("down")),
+            mock.patch.object(client.time, "sleep"),
+            self.assertRaises(requests.ConnectionError),
+        ):
+            client._post_with_connection_retry("u", {}, {}, 30)
+
+    def test_a_timeout_is_never_retried(self):
+        """After a timeout the provider may have the request: retrying could run it twice."""
+        import requests
+
+        from core.llm import client
+
+        with mock.patch.object(client.requests, "post", side_effect=requests.Timeout("slow")) as post:
+            with self.assertRaises(requests.Timeout):
+                client._post_with_connection_retry("u", {}, {}, 30)
+        self.assertEqual(post.call_count, 1)
