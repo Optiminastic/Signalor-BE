@@ -220,8 +220,7 @@ def open_fix_pr(job_id: int) -> None:
 
     installation, run = job.installation, job.analysis_run
     job.status = GithubFixJob.Status.RUNNING
-    job.score_before = run.composite_score
-    job.save(update_fields=["status", "score_before", "updated_at"])
+    job.save(update_fields=["status", "updated_at"])
 
     try:
         if not installation.repo_full_name:

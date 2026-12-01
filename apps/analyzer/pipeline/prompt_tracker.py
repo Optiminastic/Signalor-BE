@@ -668,6 +668,13 @@ def _answer_bundle_key(prompt_text: str, provider_keys: list[str]) -> str:
     return f"answer_engines:{digest}"
 
 
+def _engine_timeout() -> int:
+    """Seconds to wait for one engine's answer (PROMPT_ENGINE_TIMEOUT_SEC)."""
+    from django.conf import settings
+
+    return int(getattr(settings, "PROMPT_ENGINE_TIMEOUT_SEC", 30))
+
+
 def fire_prompt_across_engines(
     prompt_text: str,
     brand_name: str,
@@ -731,6 +738,9 @@ def fire_prompt_across_engines(
                         engines=provider_keys,
                         purpose=f"Prompt Track (run {run_idx + 1}/{runs})",
                         max_tokens=1024,
+                        # A slow or hung engine is recorded as "no answer" after this,
+                        # instead of holding the whole analysis (default was 120s).
+                        timeout=_engine_timeout(),
                     )
                 except Exception as exc:
                     logger.warning("fire_prompt run %d failed: %s", run_idx + 1, exc)

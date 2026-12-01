@@ -31,12 +31,16 @@ class GeoTaskGenerationTests(TestCase):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text=text)
         for engine in (PromptResult.Engine.CHATGPT, PromptResult.Engine.GEMINI):
             res = PromptResult.objects.create(
-                prompt_track=track, engine=engine, brand_mentioned=False,
+                prompt_track=track,
+                engine=engine,
+                brand_mentioned=False,
             )
             if competitor_domain:
                 PromptCitation.objects.create(
-                    prompt_result=res, url=f"https://{competitor_domain}/x",
-                    domain=competitor_domain, is_competitor=True,
+                    prompt_result=res,
+                    url=f"https://{competitor_domain}/x",
+                    domain=competitor_domain,
+                    is_competitor=True,
                 )
         return track
 
@@ -46,7 +50,9 @@ class GeoTaskGenerationTests(TestCase):
     def test_prompt_with_a_mention_is_not_lost(self):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best crm")
         PromptResult.objects.create(
-            prompt_track=track, engine=PromptResult.Engine.CHATGPT, brand_mentioned=True,
+            prompt_track=track,
+            engine=PromptResult.Engine.CHATGPT,
+            brand_mentioned=True,
         )
         tasks = generate_geo_signal_tasks(self.run)
         self.assertFalse(any(t["finding_code"] == CODE_PROMPT_LOST for t in tasks))
@@ -73,11 +79,16 @@ class GeoTaskGenerationTests(TestCase):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best framework")
         for engine in (PromptResult.Engine.CHATGPT, PromptResult.Engine.GEMINI):
             res = PromptResult.objects.create(
-                prompt_track=track, engine=engine, brand_mentioned=False,
+                prompt_track=track,
+                engine=engine,
+                brand_mentioned=False,
             )
             PromptCitation.objects.create(
-                prompt_result=res, url=f"https://{domain}/x", domain=domain,
-                is_competitor=False, is_brand=False,
+                prompt_result=res,
+                url=f"https://{domain}/x",
+                domain=domain,
+                is_competitor=False,
+                is_brand=False,
             )
 
     def test_platform_domains_excluded_from_citation_gap(self):
@@ -103,22 +114,15 @@ class GeoTaskGenerationTests(TestCase):
             tasks = generate_geo_signal_tasks(self.run)
         self.assertFalse(any(t["finding_code"] == CODE_CITATION_GAP for t in tasks))
 
-    def test_competitor_pillar_gap_task(self):
+    def test_no_competitor_score_gap_task_any_more(self):
+        """Retired with the GEO score: an old score gap no longer becomes a task."""
         PageScore.objects.create(analysis_run=self.run, composite_score=40.0)
         Competitor.objects.create(
-            analysis_run=self.run, name="Rival", url="https://rival.com",
-            scored=True, composite_score=65.0,
-        )
-        tasks = generate_geo_signal_tasks(self.run)
-        gap = [t for t in tasks if t["finding_code"] == CODE_COMPETITOR_PILLAR_GAP]
-        self.assertEqual(len(gap), 1)
-        self.assertEqual(gap[0]["evidence"]["gap"], 25.0)
-
-    def test_small_pillar_gap_is_ignored(self):
-        PageScore.objects.create(analysis_run=self.run, composite_score=60.0)
-        Competitor.objects.create(
-            analysis_run=self.run, name="Rival", url="https://rival.com",
-            scored=True, composite_score=63.0,
+            analysis_run=self.run,
+            name="Rival",
+            url="https://rival.com",
+            scored=True,
+            composite_score=65.0,
         )
         tasks = generate_geo_signal_tasks(self.run)
         self.assertFalse(any(t["finding_code"] == CODE_COMPETITOR_PILLAR_GAP for t in tasks))
@@ -129,7 +133,9 @@ class GeoTaskSyncTests(TestCase):
         self.run = AnalysisRun.objects.create(url="https://brand.com", brand_name="Brand")
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best tool")
         PromptResult.objects.create(
-            prompt_track=track, engine=PromptResult.Engine.CHATGPT, brand_mentioned=False,
+            prompt_track=track,
+            engine=PromptResult.Engine.CHATGPT,
+            brand_mentioned=False,
         )
 
     def test_sync_is_idempotent_replace(self):
@@ -154,8 +160,11 @@ class GeoTaskSyncTests(TestCase):
         ).first()
         # Simulate the task being materialized into the dashboard.
         UserAction.objects.create(
-            user_email="u@x.com", analysis_run=self.run, recommendation=geo_rec,
-            action_type=UserAction.ActionType.BUILD_BACKLINKS, title=geo_rec.title,
+            user_email="u@x.com",
+            analysis_run=self.run,
+            recommendation=geo_rec,
+            action_type=UserAction.ActionType.BUILD_BACKLINKS,
+            title=geo_rec.title,
         )
         # Re-sync (as the daily prompt recheck would) must not leave an orphaned task.
         sync_geo_signal_tasks(self.run)
@@ -166,8 +175,13 @@ class GeoTaskSyncTests(TestCase):
 
     def test_sync_does_not_touch_analyzer_recs(self):
         Recommendation.objects.create(
-            analysis_run=self.run, pillar="content", priority="high",
-            title="On-page task", description="", action="", category="content",
+            analysis_run=self.run,
+            pillar="content",
+            priority="high",
+            title="On-page task",
+            description="",
+            action="",
+            category="content",
             source=Recommendation.Source.ANALYZER,
         )
         sync_geo_signal_tasks(self.run)

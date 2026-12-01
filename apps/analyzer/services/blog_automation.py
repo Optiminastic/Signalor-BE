@@ -37,11 +37,13 @@ logger = logging.getLogger("apps")
 
 BLOG_MODEL_PROVIDER = os.getenv("SIGNALOR_BLOG_MODEL", "opus").strip() or "opus"
 
+
 def _slugify(text: str) -> str:
     value = "".join(ch.lower() if ch.isalnum() else "-" for ch in (text or "").strip())
     while "--" in value:
         value = value.replace("--", "-")
     return value.strip("-")[:90] or "ai-visibility-guide"
+
 
 def _extract_blog_json(raw: str) -> dict | None:
     if not raw:
@@ -60,6 +62,7 @@ def _extract_blog_json(raw: str) -> dict | None:
         except json.JSONDecodeError:
             return None
     return None
+
 
 def _resolve_blog_integration(email: str):
     org = _safe_first(
@@ -93,6 +96,7 @@ def _resolve_blog_integration(email: str):
 
     return None, "none"
 
+
 def _short_title(text: str, max_words: int = 16) -> str:
     """Clean + clamp a blog title to a short headline (default ≤16 words).
 
@@ -110,6 +114,7 @@ def _short_title(text: str, max_words: int = 16) -> str:
         t = " ".join(words[:max_words]).rstrip(" ,.;:") + "…"
     return t[0].upper() + t[1:] if t else t
 
+
 def _meter_blog_spend(run, spend: dict, what: str) -> None:
     """Fold blog spend into the account's 30-day budget window.
 
@@ -126,10 +131,15 @@ def _meter_blog_spend(run, spend: dict, what: str) -> None:
         AnalysisRun.objects.filter(pk=run.pk).update(llm_cost_usd=F("llm_cost_usd") + cost)
         logger.info(
             "Blog %s for run %s: +$%.4f over %d call(s) on %s",
-            what, run.pk, cost, (spend or {}).get("calls", 0), BLOG_MODEL_PROVIDER,
+            what,
+            run.pk,
+            cost,
+            (spend or {}).get("calls", 0),
+            BLOG_MODEL_PROVIDER,
         )
     except Exception:
         logger.exception("Could not record blog spend for run %s", getattr(run, "pk", "?"))
+
 
 def _generate_blog_draft(
     site_url: str,
@@ -244,6 +254,7 @@ Requirements:
         "llm_raw": raw[:1500] if raw else "",
     }
 
+
 def _parse_publish_time(raw: str | None):
     from datetime import time
 
@@ -256,6 +267,7 @@ def _parse_publish_time(raw: str | None):
         return datetime.strptime(text[:8], "%H:%M:%S").time()
     except ValueError:
         return time(hour=9, minute=0)
+
 
 def _to_html_from_markdownish(text: str) -> str:
     """Convert lightweight markdown (headings, bullet lists, bold, links) to HTML.
@@ -313,6 +325,7 @@ def _to_html_from_markdownish(text: str) -> str:
     flush_para()
     flush_list()
     return "".join(out) or "<p></p>"
+
 
 def _get_or_create_blog_config(
     email: str,
@@ -382,6 +395,7 @@ def _get_or_create_blog_config(
         return None
     return config
 
+
 def _enqueue_daily_jobs(config: BlogAutomationConfig, days_ahead: int = 21):
     start_day = timezone.localdate()
     end_day = start_day + timedelta(days=days_ahead)
@@ -423,6 +437,7 @@ def _enqueue_daily_jobs(config: BlogAutomationConfig, days_ahead: int = 21):
     except DatabaseError:
         logger.warning("Failed updating blog config queue marker.")
     return created
+
 
 def _publish_blog_job(job: BlogAutomationJob, publish_now: bool = True) -> dict:
     integration, provider = _resolve_blog_integration(job.user_email)
@@ -470,6 +485,7 @@ def _publish_blog_job(job: BlogAutomationJob, publish_now: bool = True) -> dict:
         ]
     )
     return published
+
 
 def _process_due_blog_jobs(config: BlogAutomationConfig, limit: int = 20) -> int:
     now = timezone.now()
@@ -526,11 +542,13 @@ def _process_due_blog_jobs(config: BlogAutomationConfig, limit: int = 20) -> int
         processed += 1
     return processed
 
+
 def _brand_ref_for_run(run) -> str:
     """Stable string key for the run's brand (no cross-DB FK to the blog DB)."""
     if run.organization_id:
         return f"org:{run.organization_id}"
     return f"run:{run.slug}"
+
 
 def _blog_source_candidates(run) -> list:
     """Reference sources for blog generation, shown as a selectable table.
@@ -561,7 +579,9 @@ def _blog_source_candidates(run) -> list:
         )
 
     try:
-        for c in run.competitors.all().order_by("-scored", "-composite_score")[:3]:
+        from django.db.models import F
+
+        for c in run.competitors.all().order_by(F("relevance_score").desc(nulls_last=True), "id")[:3]:
             add(c.name or urlparse(c.url or "").netloc or "Competitor", c.url or "", "Competitor", 1, True)
     except Exception:
         pass
@@ -592,12 +612,14 @@ def _blog_source_candidates(run) -> list:
 
     return rows
 
+
 def _blog_run_email(slug: str):
     """Resolve (run, email) for a blog-composer request from its run slug."""
     run = _safe_first(AnalysisRun.objects.filter(slug=slug), context="blog composer run lookup")
     if not run:
         return None, ""
     return run, (run.email or "").lower().strip()
+
 
 def _clean_blog_posts(top_posts) -> list[dict]:
     """Coerce WordPress top_posts into the strict shape the frontend expects."""
@@ -616,6 +638,7 @@ def _clean_blog_posts(top_posts) -> list[dict]:
             }
         )
     return cleaned
+
 
 def _generate_blog_html(site_url: str, topic: str, tone: str, word_count: int) -> dict:
     """Generate a blog draft with semantic HTML body, honoring tone + length."""
@@ -677,6 +700,7 @@ Requirements:
         "tags": tags,
         "content_html": content_html,
     }
+
 
 def _generate_blog_topics(run, count: int = 5) -> dict:
     """AI blog-topic ideas grounded in Search Console keywords + GA traffic + the
@@ -777,6 +801,7 @@ Rules:
         "has_ga": bool(flags.get("has_ga")),
     }
 
+
 def _auto_can_add_today(run) -> bool:
     """Whether the brand may auto-publish another backlink batch today.
 
@@ -785,4 +810,3 @@ def _auto_can_add_today(run) -> bool:
     from ..services.backlink_engine import auto_can_add_today
 
     return auto_can_add_today(run)
-

@@ -5,14 +5,9 @@ from urllib.parse import urlparse
 
 from core.llm.structured import extract_json
 
-from .aggregator import compute_static_composite
-from .content import score_content
-from .crawler import CrawlResult, crawl_page
-from .eeat import score_eeat
+from .crawler import CrawlResult
 from .market_profiler import build_brand_market_profile
 from .model_routing import model_for
-from .schema import score_schema
-from .technical import score_technical
 from .utils import extract_brand_name, url_is_reachable
 
 logger = logging.getLogger("apps")
@@ -374,9 +369,7 @@ def _discover_web_candidates(
         if data is None:
             failed_queries += 1
             continue
-        candidates.extend(
-            _candidates_from_organic(data.get("organic") or [], brand_host, seen_hosts)
-        )
+        candidates.extend(_candidates_from_organic(data.get("organic") or [], brand_host, seen_hosts))
         if len(candidates) >= WEB_CANDIDATE_LIMIT:
             break
 
@@ -1503,7 +1496,9 @@ def _validate_url(url: str) -> bool:
     return url_is_reachable(url)
 
 
-def discover_competitors(crawl: CrawlResult, user_country: str | None = None) -> list[dict]:
+def discover_competitors(
+    crawl: CrawlResult, user_country: str | None = None, known_pages: list[CrawlResult] | None = None
+) -> list[dict]:
     if not crawl.ok:
         return []
 
@@ -1513,7 +1508,7 @@ def discover_competitors(crawl: CrawlResult, user_country: str | None = None) ->
     site_context = _build_deep_site_context(crawl)
 
     # Build multi-page market profile BEFORE asking the LLM.
-    market_profile = build_brand_market_profile(crawl, max_pages=8)
+    market_profile = build_brand_market_profile(crawl, max_pages=8, known_pages=known_pages)
     model_details = market_profile.get("model_details") or {}
     is_marketplace = (
         market_profile.get("model_type") == "marketplace"
@@ -1623,32 +1618,3 @@ def discover_competitors(crawl: CrawlResult, user_country: str | None = None) ->
         len(selected),
     )
     return selected[:5]
-
-
-def score_competitor(url: str) -> tuple[dict | None, float]:
-    """Crawl and score a competitor using static-only pillars."""
-    crawl = crawl_page(url)
-    if not crawl.ok:
-        return None, 0.0
-
-    content_score, content_details = score_content(crawl)
-    schema_score_val, schema_details = score_schema(crawl)
-    eeat_score_val, eeat_details = score_eeat(crawl)
-    technical_score_val, technical_details = score_technical(crawl)
-
-    composite = compute_static_composite(content_score, schema_score_val, eeat_score_val, technical_score_val)
-
-    page_data = {
-        "url": url,
-        "content_score": content_score,
-        "content_details": content_details,
-        "schema_score": schema_score_val,
-        "schema_details": schema_details,
-        "eeat_score": eeat_score_val,
-        "eeat_details": eeat_details,
-        "technical_score": technical_score_val,
-        "technical_details": technical_details,
-        "composite_score": composite,
-    }
-
-    return page_data, composite

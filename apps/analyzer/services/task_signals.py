@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import logging
 
+from django.db.models import F
+
 logger = logging.getLogger("apps")
 
 # Per-source caps. The prompt has a finite budget and one verbose source must not
@@ -107,19 +109,18 @@ def collect_prompt_citations(run) -> dict | None:
 
 @_safe("competitors")
 def collect_competitors(run) -> list[dict] | None:
-    """Discovered competitors and how their pages score against this brand's."""
+    """Discovered competitors, most relevant first (the GEO score is retired)."""
     from apps.analyzer.models import Competitor
 
     rows = [
         {
             "name": c.name,
             "url": c.url,
-            "score": round(float(c.composite_score or 0), 1),
             "tier": c.tier or "",
         }
-        for c in Competitor.objects.filter(analysis_run=run).order_by("-composite_score")[
-            :MAX_COMPETITORS
-        ]
+        for c in Competitor.objects.filter(analysis_run=run).order_by(
+            F("relevance_score").desc(nulls_last=True), "id"
+        )[:MAX_COMPETITORS]
     ]
     return rows or None
 

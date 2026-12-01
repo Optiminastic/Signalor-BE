@@ -98,6 +98,7 @@ class OnboardingStartView(APIView):
             }
         )
 
+
 class StartAnalysisView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [ExpensiveThrottle]
@@ -231,8 +232,7 @@ class StartAnalysisView(APIView):
             return Response(
                 {
                     "error": (
-                        "This brand was analyzed in the last 24 hours. "
-                        "A new analysis can run once per day."
+                        "This brand was analyzed in the last 24 hours. A new analysis can run once per day."
                     ),
                     "next_allowed_at": ready_at.isoformat(),
                 },
@@ -275,6 +275,7 @@ class StartAnalysisView(APIView):
             status=status.HTTP_201_CREATED,
         )
 
+
 class AnalysisRunBySlugView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
@@ -295,7 +296,6 @@ class AnalysisRunBySlugView(APIView):
                     "page_scores",
                     "competitors",  # remove this line to stop loading competitors
                     Prefetch("recommendations", queryset=recs_qs),
-                    "ai_probes",
                 )
                 .get(slug=slug)
             )
@@ -313,6 +313,7 @@ class AnalysisRunBySlugView(APIView):
 
         serializer = AnalysisRunDetailSerializer(run)
         return Response(serializer.data)
+
 
 class AnalysisRunListView(APIView):
     # The analysing screen polls this every 3.5s to drive the progress bar, which
@@ -363,6 +364,7 @@ class AnalysisRunListView(APIView):
 
         serializer = AnalysisRunListSerializer(page, many=True)
         return Response(serializer.data)
+
 
 class LatestRunProgressView(APIView):
     """GET /runs/progress/?email= — just enough to drive the progress bar.
@@ -419,6 +421,7 @@ class LatestRunProgressView(APIView):
             }
         )
 
+
 class AnalysisRunDetailView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]  # frequently loaded by analyzer pages
@@ -444,7 +447,6 @@ class AnalysisRunDetailView(APIView):
                     "page_scores",
                     "competitors",
                     Prefetch("recommendations", queryset=recs_qs),
-                    "ai_probes",
                 )
                 .get(pk=run_id)
             )
@@ -456,6 +458,7 @@ class AnalysisRunDetailView(APIView):
 
         serializer = AnalysisRunDetailSerializer(run)
         return Response(serializer.data)
+
 
 class AnalysisRunStatusView(APIView):
     permission_classes = [AllowAny]
@@ -475,9 +478,9 @@ class AnalysisRunStatusView(APIView):
                 "id": run.id,
                 "status": run.status,
                 "progress": run.progress,
-                "composite_score": run.composite_score,
             }
         )
+
 
 def _prompt_benchmark_rows(run) -> list[dict]:
     """The run's tracked buyer prompts and how each engine answered them.
@@ -564,30 +567,59 @@ class ExportPDFView(APIView):
             from django.template.loader import render_to_string
             from xhtml2pdf import pisa
 
+            from ..pipeline.utils import extract_domain
+            from ..services.answer_metrics import norm_domain
+            from ..services.overview_kpis import player_visibility
+            from ..services.prompt_kpis import DEFAULT_DAYS, prompt_kpis, window_for_days
+
             main_page = run.page_scores.filter(url=run.url).first()
             recommendations = run.recommendations.all()
-            competitors = run.competitors.filter(scored=True)
 
-            main_page_pillars = []
-            if main_page:
-                pillar_defs = [
-                    ("Content Structure", main_page.content_score),
-                    ("Schema Markup", main_page.schema_score),
-                    ("E-E-A-T Signals", main_page.eeat_score),
-                    ("Technical GEO", main_page.technical_score),
-                    ("Entity Authority", main_page.entity_score),
-                    ("AI Visibility", main_page.ai_visibility_score),
-                ]
-                for label, score in pillar_defs:
-                    s = float(score or 0)
-                    s = max(0.0, min(100.0, s))
-                    main_page_pillars.append(
-                        {
-                            "label": label,
-                            "score": s,
-                            "remainder": 100.0 - s,
-                        }
-                    )
+            # Headline numbers: the Overview KPIs (the GEO score is retired).
+            kpis = prompt_kpis(run, window_for_days(DEFAULT_DAYS))  # last 30 days
+            kpi_rows = [
+                {
+                    "label": "AI visibility",
+                    "help": "Share of AI answers that name the brand",
+                    "value": kpis["ai_visibility"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Share of voice",
+                    "help": "The brand's mentions vs its tracked competitors",
+                    "value": kpis["share_of_voice"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Citation share",
+                    "help": "Links in AI answers pointing to the brand's site",
+                    "value": kpis["citation_share"]["value"],
+                    "unit": "%",
+                },
+                {
+                    "label": "Sentiment",
+                    "help": "How positively AI describes the brand, 0-100 (50 neutral)",
+                    "value": kpis["sentiment"]["value"],
+                    "unit": "",
+                },
+                {
+                    "label": "AI traffic",
+                    "help": "Visits from AI engines (Google Analytics)",
+                    "value": kpis["ai_traffic"]["value"],
+                    "unit": " visits",
+                },
+            ]
+            visibility_by_domain = {
+                p["domain"]: p["visibility"] for p in player_visibility(run) if not p["is_brand"]
+            }
+            competitors = [
+                {
+                    "name": c.name,
+                    "url": c.url,
+                    "visibility": visibility_by_domain.get(norm_domain(extract_domain(c.url or ""))),
+                }
+                for c in run.competitors.all()
+            ]
 
             # Sort recommendations: critical → high → medium → low.
             priority_order = {"critical": 0, "high": 1, "medium": 2, "low": 3}
@@ -599,11 +631,10 @@ class ExportPDFView(APIView):
             context = {
                 "run": run,
                 "main_page": main_page,
-                "main_page_pillars": main_page_pillars,
+                "kpi_rows": kpi_rows,
                 "recommendations": recommendations,
                 "competitors": competitors,
                 "prompt_tracks": _prompt_benchmark_rows(run),
-                "ai_probes": run.ai_probes.all(),
             }
 
             html_string = render_to_string("analyzer/report.html", context)
@@ -636,8 +667,11 @@ class ExportPDFView(APIView):
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
 
+
 class ScoreHistoryView(APIView):
-    """GET /api/analyzer/runs/history/?email=&org_id="""
+    """GET /api/analyzer/runs/history/?email=&org_id=
+
+    The brand's AI visibility per completed analysis, with the change from the one before."""
 
     permission_classes = [AllowAny]
 
@@ -667,35 +701,31 @@ class ScoreHistoryView(APIView):
         # delta computation below is correct.
         from shared.pagination import MAX_LIST_LIMIT
 
-        recent = list(
-            qs.order_by("-updated_at").values(
-                "id", "created_at", "updated_at", "composite_score", "slug"
-            )[:MAX_LIST_LIMIT]
-        )
-        data = list(reversed(recent))
+        # AI visibility per analysis (the Overview KPI; the GEO score is retired).
+        from ..services.overview_kpis import brand_visibility
+
+        recent = list(qs.order_by("-updated_at").prefetch_related("competitors")[:MAX_LIST_LIMIT])
         result = []
-        prev_score = None
-        for row in data:
-            score = round(row["composite_score"] or 0, 1)
-            delta = None
-            pct = None
-            if prev_score is not None:
-                delta = round(score - prev_score, 1)
-                if prev_score != 0:
-                    pct = round((score - prev_score) / prev_score * 100, 1)
+        prev = None
+        for run in reversed(recent):
+            visibility = brand_visibility(run)
+            delta = round(visibility - prev, 1) if visibility is not None and prev is not None else None
+            pct = round((visibility - prev) / prev * 100, 1) if delta is not None and prev else None
             result.append(
                 {
-                    "id": row["id"],
-                    "date": row["updated_at"].isoformat(),
-                    "created_at": row["created_at"].isoformat(),
-                    "composite_score": score,
-                    "slug": row["slug"],
+                    "id": run.id,
+                    "date": run.updated_at.isoformat(),
+                    "created_at": run.created_at.isoformat(),
+                    "ai_visibility": visibility,
+                    "slug": run.slug,
                     "delta_from_previous": delta,
                     "percent_change_from_previous": pct,
                 }
             )
-            prev_score = score
+            if visibility is not None:
+                prev = visibility
         return Response(result)
+
 
 class ScheduledAnalysisView(APIView):
     """GET/POST /api/analyzer/schedule/
@@ -823,6 +853,7 @@ class ScheduledAnalysisView(APIView):
             ScheduledAnalysisSerializer(schedule).data,
             status=status.HTTP_200_OK if not created else status.HTTP_201_CREATED,
         )
+
 
 class AgentLogView(APIView):
     """GET /runs/s/<slug>/agent-log/  — stub; returns empty entries + integration slots."""

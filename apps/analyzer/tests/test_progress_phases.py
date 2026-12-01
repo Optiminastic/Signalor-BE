@@ -91,8 +91,12 @@ class LongLoopsReportProgressTests(TestCase):
         self.assertIn("_update_sub_progress", source)
         self.assertIn("as_completed", source)
 
-    def test_the_competitor_loop_reports_as_sites_are_scored(self):
-        self.assertIn("Scoring competitor sites", MAIN)
+    def test_rival_sites_are_crawled_off_the_scores_path(self):
+        """The ~2 min rival crawl runs in the Actions phase, never before the score."""
+        from apps.analyzer.tasks import analysis
+
+        self.assertNotIn("_competitor_page", MAIN)
+        self.assertIn("_crawl_competitor_pages(run)", inspect.getsource(analysis._run_actions_phase))
 
 
 class ProgressEndpointTests(TestCase):

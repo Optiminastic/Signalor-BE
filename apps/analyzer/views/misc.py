@@ -69,11 +69,7 @@ class AiChatView(APIView):
 
         # Build context from THIS run's stored data only — no re-crawling
         page_score = run.page_scores.filter(url=run.url).first()
-        all_page_scores = list(
-            run.page_scores.all().values(
-                "url", "content_score", "schema_score", "eeat_score", "technical_score"
-            )
-        )
+        page_urls = list(run.page_scores.filter(competitor__isnull=True).values_list("url", flat=True))
         recs = list(run.recommendations.values_list("title", "priority", "pillar", "description")[:15])
 
         # Extract brand info from stored analysis details
@@ -102,22 +98,21 @@ class AiChatView(APIView):
                 f"{site_discovery.get('blog_posts', 0)} blog posts"
             )
 
-        context_parts.append("\n--- EXACT SCORES (from this analysis) ---")
-        context_parts.append(f"Overall GEO Score: {round(run.composite_score, 1)}/100")
+        from ..services.overview_kpis import answer_kpis
+
+        kpis = answer_kpis(run)
+        context_parts.append("\n--- EXACT NUMBERS (from this analysis; there is no overall score) ---")
+        context_parts.extend(
+            [
+                f"AI visibility (share of AI answers naming the brand): {kpis['visibility']}%",
+                f"Share of voice vs tracked competitors: {kpis['sov']}%",
+                f"Citation share (links to the brand's site): {kpis['citations']}%",
+                f"Sentiment (0-100, 50 neutral): {kpis['sentiment']}",
+            ]
+        )
 
         if page_score:
-            context_parts.extend(
-                [
-                    f"Technical: {round(page_score.technical_score, 1)}/100",
-                    f"Schema: {round(page_score.schema_score, 1)}/100",
-                    f"Content: {round(page_score.content_score, 1)}/100",
-                    f"E-E-A-T: {round(page_score.eeat_score, 1)}/100",
-                    f"Entity: {round(page_score.entity_score, 1)}/100",
-                    f"AI Visibility: {round(page_score.ai_visibility_score, 1)}/100",
-                ]
-            )
-
-            # Add detail breakdowns if available
+            # Check breakdowns from the stored details
             if page_score.content_details and page_score.content_details.get("checks"):
                 cc = page_score.content_details["checks"]
                 context_parts.append(
@@ -146,13 +141,9 @@ class AiChatView(APIView):
                     f"struct={tc.get('struct_score', '?')}"
                 )
 
-        if len(all_page_scores) > 1:
-            context_parts.append(f"\nPages analyzed: {len(all_page_scores)}")
-            for ps in all_page_scores[:5]:
-                context_parts.append(
-                    f"  - {ps['url']}: content={round(ps['content_score'], 1)}, "
-                    f"schema={round(ps['schema_score'], 1)}, eeat={round(ps['eeat_score'], 1)}"
-                )
+        if len(page_urls) > 1:
+            context_parts.append(f"\nPages analyzed: {len(page_urls)}")
+            context_parts.extend(f"  - {url}" for url in page_urls[:5])
 
         if recs:
             context_parts.append("\nRecommendations:")
@@ -197,7 +188,7 @@ RESPONSE FORMAT RULES:
 - If they ask "how to fix" something, give step-by-step {platform_name} instructions immediately — don't explain theory first.
 - Maximum 4-5 short paragraphs or a numbered list of 5-8 steps.
 - Be encouraging but direct. No fluff.
-- ONLY use the EXACT scores shown above. Never guess.
+- ONLY use the EXACT numbers shown above. Never guess, and never invent an overall score.
 - If you don't know something about their products, say so."""
 
         messages = [{"role": "system", "content": system_prompt}]
@@ -238,6 +229,7 @@ RESPONSE FORMAT RULES:
             ChatMessage.objects.create(analysis_run=run, role=ChatMessage.Role.ASSISTANT, content=fallback)
             return Response({"reply": fallback})
 
+
 class WeeklyTestEmailView(APIView):
     """POST /api/analyzer/runs/s/<slug>/email/weekly-test/
     Sends a weekly analytics email to the given address using live run data."""
@@ -275,7 +267,6 @@ class WeeklyTestEmailView(APIView):
                 "name": c.name or "",
                 "url": c.url or "",
                 "domain": _domain(c.url or ""),
-                "composite_score": c.composite_score,
                 "relevance_score": c.relevance_score,
             }
             for c in run.competitors.order_by("-relevance_score")[:6]
@@ -352,12 +343,14 @@ class WeeklyTestEmailView(APIView):
                     }
                 )
 
+        from ..services.overview_kpis import brand_visibility
+
         context = {
             "brand_name": run.brand_name or "",
             "url": run.url or "",
             "brand_domain": _domain(run.url or ""),
             "slug": run.slug,
-            "score": round(run.composite_score or 0),
+            "visibility": brand_visibility(run),  # AI visibility; the GEO score is retired
             "competitors": competitors,
             "prompts": prompts,
             "recommendations": recommendations,

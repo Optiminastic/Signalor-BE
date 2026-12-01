@@ -23,6 +23,9 @@ def fire_analysis_completed(sender, instance: AnalysisRun, created: bool, **kwar
     # on every save without worrying about double-delivery.
     if instance.status != AnalysisRun.Status.COMPLETE:
         return
+    if instance.actions_ready_at is None:
+        # Jobs mode: COMPLETE comes before the Actions; fire when they are ready.
+        return
     if not instance.organization_id:
         # Anonymous free-tool runs have no org and can't subscribe webhooks.
         return

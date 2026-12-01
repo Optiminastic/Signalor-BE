@@ -1,11 +1,14 @@
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlparse
 
 from bs4 import BeautifulSoup
 
 from .crawler import CrawlResult, crawl_page
+
+MARKET_FETCH_WORKERS = 4  # market pages not already crawled are fetched in parallel
 
 logger = logging.getLogger("apps")
 
@@ -427,9 +430,7 @@ def _extract_currency_hints(text: str) -> list[str]:
 def _extract_shipping_hints(text: str) -> dict:
     t = (text or "").lower()
     shipping_policy = bool(
-        ("shipping" in t and "policy" in t)
-        or ("delivery" in t and "policy" in t)
-        or ("ships to" in t)
+        ("shipping" in t and "policy" in t) or ("delivery" in t and "policy" in t) or ("ships to" in t)
     )
     is_global = any(h in t for h in GLOBAL_SHIPPING_HINTS)
     return {"shipping_policy_found": shipping_policy, "ships_worldwide": is_global}
@@ -554,9 +555,14 @@ def _classify_business_model_v2(
     }
 
 
-def build_brand_market_profile(seed_crawl: CrawlResult, max_pages: int = 8) -> dict:
+def build_brand_market_profile(
+    seed_crawl: CrawlResult, max_pages: int = 8, known_pages: list[CrawlResult] | None = None
+) -> dict:
     """
     Build a lightweight market profile from multi-page crawling and hard signals.
+
+    ``known_pages`` are pages the analysis already crawled: reused instead of fetched
+    again (re-crawling them one by one took ~90s). The rest are fetched in parallel.
     """
     if not seed_crawl.ok:
         return {
@@ -570,14 +576,21 @@ def build_brand_market_profile(seed_crawl: CrawlResult, max_pages: int = 8) -> d
     page_urls = _pick_market_pages(seed_crawl, max_pages=max_pages)
     crawls: list[CrawlResult] = [seed_crawl]
     crawled_urls = {seed_crawl.url.rstrip("/")}
+    known = {c.url.rstrip("/"): c for c in (known_pages or []) if c.ok}
 
+    to_fetch = []
     for url in page_urls[1:]:
-        if url.rstrip("/") in crawled_urls:
+        key = url.rstrip("/")
+        if key in crawled_urls:
             continue
-        c = crawl_page(url)
-        if c.ok:
-            crawls.append(c)
-            crawled_urls.add(url.rstrip("/"))
+        crawled_urls.add(key)
+        if key in known:
+            crawls.append(known[key])
+        else:
+            to_fetch.append(url)
+    if to_fetch:
+        with ThreadPoolExecutor(max_workers=min(MARKET_FETCH_WORKERS, len(to_fetch))) as executor:
+            crawls.extend(c for c in executor.map(crawl_page, to_fetch) if c.ok)
 
     signals = {
         "addresses": [],

@@ -63,7 +63,8 @@ class AgentPlanTests(TestCase):
         self.assertEqual(UserAction.objects.filter(analysis_run=self.run).count(), 3)
 
         self.assertEqual(body["brief"]["website"], "https://acme.example")
-        self.assertEqual(body["brief"]["score"], 42.0)
+        self.assertNotIn("score", body["brief"])  # the GEO score is retired
+        self.assertIn("ai_visibility", body["brief"])
         self.assertEqual(body["counts"], {"today": 3, "backlog": 3, "done": 0})
 
         # top_fix is the flagged rec.
@@ -97,9 +98,7 @@ class AgentPlanTests(TestCase):
 # a DummyCache so no cached value can leak between tests. That makes cache.set a
 # no-op, so the limit could never engage and this suite was permanently red.
 # Opting back in per the note in config/settings/test.py is the documented fix.
-@override_settings(
-    CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
-)
+@override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
 class AgentRefreshRateLimitTests(TestCase):
     """Refresh is a once-a-day action — the plan is a daily artifact."""
 

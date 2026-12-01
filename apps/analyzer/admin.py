@@ -13,8 +13,8 @@ from .models import (
 class PageScoreInline(admin.TabularInline):
     model = PageScore
     extra = 0
-    readonly_fields = [
-        "url",
+    readonly_fields = ["url"]
+    exclude = [  # the retired GEO score columns
         "content_score",
         "schema_score",
         "eeat_score",
@@ -38,7 +38,7 @@ class RecommendationInline(admin.TabularInline):
 
 @admin.register(AnalysisRun)
 class AnalysisRunAdmin(admin.ModelAdmin):
-    list_display = ["id", "url", "status", "composite_score", "created_at"]
+    list_display = ["id", "url", "status", "created_at"]
     list_filter = ["status", "run_type"]
     search_fields = ["url", "email"]
     inlines = [PageScoreInline, CompetitorInline, RecommendationInline]
@@ -46,12 +46,12 @@ class AnalysisRunAdmin(admin.ModelAdmin):
 
 @admin.register(PageScore)
 class PageScoreAdmin(admin.ModelAdmin):
-    list_display = ["url", "composite_score", "content_score", "schema_score"]
+    list_display = ["url", "analysis_run", "created_at"]
 
 
 @admin.register(Competitor)
 class CompetitorAdmin(admin.ModelAdmin):
-    list_display = ["name", "url", "composite_score", "scored"]
+    list_display = ["name", "url", "relevance_score", "scored"]
 
 
 @admin.register(AIVisibilityProbe)

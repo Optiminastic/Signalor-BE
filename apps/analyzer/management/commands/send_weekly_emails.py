@@ -1,7 +1,8 @@
-﻿"""
+"""
 Management command: send weekly analytics emails to all users with completed runs.
 Cron (production):  0 9 * * 5  /path/to/venv/python manage.py send_weekly_emails
 """
+
 import datetime
 import logging
 import urllib.parse
@@ -11,6 +12,7 @@ from django.db.models import Case, IntegerField, Max, When
 
 from apps.analyzer.email_utils import send_weekly_email
 from apps.analyzer.models import AnalysisRun, SitemapAudit
+from apps.analyzer.services.overview_kpis import brand_visibility
 
 logger = logging.getLogger("apps")
 
@@ -67,14 +69,11 @@ def build_context_for_run(run) -> dict:
             "name": c.name or "",
             "url": c.url or "",
             "domain": _domain(c.url or ""),
-            "composite_score": c.composite_score,
         }
         for c in run.competitors.order_by("-relevance_score")[:6]
     ]
 
-    prompts = list(
-        run.prompt_tracks.filter(deleted_at__isnull=True).order_by("-score")[:5]
-    )
+    prompts = list(run.prompt_tracks.filter(deleted_at__isnull=True).order_by("-score")[:5])
 
     recommendations = list(
         run.recommendations.filter(priority__in=["critical", "high"]).order_by("priority")[:5]
@@ -95,20 +94,22 @@ def build_context_for_run(run) -> dict:
         for page in raw_pages:
             sev, title, _ = _page_issue(page)
             path = page.path or page.url or ""
-            critical_pages.append({
-                "severity": sev,
-                "title": title,
-                "description": "",
-                "path": path if len(path) <= 65 else path[:62] + "...",
-                "url": page.url or "",
-            })
+            critical_pages.append(
+                {
+                    "severity": sev,
+                    "title": title,
+                    "description": "",
+                    "path": path if len(path) <= 65 else path[:62] + "...",
+                    "url": page.url or "",
+                }
+            )
 
     return {
         "brand_name": run.brand_name or "",
         "url": run.url or "",
         "brand_domain": _domain(run.url or ""),
         "slug": run.slug,
-        "score": round(run.composite_score or 0),
+        "visibility": brand_visibility(run),  # AI visibility; the GEO score is retired
         "competitors": competitors,
         "prompts": prompts,
         "recommendations": recommendations,
@@ -127,17 +128,14 @@ class Command(BaseCommand):
 
         # Get the latest completed run per unique email
         latest_ids = (
-            AnalysisRun.objects
-            .filter(status="complete", email__isnull=False)
+            AnalysisRun.objects.filter(status="complete", email__isnull=False)
             .exclude(email="")
             .values("email")
             .annotate(latest_id=Max("id"))
             .values_list("latest_id", flat=True)
         )
 
-        runs = AnalysisRun.objects.filter(id__in=latest_ids).select_related(
-            "brand_visibility"
-        )
+        runs = AnalysisRun.objects.filter(id__in=latest_ids).select_related("brand_visibility")
 
         total = runs.count()
         sent = 0
@@ -153,7 +151,9 @@ class Command(BaseCommand):
                     sent += 1
                     logger.info(
                         "Weekly email sent to %s (run=%s brand=%s)",
-                        run.email, run.slug, run.brand_name,
+                        run.email,
+                        run.slug,
+                        run.brand_name,
                     )
                 else:
                     failed += 1
@@ -163,7 +163,5 @@ class Command(BaseCommand):
                 logger.exception("Weekly email error for %s (run=%s)", run.email, run.slug)
 
         self.stdout.write(
-            self.style.SUCCESS(
-                f"[send_weekly_emails] Done — {sent} sent, {failed} failed out of {total}"
-            )
+            self.style.SUCCESS(f"[send_weekly_emails] Done — {sent} sent, {failed} failed out of {total}")
         )

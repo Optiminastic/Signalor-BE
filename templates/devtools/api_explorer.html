@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf-token" content="{{ csrf_token }}">
+<title>API Explorer</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --card: #ffffff; --ink: #18181b; --ink2: #52525b; --ink3: #8a8a93;
+    --line: #e4e4e7; --hover: #f0f0ee; --brand: #e04a3d; --ok: #1e8a5c; --warn: #b7791f; --bad: #c53f34;
+    --code: #fafaf9; --get: #2563eb; --post: #1e8a5c; --put: #b7791f; --patch: #7c3aed; --delete: #c53f34;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111113; --card: #18181b; --ink: #f4f4f5; --ink2: #c4c4cc; --ink3: #8a8a93;
+      --line: #2a2a2e; --hover: #222226; --code: #141416;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--card); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 14px; margin: 0 12px 0 0; }
+  header label { display: flex; align-items: center; gap: 6px; color: var(--ink2); }
+  input, select, textarea, button { font: inherit; color: var(--ink); }
+  input, select, textarea { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; }
+  button { background: var(--ink); color: var(--card); border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; font-weight: 600; }
+  button.ghost { background: transparent; color: var(--ink2); border: 1px solid var(--line); font-weight: 500; }
+  main { display: grid; grid-template-columns: 340px 1fr; height: calc(100vh - 53px); }
+  nav { border-right: 1px solid var(--line); overflow-y: auto; background: var(--card); }
+  nav .search { position: sticky; top: 0; padding: 10px; background: var(--card); border-bottom: 1px solid var(--line); }
+  nav .search input { width: 100%; }
+  nav h3 { margin: 0; padding: 10px 12px 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink3); }
+  nav a { display: flex; gap: 8px; align-items: baseline; padding: 4px 12px; color: var(--ink2); text-decoration: none; cursor: pointer; word-break: break-all; }
+  nav a:hover, nav a.active { background: var(--hover); color: var(--ink); }
+  .m { display: inline-block; min-width: 46px; font: 600 10px/1.6 ui-monospace, monospace; color: #fff; border-radius: 4px; text-align: center; padding: 0 4px; }
+  .m.GET { background: var(--get); } .m.POST { background: var(--post); } .m.PUT { background: var(--put); }
+  .m.PATCH { background: var(--patch); } .m.DELETE { background: var(--delete); }
+  .methods { display: flex; gap: 2px; flex-shrink: 0; }
+  section#detail { overflow-y: auto; padding: 18px 22px 60px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; }
+  .card h2 { margin: 0 0 6px; font: 600 15px ui-monospace, monospace; word-break: break-all; }
+  .card h4 { margin: 0 0 8px; font-size: 12px; color: var(--ink2); }
+  .muted { color: var(--ink3); }
+  .doc { white-space: pre-wrap; color: var(--ink2); margin: 8px 0 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 11.5px; color: var(--ink2); cursor: default; }
+  .chip.add { cursor: pointer; }
+  .row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
+  .row input { flex: 1; min-width: 0; }
+  .row .key { flex: 0 0 34%; }
+  .send { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .status { font-weight: 700; } .s2 { color: var(--ok); } .s3 { color: var(--warn); } .s4, .s5, .s0 { color: var(--bad); }
+  pre { margin: 0; background: var(--code); border: 1px solid var(--line); border-radius: 8px; padding: 12px; overflow: auto; max-height: 60vh; font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+  .empty { color: var(--ink3); padding: 40px; text-align: center; }
+  .warn { color: var(--warn); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; height: auto; } nav { max-height: 40vh; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>API Explorer <span class="muted" id="count"></span></h1>
+  <label>Email <input id="email" placeholder="you@company.com" size="24" autocomplete="off"></label>
+  <label><input type="checkbox" id="sendEmail" checked> send as <code>email</code></label>
+  <label>Bearer <input id="token" type="password" placeholder="JWT or sk_live_ key" size="22" autocomplete="off"></label>
+  <span class="muted">Token lives only in this tab. Email &amp; path values are remembered.</span>
+</header>
+<main>
+  <nav>
+    <div class="search"><input id="q" placeholder="Search path, view or group…" autocomplete="off"></div>
+    <div id="list"></div>
+  </nav>
+  <section id="detail"><div class="empty">Pick an endpoint on the left.</div></section>
+</main>
+<script>
+"use strict";
+const $ = (sel, root = document) => root.querySelector(sel);
+const el = (tag, props = {}, ...kids) => {
+  const { dataset, ...rest } = props;
+  const node = Object.assign(document.createElement(tag), rest);
+  if (dataset) Object.assign(node.dataset, dataset); // dataset itself is read-only
+  kids.flat().forEach(k => node.append(k instanceof Node ? k : document.createTextNode(String(k))));
+  return node;
+};
+const store = {
+  get(key, fallback) { try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; } },
+  set(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage blocked: still works, just forgets */ } },
+};
+const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+let routes = [];
+let current = null;
+
+function initAuth() {
+  $("#email").value = store.get("apx.email", "");
+  $("#sendEmail").checked = store.get("apx.sendEmail", true);
+  try { $("#token").value = sessionStorage.getItem("apx.token") || ""; } catch { /* ignore */ }
+  $("#email").addEventListener("input", e => store.set("apx.email", e.target.value.trim()));
+  $("#sendEmail").addEventListener("change", e => store.set("apx.sendEmail", e.target.checked));
+  $("#token").addEventListener("input", e => { try { sessionStorage.setItem("apx.token", e.target.value.trim()); } catch { /* ignore */ } });
+}
+
+function renderList() {
+  const q = $("#q").value.trim().toLowerCase();
+  const list = $("#list");
+  list.replaceChildren();
+  const shown = routes.filter(r => !q || `${r.path} ${r.view} ${r.group} ${r.name}`.toLowerCase().includes(q));
+  let group = null;
+  for (const r of shown) {
+    if (r.group !== group) { group = r.group; list.append(el("h3", { textContent: group })); }
+    const link = el("a", { className: current === r ? "active" : "", title: r.view },
+      el("span", { className: "methods" }, r.methods.map(m => el("span", { className: `m ${m.method}`, textContent: m.method }))),
+      el("span", { textContent: r.path.replace(/^\/api/, "") }));
+    link.addEventListener("click", () => { current = r; location.hash = r.path; renderList(); renderDetail(r); });
+    list.append(link);
+  }
+  $("#count").textContent = `(${shown.length}/${routes.length})`;
+}
+
+function chips(label, items) {
+  if (!items.length) return [];
+  return [el("div", { className: "muted", textContent: label }), el("div", { className: "chips" }, items.map(i => el("span", { className: "chip", textContent: i })))];
+}
+
+function kvRow(container, key = "", value = "") {
+  const row = el("div", { className: "row" },
+    el("input", { className: "key", value: key, placeholder: "name" }),
+    el("input", { className: "val", value, placeholder: "value" }),
+    el("button", { className: "ghost", textContent: "✕", type: "button", onclick: () => row.remove() }));
+  container.append(row);
+}
+
+function bodyTemplate(r) {
+  const fields = [...new Set([...r.body_hints, ...r.serializer_fields])].filter(f => f !== "email");
+  return fields.length ? JSON.stringify(Object.fromEntries(fields.map(f => [f, ""])), null, 2) : "{}";
+}
+
+function renderDetail(r) {
+  const saved = store.get(`apx.last.${r.path}`, null);
+  const remembered = store.get("apx.params", {});
+  const paramBox = el("div");
+  r.path_params.forEach(p => paramBox.append(el("div", { className: "row" },
+    el("span", { className: "key", textContent: `{${p}}` }),
+    el("input", { className: "val", dataset: { param: p }, value: remembered[p] || "", placeholder: `value for ${p}` }))));
+  const queryBox = el("div");
+  r.query_hints.filter(q => q !== "email").forEach(q => kvRow(queryBox, q, ""));
+  const method = el("select", {}, r.methods.map(m => el("option", { value: m.method, textContent: m.method })));
+  const body = el("textarea", { rows: 8, value: bodyTemplate(r) });
+  const bodyCard = el("div", { className: "card" }, el("h4", { textContent: "JSON body" }), body);
+  const syncBody = () => { bodyCard.style.display = SAFE.has(method.value) ? "none" : ""; };
+  method.addEventListener("change", syncBody);
+  const result = el("div", { className: "card" }, el("h4", { textContent: "Response" }),
+    saved ? responseView(saved, true) : el("div", { className: "muted", textContent: "Not called yet. Press Send." }));
+  const ctx = { r, method, paramBox, queryBox, body, result };
+  const methodDocs = r.methods.filter(m => m.doc).map(m => el("p", { className: "doc" }, el("span", { className: `m ${m.method}`, textContent: m.method }), " ", m.doc));
+  $("#detail").replaceChildren(
+    el("div", { className: "card" },
+      el("h2", { textContent: r.path }),
+      el("div", { className: "muted", textContent: `${r.view}${r.name ? ` · ${r.name}` : ""}` }),
+      r.doc ? el("p", { className: "doc", textContent: r.doc }) : "",
+      methodDocs,
+      chips("Permissions", r.permissions), chips("Throttles", r.throttles),
+      chips("Body fields the code reads", r.body_hints), chips("Serializer fields", r.serializer_fields),
+      r.uses_identity ? el("p", { className: "warn", textContent: "Scoped to the caller: needs your email (or a Bearer token)." }) : ""),
+    r.path_params.length ? el("div", { className: "card" }, el("h4", { textContent: "Path parameters" }), paramBox) : "",
+    el("div", { className: "card" }, el("h4", { textContent: "Query parameters" }), queryBox,
+      el("button", { className: "ghost", textContent: "+ add", type: "button", onclick: () => kvRow(queryBox) })),
+    bodyCard,
+    el("div", { className: "card send" }, method,
+      el("button", { textContent: "Send", type: "button", onclick: () => send(ctx) }),
+      el("button", { className: "ghost", textContent: "Copy as curl", type: "button", onclick: () => copyCurl(ctx) })),
+    result);
+  syncBody();
+}
+
+function buildRequest({ r, method, paramBox, queryBox, body }) {
+  const remembered = store.get("apx.params", {});
+  let path = r.path;
+  for (const input of paramBox.querySelectorAll("input[data-param]")) {
+    remembered[input.dataset.param] = input.value.trim();
+    path = path.replace(`<${input.dataset.param}>`, encodeURIComponent(input.value.trim()));
+  }
+  store.set("apx.params", remembered);
+  const qs = new URLSearchParams();
+  for (const row of queryBox.querySelectorAll(".row")) {
+    const k = $(".key", row).value.trim();
+    if (k) qs.append(k, $(".val", row).value);
+  }
+  const email = $("#email").value.trim();
+  if (email && $("#sendEmail").checked && !qs.has("email")) qs.set("email", email);
+  const headers = { Accept: "application/json" };
+  const token = $("#token").value.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const verb = method.value;
+  let payload;
+  if (!SAFE.has(verb)) {
+    headers["Content-Type"] = "application/json";
+    headers["X-CSRFToken"] = document.querySelector('meta[name="csrf-token"]').content;
+    let data = {};
+    try { data = JSON.parse(body.value || "{}"); } catch { throw new Error("The JSON body is not valid JSON."); }
+    if (email && $("#sendEmail").checked && data && typeof data === "object" && !Array.isArray(data) && !("email" in data)) data.email = email;
+    payload = JSON.stringify(data);
+  }
+  return { url: path + (qs.toString() ? `?${qs}` : ""), verb, headers, payload };
+}
+
+async function send(ctx) {
+  const box = ctx.result;
+  box.replaceChildren(el("h4", { textContent: "Response" }), el("div", { className: "muted", textContent: "Sending…" }));
+  let req;
+  try { req = buildRequest(ctx); } catch (err) { box.append(el("div", { className: "warn", textContent: err.message })); return; }
+  const started = performance.now();
+  let res = { status: 0, statusText: "network error", text: "" };
+  try {
+    const response = await fetch(req.url, { method: req.verb, headers: req.headers, body: req.payload, credentials: "same-origin" });
+    res = { status: response.status, statusText: response.statusText, text: await response.text(), type: response.headers.get("content-type") || "" };
+  } catch (err) { res.text = String(err); }
+  const shot = { ...res, ms: Math.round(performance.now() - started), url: req.url, verb: req.verb, at: new Date().toISOString() };
+  store.set(`apx.last.${ctx.r.path}`, { ...shot, text: shot.text.slice(0, 200000) });
+  box.replaceChildren(el("h4", { textContent: "Response" }), responseView(shot, false));
+}
+
+function pretty(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
+
+function responseView(shot, isSaved) {
+  const cls = `status s${String(shot.status)[0]}`;
+  return el("div", {},
+    el("div", { className: "send" },
+      el("span", { className: cls, textContent: `${shot.status} ${shot.statusText || ""}` }),
+      el("span", { className: "muted", textContent: `${shot.verb} ${shot.url} · ${shot.ms} ms · ${(shot.text || "").length} chars` }),
+      isSaved ? el("span", { className: "muted", textContent: `· saved ${new Date(shot.at).toLocaleString()}` }) : ""),
+    el("pre", { textContent: pretty(shot.text || "") }));
+}
+
+async function copyCurl(ctx) {
+  let req;
+  try { req = buildRequest(ctx); } catch (err) { alert(err.message); return; }
+  const quote = s => `'${String(s).replace(/'/g, "'\\''")}'`;
+  const parts = [`curl -X ${req.verb}`, quote(location.origin + req.url)];
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (k === "X-CSRFToken") continue;
+    parts.push(`-H ${quote(`${k}: ${k === "Authorization" ? "Bearer <token>" : v}`)}`);
+  }
+  if (req.payload) parts.push(`--data ${quote(req.payload)}`);
+  try { await navigator.clipboard.writeText(parts.join(" ")); } catch { /* clipboard blocked */ }
+}
+
+async function boot() {
+  initAuth();
+  $("#q").addEventListener("input", renderList);
+  try {
+    const res = await fetch("routes/", { headers: { Accept: "application/json" } });
+    routes = (await res.json()).routes;
+  } catch (err) {
+    $("#detail").replaceChildren(el("div", { className: "empty", textContent: `Could not load routes: ${err}` }));
+    return;
+  }
+  current = routes.find(r => r.path === decodeURIComponent(location.hash.slice(1))) || null;
+  renderList();
+  if (current) renderDetail(current);
+}
+boot();
+</script>
+</body>
+</html>

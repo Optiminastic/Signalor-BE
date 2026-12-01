@@ -85,16 +85,19 @@ def claim_due_schedule(schedule_id: int, *, now: datetime | None = None) -> Sche
     return schedule
 
 
-def _previous_score(schedule: ScheduledAnalysis) -> float | None:
+def _previous_visibility(schedule: ScheduledAnalysis) -> float | None:
+    """AI visibility of the brand's latest completed analysis (before the new one runs)."""
+    from .services.overview_kpis import brand_visibility
+
     prev = (
         AnalysisRun.objects.filter(organization=schedule.organization, status="complete")
         .order_by("-created_at")
         .first()
     )
-    return prev.composite_score if prev else None
+    return brand_visibility(prev) if prev else None
 
 
-def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_score) -> None:
+def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_visibility) -> None:
     """Materialize the run's recommendations into tasks, then email the digest."""
     from apps.analyzer.email_utils import send_digest_email
 
@@ -107,9 +110,12 @@ def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_s
     except Exception:
         logger.exception("scheduled run %s: task sync failed", run.id)
 
-    score_change = None
-    if prev_score is not None and run.composite_score is not None:
-        score_change = round(run.composite_score - prev_score, 1)
+    from .services.overview_kpis import brand_visibility
+
+    visibility = brand_visibility(run)
+    visibility_change = None
+    if prev_visibility is not None and visibility is not None:
+        visibility_change = round(visibility - prev_visibility, 1)
 
     top_recs = list(run.recommendations.order_by("priority")[:3].values("title", "priority", "category"))
 
@@ -119,9 +125,8 @@ def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_s
             context={
                 "brand_name": schedule.brand_name or schedule.url,
                 "url": schedule.url,
-                "score": round(run.composite_score or 0),
-                "score_change": score_change,
-                "prev_score": round(prev_score) if prev_score else None,
+                "visibility": visibility,
+                "visibility_change": visibility_change,
                 "recommendations": top_recs,
                 "slug": run.slug,
             },
@@ -157,7 +162,7 @@ def execute_scheduled_analysis(schedule_id: int) -> bool:
         )
         return False
 
-    prev_score = _previous_score(schedule)
+    prev_visibility = _previous_visibility(schedule)
 
     run = AnalysisRun.objects.create(
         organization=schedule.organization,
@@ -170,11 +175,12 @@ def execute_scheduled_analysis(schedule_id: int) -> bool:
     ScheduledAnalysis.objects.filter(pk=schedule.pk).update(last_run_slug=run.slug)
 
     _kickoff_sitemap_audit(run.id)
-    run_single_page_analysis(run.id)
+    # One process here: the digest that follows needs this run's Actions.
+    run_single_page_analysis(run.id, allow_jobs=False)
     run.refresh_from_db()
 
     if run.status == "complete":
-        _sync_tasks_and_notify(schedule, run, prev_score)
+        _sync_tasks_and_notify(schedule, run, prev_visibility)
     else:
         logger.warning("scheduled run %s finished with status=%s", run.id, run.status)
 

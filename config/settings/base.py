@@ -268,6 +268,21 @@ BETTER_AUTH_JWT_ALGORITHMS = [
 ]
 REQUIRE_VERIFIED_IDENTITY = os.getenv("REQUIRE_VERIFIED_IDENTITY", "false").strip().lower() == "true"
 
+# Developer API explorer at /api/_explorer/ (lists every API route and calls it).
+# Off by default; development.py turns it on. Never enable in production: it
+# publishes the full route list.
+API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower() == "true"
+
+# Analysis speed (docs/implementation/ANALYSIS_PIPELINE_PLAN.md). The slowest engine
+# answered in 22s on real runs; past this an engine counts as "no answer".
+PROMPT_ENGINE_TIMEOUT_SEC = int(os.getenv("PROMPT_ENGINE_TIMEOUT_SEC", "30"))
+# Tracked prompts asked at once (each fans out to every engine). 10 at once (70
+# connections) dropped every engine call on some runs; 5 is the long-proven setting.
+PROMPT_PARALLELISM = int(os.getenv("PROMPT_PARALLELISM", "5"))
+# Jobs mode: the run completes at the score and Actions follow as a background job.
+# Off until proven on real brands (the old one-process path runs).
+PIPELINE_JOBS_ENABLED = os.getenv("PIPELINE_JOBS_ENABLED", "false").strip().lower() == "true"
+
 # ── Brand endpoint observation (SEC-1a-0) ───────────────────────────────────
 # Fallback channel for unauthorized-attempt alerts on the brand edit/delete
 # endpoint (apps/organizations/observation.py). Sentry is the primary channel;

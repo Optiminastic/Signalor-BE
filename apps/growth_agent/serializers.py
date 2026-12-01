@@ -62,7 +62,6 @@ class AnalysisRunStatusSerializer(serializers.Serializer):
     slug = serializers.CharField()
     status = serializers.CharField()
     progress = serializers.IntegerField()
-    composite_score = serializers.FloatField(allow_null=True)
     error_message = serializers.CharField()
     created_at = serializers.DateTimeField()
 

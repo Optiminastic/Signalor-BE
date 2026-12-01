@@ -11,27 +11,22 @@ from __future__ import annotations
 # one unbounded input so it is capped explicitly.
 MAX_TASKS_SHOWN = 5
 
-# Score bands, mirroring the dashboard's scoreColor thresholds.
-_GOOD = 70
-_FAIR = 40
 
-
-def _score_emoji(score: float) -> str:
-    if score >= _GOOD:
-        return ":large_green_circle:"
-    if score >= _FAIR:
-        return ":large_yellow_circle:"
-    return ":red_circle:"
+def _visibility_line(visibility: float | None) -> str:
+    """AI visibility (share of AI answers naming the brand); the GEO score is retired."""
+    if visibility is None:
+        return "AI visibility not measured yet"
+    return f"*{visibility:.1f}%* AI visibility"
 
 
 def _trend(delta: float | None) -> str:
-    """"+4 since last run" — omitted entirely when there is no prior run."""
+    """ "+1.2 pts since last run" - omitted entirely when there is no prior run."""
     if delta is None:
         return ""
     if delta > 0:
-        return f"  :arrow_upper_right: +{delta:.0f} since last run"
+        return f"  :arrow_upper_right: +{delta:.1f} pts since last run"
     if delta < 0:
-        return f"  :arrow_lower_right: {delta:.0f} since last run"
+        return f"  :arrow_lower_right: {delta:.1f} pts since last run"
     return "  no change since last run"
 
 
@@ -48,7 +43,7 @@ def analysis_complete_blocks(
     *,
     brand: str,
     url: str,
-    score: float,
+    visibility: float | None,
     delta: float | None,
     tasks: list[dict],
     dashboard_url: str,
@@ -67,10 +62,7 @@ def analysis_complete_blocks(
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": (
-                    f"{_score_emoji(score)}  *{score:.0f}/100* GEO score{_trend(delta)}\n"
-                    f"<{url}|{url}>"
-                ),
+                "text": (f"{_visibility_line(visibility)}{_trend(delta)}\n<{url}|{url}>"),
             },
         },
     ]

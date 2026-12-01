@@ -19,7 +19,7 @@ class BlockFormattingTests(SimpleTestCase):
         kwargs = {
             "brand": "Signalor",
             "url": "https://signalor.ai",
-            "score": 62.0,
+            "visibility": 12.5,
             "delta": None,
             "tasks": [],
             "dashboard_url": "https://signalor.ai/dashboard/abc",
@@ -45,13 +45,14 @@ class BlockFormattingTests(SimpleTestCase):
         self.assertNotIn("since last run", str(self._blocks(delta=None)))
 
     def test_trend_direction_reads_correctly(self):
-        self.assertIn("+8 since last run", str(self._blocks(delta=8.0)))
-        self.assertIn("-5 since last run", str(self._blocks(delta=-5.0)))
+        self.assertIn("+8.0 pts since last run", str(self._blocks(delta=8.0)))
+        self.assertIn("-5.0 pts since last run", str(self._blocks(delta=-5.0)))
 
-    def test_score_band_colours_the_headline(self):
-        self.assertIn("large_green_circle", str(self._blocks(score=80)))
-        self.assertIn("large_yellow_circle", str(self._blocks(score=50)))
-        self.assertIn("red_circle", str(self._blocks(score=10)))
+    def test_headline_is_ai_visibility_not_the_retired_geo_score(self):
+        text = str(self._blocks(visibility=12.5))
+        self.assertIn("12.5%* AI visibility", text)
+        self.assertNotIn("/100", text)
+        self.assertIn("not measured yet", str(self._blocks(visibility=None)))
 
 
 class SignatureVerificationTests(SimpleTestCase):
@@ -64,34 +65,26 @@ class SignatureVerificationTests(SimpleTestCase):
     def test_a_genuine_request_is_accepted(self):
         body, ts = b"payload=1", str(int(time.time()))
         with patch.dict("os.environ", {"SLACK_SIGNING_SECRET": self.SECRET}):
-            self.assertTrue(
-                client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body)
-            )
+            self.assertTrue(client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body))
 
     def test_a_tampered_body_is_rejected(self):
         ts = str(int(time.time()))
         sig = self._sign(b"payload=1", ts)
         with patch.dict("os.environ", {"SLACK_SIGNING_SECRET": self.SECRET}):
-            self.assertFalse(
-                client.verify_signature(timestamp=ts, signature=sig, body=b"payload=2")
-            )
+            self.assertFalse(client.verify_signature(timestamp=ts, signature=sig, body=b"payload=2"))
 
     def test_an_old_request_is_rejected_even_when_correctly_signed(self):
         """Replay protection: a captured request must not work forever."""
         body = b"payload=1"
         ts = str(int(time.time()) - client.SIGNATURE_MAX_AGE_SEC - 60)
         with patch.dict("os.environ", {"SLACK_SIGNING_SECRET": self.SECRET}):
-            self.assertFalse(
-                client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body)
-            )
+            self.assertFalse(client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body))
 
     def test_missing_secret_refuses_rather_than_accepts(self):
         """Fail closed: no secret configured must never mean "allow"."""
         body, ts = b"payload=1", str(int(time.time()))
         with patch.dict("os.environ", {"SLACK_SIGNING_SECRET": ""}):
-            self.assertFalse(
-                client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body)
-            )
+            self.assertFalse(client.verify_signature(timestamp=ts, signature=self._sign(body, ts), body=body))
 
     def test_a_garbage_timestamp_is_rejected_not_crashed(self):
         with patch.dict("os.environ", {"SLACK_SIGNING_SECRET": self.SECRET}):

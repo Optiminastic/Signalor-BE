@@ -122,6 +122,7 @@ analysis_app.conf.task_queues = [
 ]
 analysis_app.conf.task_routes = {
     "analyzer.run_analysis": {"queue": "analysis"},
+    "analyzer.run_pipeline_job": {"queue": "analysis"},
     "analyzer.run_scheduled_analysis": {"queue": "analysis"},
     "analyzer.run_outreach_benchmark": {"queue": "analysis"},
     # Growth Agent: someone is waiting on these, so they never queue behind analyses.

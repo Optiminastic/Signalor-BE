@@ -32,6 +32,7 @@ from ..serializers import (
 # One request should not be able to queue unbounded writes.
 MAX_BULK_RECOMMENDATIONS = 50
 
+
 class UserGamificationView(APIView):
     """Get user gamification profile"""
 
@@ -50,6 +51,7 @@ class UserGamificationView(APIView):
         serializer = UserGamificationSerializer(gamification)
         return Response(serializer.data)
 
+
 class ActionTemplatesView(APIView):
     """Get available action templates"""
 
@@ -59,6 +61,7 @@ class ActionTemplatesView(APIView):
         templates = [{**template, "action_type": key} for key, template in ACTION_TEMPLATES.items()]
         return Response(templates)
 
+
 class AchievementsView(APIView):
     """Get all possible achievements"""
 
@@ -67,6 +70,7 @@ class AchievementsView(APIView):
     def get(self, request):
         achievements = [{**info, "code": key} for key, info in ACHIEVEMENTS_INFO.items()]
         return Response(achievements)
+
 
 class UserActionListView(APIView):
     """List user's actions"""
@@ -119,6 +123,7 @@ class UserActionListView(APIView):
             context={"prompt_track_index": prompt_track_index(page)},
         )
         return Response(serializer.data)
+
 
 class CreateUserActionView(APIView):
     """Create a new user action"""
@@ -186,6 +191,7 @@ class CreateUserActionView(APIView):
         )
 
         return Response(UserActionSerializer(action).data, status=status.HTTP_201_CREATED)
+
 
 class UpdateUserActionView(APIView):
     """Update a user action (start, complete, verify)"""
@@ -278,6 +284,7 @@ class UpdateUserActionView(APIView):
             }
         )
 
+
 class VerifyActionView(APIView):
     """POST actions/<id>/verify/ — re-crawl the live page and confirm the fix.
 
@@ -300,9 +307,7 @@ class VerifyActionView(APIView):
             return err
 
         try:
-            action = UserAction.objects.select_related("recommendation", "analysis_run").get(
-                pk=action_id
-            )
+            action = UserAction.objects.select_related("recommendation", "analysis_run").get(pk=action_id)
         except UserAction.DoesNotExist:
             return Response({"error": "Action not found."}, status=status.HTTP_404_NOT_FOUND)
 
@@ -323,6 +328,7 @@ class VerifyActionView(APIView):
                 "verified_at": action.verified_at.isoformat() if action.verified_at else None,
             }
         )
+
 
 class SyncActionsView(APIView):
     """POST actions/sync/ {email, org_id} → materialize the org's latest-run
@@ -371,6 +377,7 @@ class SyncActionsView(APIView):
 
         created, total = materialize_run_actions(run, owner_email)
         return Response({"created": created, "total": total})
+
 
 class AssignActionView(APIView):
     """POST actions/<id>/assign/ {email, assignee_email} → admin assigns a task
@@ -428,6 +435,7 @@ class AssignActionView(APIView):
         action.assignee_email = assignee
         action.save(update_fields=["assignee_email"])
         return Response(UserActionSerializer(action).data)
+
 
 class ActionStatsView(APIView):
     """Get action statistics for a user"""
@@ -487,6 +495,7 @@ class ActionStatsView(APIView):
 
         return Response(stats)
 
+
 class QuickActionView(APIView):
     """Quick action - create action from recommendation"""
 
@@ -521,7 +530,7 @@ class QuickActionView(APIView):
                 {"error": "Recommendation not found."},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        score_before = analysis_run.composite_score if analysis_run else None
+        score_before = None  # the GEO score is retired; no score to snapshot
 
         # Map recommendation category to action type
         action_type_map = {
@@ -556,6 +565,7 @@ class QuickActionView(APIView):
 
         serializer = UserActionSerializer(action)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
+
 
 class BulkCreateUserActionView(APIView):
     """Bulk create actions from recommendations"""
@@ -635,7 +645,6 @@ class BulkCreateUserActionView(APIView):
                 try:
                     recommendation = Recommendation.objects.get(pk=rec_id)
                     analysis_run = recommendation.analysis_run
-                    score_before = analysis_run.composite_score if analysis_run else None
                 except Recommendation.DoesNotExist:
                     pass
 

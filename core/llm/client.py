@@ -18,9 +18,11 @@ import contextlib
 import contextvars
 import logging
 import os
+import random
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
 
 import requests
 
@@ -896,6 +898,27 @@ def _build_messages(prompt: str, system: str | None) -> list[dict]:
     return messages
 
 
+# A connection that fails before any response (SSL EOF, connection aborted) means the
+# request never reached the provider: safe to retry, nothing was charged or run.
+CONNECTION_RETRIES = 2
+CONNECTION_RETRY_BACKOFF_SEC = (0.5, 1.5)
+
+
+def _post_with_connection_retry(url: str, headers: dict, payload: dict, timeout):
+    for attempt in range(CONNECTION_RETRIES + 1):
+        try:
+            return requests.post(url, headers=headers, json=payload, timeout=timeout)
+        except requests.Timeout:
+            raise  # the provider may have the request: never retried here
+        except requests.ConnectionError as exc:
+            if attempt == CONNECTION_RETRIES:
+                raise
+            delay = CONNECTION_RETRY_BACKOFF_SEC[attempt] + random.uniform(0, 0.5)
+            logger.warning("OpenRouter connection failed (%s); retrying in %.1fs", type(exc).__name__, delay)
+            time.sleep(delay)
+    raise RuntimeError("unreachable")
+
+
 def _call_openrouter(
     prompt: str,
     preferred_provider: str | None,
@@ -952,12 +975,7 @@ def _call_openrouter(
 
     t0 = time.time()
     try:
-        resp = requests.post(
-            OPENROUTER_API_URL,
-            headers=headers,
-            json=payload,
-            timeout=timeout,
-        )
+        resp = _post_with_connection_retry(OPENROUTER_API_URL, headers, payload, timeout)
         duration_ms = int((time.time() - t0) * 1000)
 
         if resp.status_code == 200:
@@ -1204,22 +1222,33 @@ def ask_answer_engines(
         )
         return nickname, {"text": text, "citations": citations, "model": spec["model"]}
 
+    def _no_answer(nickname: str) -> dict:
+        return {"text": "", "citations": [], "model": ANSWER_ENGINES[nickname]["model"]}
+
     results: dict[str, dict] = {}
-    with ThreadPoolExecutor(max_workers=max(1, len(selected))) as executor:
-        # Pool workers do not inherit contextvars; carry the cost scope and
-        # run identity across explicitly.
-        futures = {executor.submit(propagate(_call_engine), e): e for e in selected}
-        for future in as_completed(futures):
+    # Not a `with` block: leaving it would wait for every thread, including an engine
+    # still running past the deadline. ``timeout`` is a real wall-clock deadline here:
+    # the HTTP read timeout alone never fires, because OpenRouter keeps a slow request
+    # alive with keep-alive bytes (one engine took 124s against a 30s read timeout).
+    executor = ThreadPoolExecutor(max_workers=max(1, len(selected)))
+    # Pool workers do not inherit contextvars; carry the cost scope and
+    # run identity across explicitly.
+    futures = {executor.submit(propagate(_call_engine), e): e for e in selected}
+    try:
+        for future in as_completed(futures, timeout=timeout):
             nickname = futures[future]
             try:
                 nickname, payload = future.result()
                 results[nickname] = payload
             except Exception as exc:
                 logger.warning("Answer-engine call failed for %s: %s", nickname, exc)
-                results[nickname] = {
-                    "text": "",
-                    "citations": [],
-                    "model": ANSWER_ENGINES[nickname]["model"],
-                }
+                results[nickname] = _no_answer(nickname)
+    except FuturesTimeout:
+        late = [e for e in selected if e not in results]
+        logger.warning("Answer engines past the %ss deadline, recorded as no answer: %s", timeout, late)
+        for nickname in late:
+            results[nickname] = _no_answer(nickname)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     return results

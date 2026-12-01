@@ -1,0 +1,174 @@
+"""Overview KPIs from the live prompt-tracking data (GET runs/s/<slug>/kpis/)."""
+
+from datetime import date, timedelta
+
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.test import APIClient
+
+from apps.analyzer.models import AnalysisRun, Competitor, PromptCitation, PromptResult, PromptTrack, RunScore
+from apps.analyzer.services import prompt_kpis as pk
+from apps.analyzer.services.overview_kpis import ai_traffic
+from apps.analyzer.services.run_scoring import save_run_score
+from apps.analyzer.tests.auth_helpers import signed_in
+from apps.integrations.models import GADataSnapshot, Integration
+from apps.organizations.models import Organization
+
+OWNER = "owner@brand.in"
+
+
+class KpiCase(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Brand", url="https://brand.in", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(
+            url="https://brand.in", email=OWNER, brand_name="Brand", organization=self.org, status="complete"
+        )
+        self.track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
+
+    def answer(self, engine="chatgpt", text="x", named=False, sentiment="neutral", days_ago=1, cites=()):
+        r = PromptResult.objects.create(
+            prompt_track=self.track,
+            engine=engine,
+            response_text=text,
+            brand_mentioned=named,
+            sentiment=sentiment,
+        )
+        PromptResult.objects.filter(pk=r.pk).update(checked_at=timezone.now() - timedelta(days=days_ago))
+        for domain, is_brand in cites:
+            PromptCitation.objects.create(
+                prompt_result=r, url=f"https://{domain}/", domain=domain, is_brand=is_brand
+            )
+        return r
+
+    def kpis(self, days=30, engines=None):
+        return pk.prompt_kpis(self.run, pk.window_for_days(days), engines)
+
+
+class FormulaTests(KpiCase):
+    def test_each_formula_on_hand_checkable_numbers(self):
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        # 4 answers: 1 names the brand (positive), 2 name Rival, 1 names nobody.
+        self.answer(
+            text="Brand is great",
+            named=True,
+            sentiment="positive",
+            cites=[("brand.in", True), ("x.com", False)],
+        )
+        self.answer(text="Try Rival", cites=[("rival.in", False)])
+        self.answer(text="Rival is fine", cites=[("y.com", False)])
+        self.answer(text="no names here")
+        k = self.kpis()
+        self.assertEqual(k["ai_visibility"]["value"], 25.0)  # 1 of 4 answers
+        self.assertEqual(k["share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
+        self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 answer citing us / 4 cited sources
+        self.assertEqual(k["sentiment"]["value"], 100.0)  # the one naming answer is positive
+
+    def test_nothing_measured_is_null_not_zero(self):
+        k = self.kpis()
+        for name in ("ai_visibility", "share_of_voice", "citation_share", "sentiment"):
+            self.assertIsNone(k[name]["value"], name)
+
+    def test_no_brand_and_no_rival_mentions_leaves_share_of_voice_null(self):
+        self.answer(text="no names")
+        self.assertIsNone(self.kpis()["share_of_voice"]["value"])
+        self.assertEqual(self.kpis()["ai_visibility"]["value"], 0.0)  # measured: a real zero
+
+
+class FilterTests(KpiCase):
+    def test_date_range_only_counts_answers_inside_it(self):
+        self.answer(named=True, days_ago=2)
+        self.answer(named=False, days_ago=10)
+        self.assertEqual(self.kpis(days=7)["ai_visibility"]["value"], 100.0)
+        self.assertEqual(self.kpis(days=30)["ai_visibility"]["value"], 50.0)
+
+    def test_engine_filter(self):
+        self.answer(engine="chatgpt", named=True)
+        self.answer(engine="gemini", named=False)
+        self.assertEqual(self.kpis(engines=["chatgpt"])["ai_visibility"]["value"], 100.0)
+        self.assertEqual(self.kpis(engines=["gemini"])["ai_visibility"]["value"], 0.0)
+
+    def test_change_compares_the_same_prompts_over_the_previous_equal_period(self):
+        self.answer(named=True, days_ago=3)  # this 7 days: 1 of 1
+        self.answer(named=True, days_ago=10)  # previous 7 days: 1 of 2
+        self.answer(named=False, days_ago=12)
+        self.answer(named=True, days_ago=20)  # outside both periods
+        v = self.kpis(days=7)["ai_visibility"]
+        self.assertEqual((v["value"], v["previous"], v["change"]), (100.0, 50.0, 50.0))
+
+    def test_no_earlier_data_hides_the_change(self):
+        self.answer(named=True, days_ago=1)
+        v = self.kpis(days=7)["ai_visibility"]
+        self.assertIsNone(v["previous"])
+        self.assertIsNone(v["change"])
+
+    def test_deleted_prompts_are_not_counted(self):
+        self.answer(named=True)
+        PromptTrack.objects.filter(pk=self.track.pk).update(deleted_at=timezone.now())
+        self.assertIsNone(self.kpis()["ai_visibility"]["value"])
+
+
+class AiTrafficTests(KpiCase):
+    def test_without_google_analytics_it_asks_to_connect(self):
+        self.assertEqual(ai_traffic(self.run)["state"], "connect")
+
+    def test_counts_only_the_listed_ai_referrers(self):
+        ga = Integration.objects.create(organization=self.org, provider=Integration.Provider.GOOGLE_ANALYTICS)
+        GADataSnapshot.objects.create(
+            integration=ga, date_start=date(2026, 11, 1), date_end=date(2026, 11, 30), sync_status="complete",
+            traffic_sources=[
+                {"source": "chatgpt.com", "sessions": 12},
+                {"source": "perplexity.ai", "sessions": 3},
+                {"source": "gemini.google.com", "sessions": 2},
+                {"source": "claude.ai", "sessions": 1},
+                {"source": "copilot.microsoft.com", "sessions": 1},
+                {"source": "google", "sessions": 400},
+                {"source": "grok.com", "sessions": 9},  # not in the spec's list
+            ],
+        )  # fmt: skip
+        self.assertEqual(ai_traffic(self.run)["value"], 19)
+
+
+class EndpointTests(KpiCase):
+    def get(self, query=""):
+        return APIClient().get(f"/api/analyzer/runs/s/{self.run.slug}/kpis/{query}")
+
+    def test_returns_the_kpis_the_filters_and_the_score(self):
+        self.answer(named=True)
+        body = self.get("?days=7&engines=chatgpt").json()
+        for key in (
+            "ai_visibility",
+            "share_of_voice",
+            "citation_share",
+            "sentiment",
+            "ai_traffic",
+            "score",
+            "period",
+        ):
+            self.assertIn(key, body)
+        self.assertEqual(body["engines"], ["chatgpt"])
+
+    def test_bad_filters_are_rejected(self):
+        self.assertEqual(self.get("?days=0").status_code, 400)
+        self.assertEqual(self.get("?days=abc").status_code, 400)
+        self.assertEqual(self.get("?engines=chatgpt,altavista").status_code, 400)
+
+    def test_unknown_brand_is_404_and_a_signed_in_stranger_too(self):
+        self.assertEqual(APIClient().get("/api/analyzer/runs/s/nope/kpis/").status_code, 404)
+        with signed_in("stranger@other.com"):
+            self.assertEqual(self.get().status_code, 404)
+
+
+class ScoreUsesTheSameKpisTests(KpiCase):
+    def test_saved_score_comes_from_the_kpis(self):
+        # visibility 25 (1 of 4), citation share 50 (1 citing us / 2 sources); no competitors, 1 mention
+        self.answer(named=True, cites=[("brand.in", True), ("x.com", False)])
+        for _ in range(3):
+            self.answer()
+        score = save_run_score(self.run)
+        self.assertEqual(score.value, 37.5)  # (0.25*25 + 0.25*50) / 0.5
+        self.assertEqual(set(score.left_out), {"share_of_voice", "sentiment"})
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        save_run_score(self.run)
+        self.assertEqual(
+            RunScore.objects.filter(analysis_run=self.run).count(), 1
+        )  # replaced, not duplicated

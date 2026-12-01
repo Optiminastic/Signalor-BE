@@ -6,6 +6,8 @@ from .base import *
 
 DEBUG = True
 
+API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "true").strip().lower() == "true"
+
 SECRET_KEY = os.getenv("SECRET_KEY", "django-insecure-dev-key-change-in-production")
 
 # Local defaults only; add deploy hosts via ALLOWED_HOSTS in .env (comma-separated).

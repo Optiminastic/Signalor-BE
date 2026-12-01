@@ -160,7 +160,7 @@ def get_geo_fix_plan(run) -> list[dict]:
     """
     from apps.analyzer.models import PageScore
 
-    page_score = PageScore.objects.filter(analysis_run=run).first()
+    page_score = PageScore.objects.filter(analysis_run=run, competitor__isnull=True).order_by("id").first()
     if not page_score:
         return []
     keys = _infer_fix_keys(_extract_issues(page_score))
@@ -261,7 +261,9 @@ def get_all_recommendations_fix_plan(run) -> list[dict]:
     try:
         from apps.analyzer.models import PageScore
 
-        page_score = PageScore.objects.filter(analysis_run=run).first()
+        page_score = (
+            PageScore.objects.filter(analysis_run=run, competitor__isnull=True).order_by("id").first()
+        )
     except Exception:
         page_score = None
 
@@ -860,12 +862,11 @@ def run_geo_improvements(run_id: int) -> int:
         return 0
 
     # Get the primary page score
-    page_score = PageScore.objects.filter(analysis_run=run).first()
+    page_score = PageScore.objects.filter(analysis_run=run, competitor__isnull=True).order_by("id").first()
     if not page_score:
         logger.info("GeoImprovement: no page score for run %d", run_id)
         return 0
 
-    score_before = run.composite_score or 0.0
     issues = _extract_issues(page_score)
     logger.info(
         "GeoImprovement: run %d has %d issues, provider=%s", run_id, len(issues), integration.provider
@@ -909,7 +910,6 @@ def run_geo_improvements(run_id: int) -> int:
             field_name=imp.get("field_name", ""),
             old_value=imp.get("old_value", ""),
             new_value=imp.get("new_value", ""),
-            score_before=score_before,
             error_message=imp.get("error_message", ""),
             applied_at=now if imp.get("status") == "applied" else None,
         )

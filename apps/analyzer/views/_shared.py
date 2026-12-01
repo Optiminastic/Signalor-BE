@@ -21,7 +21,6 @@ from apps.integrations.models import Integration
 
 from ..models import (
     AnalysisRun,
-    PromptResult,
     PromptTrack,
 )
 from ..services.blog_automation import (  # noqa: F401
@@ -55,6 +54,7 @@ from ..services.site_resolution import (  # noqa: F401
 logger = logging.getLogger("apps")
 
 CRAWL_CHECK_USER_AGENT = "SignalorBot/1.0 (+https://signalor.ai; crawl-essentials-check)"
+
 
 def _evaluate_crawl_file(key: str, label: str, target_url: str, content: str, status_code: int | None):
     text = (content or "").strip()
@@ -142,6 +142,7 @@ def _evaluate_crawl_file(key: str, label: str, target_url: str, content: str, st
         "excerpt": excerpt,
     }
 
+
 def _fire_and_save_prompt(track: PromptTrack, brand_name: str, brand_url: str):
     """Background worker: fires prompt across engines and saves PromptResult rows."""
     from django.db import close_old_connections
@@ -211,6 +212,7 @@ def _fire_and_save_prompt(track: PromptTrack, brand_name: str, brand_url: str):
     except Exception as exc:
         logger.warning("PromptTrack #%d fire failed: %s", track.pk, exc)
 
+
 def _competitor_host(url: str) -> str:
     """Extract a normalized lookup host from a competitor URL.
     Strips protocol and a leading 'www.' so it can be compared against
@@ -225,6 +227,7 @@ def _competitor_host(url: str) -> str:
     except Exception:
         return ""
     return host.removeprefix("www.").lower()
+
 
 def _opportunity_service(slug: str, track_id: int):
     """Resolve the run+track and return an OpportunityService bound to it."""
@@ -241,8 +244,10 @@ def _opportunity_service(slug: str, track_id: int):
     )
     return OpportunityService(track=track)
 
+
 def _insights_flag(slug: str) -> str:
     return f"overview_insights_generating:{slug}"
+
 
 def _start_insights_generation(run_id: int, slug: str) -> None:
     """Spawn a daemon thread to (re)generate the overview insight report."""
@@ -265,6 +270,7 @@ def _start_insights_generation(run_id: int, slug: str) -> None:
 
     threading.Thread(target=_work, daemon=True).start()
 
+
 def _serialize_product(p):
     return {
         "id": p.id,
@@ -286,6 +292,7 @@ def _serialize_product(p):
         "lead_time_days": p.lead_time_days,
     }
 
+
 def _serialize_order(o):
     return {
         "id": o.id,
@@ -306,6 +313,7 @@ def _serialize_order(o):
         "delivered_at": o.delivered_at.isoformat() if o.delivered_at else None,
     }
 
+
 def _serialize_content_suggestion(s):
     return {
         "id": s.id,
@@ -317,6 +325,7 @@ def _serialize_content_suggestion(s):
         "status": s.status,
         "created_at": s.created_at.isoformat() if s.created_at else None,
     }
+
 
 def _resolve_shopify_integration_for_run(run):
     """Return the active Shopify Integration tied to the run's organization,
@@ -337,28 +346,22 @@ def _resolve_shopify_integration_for_run(run):
         )
     return integ, None
 
-def _sentiment_case():
-    """Map PromptResult.sentiment (label) → numeric -1..1 for DB-side averaging."""
-    from django.db.models import Case, FloatField, Value, When
 
-    return Case(
-        When(sentiment=PromptResult.Sentiment.POSITIVE, then=Value(1.0)),
-        When(sentiment=PromptResult.Sentiment.NEGATIVE, then=Value(-1.0)),
-        default=Value(0.0),
-        output_field=FloatField(),
-    )
+# Moved to the service layer (shared with the Overview KPIs); re-exported for existing callers.
+from ..services.answer_metrics import norm_domain as _norm_domain  # noqa: E402,F401
+from ..services.answer_metrics import sentiment_case as _sentiment_case  # noqa: E402,F401
 
-def _norm_domain(d: str) -> str:
-    return (d or "").strip().lower().removeprefix("www.")
 
 def _crawler_ingest_signer():
     from django.core import signing
 
     return signing.Signer(salt="crawler-ingest")
 
+
 def crawler_ingest_token(org_id: int) -> str:
     """Org-scoped token the site's log integration uses to report crawler hits."""
     return _crawler_ingest_signer().sign(str(org_id))
+
 
 def _budget_denied(run):
     """Refuse billable work for an account over its LLM allowance.
@@ -387,6 +390,7 @@ def _budget_denied(run):
         status=status.HTTP_402_PAYMENT_REQUIRED,
     )
 
+
 def _acting_owner_email(email: str) -> str:
     """The brand-owner identity ``email`` acts as.
 
@@ -401,6 +405,7 @@ def _acting_owner_email(email: str) -> str:
     ctx = get_agency_context(normalized)
     return (ctx.agency_email if ctx else normalized).strip().lower()
 
+
 def _may_access_run(email: str, run) -> bool:
     """Does ``email`` own the brand ``run`` belongs to?
 
@@ -414,6 +419,7 @@ def _may_access_run(email: str, run) -> bool:
     # Runs predating organizations are owned by the address that started them.
     owner = (org.owner_email if org is not None else run.email) or ""
     return owner.strip().lower() == acting
+
 
 def _unauthenticated(action: str):
     """Refusal for a request carrying no verified identity.
@@ -435,6 +441,7 @@ def _unauthenticated(action: str):
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     return Response({"detail": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+
 
 def _scoped_run(request, slug: str):
     """Load a run by slug, scoped to the caller's identity when there is one.
@@ -486,6 +493,7 @@ def _scoped_run(request, slug: str):
         return None, Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
     return run, None
 
+
 def _shopify_integration_for(org):
     """The org's active Shopify integration, or None."""
     if org is None:
@@ -494,6 +502,7 @@ def _shopify_integration_for(org):
         organization=org, provider=Integration.Provider.SHOPIFY, is_active=True
     ).first()
 
+
 def _normalize_site(raw: str) -> str:
     """Accept either a BlogPost.site value (market_trends) or its S3 folder
     name (market-trends) and return the canonical site value."""
@@ -501,4 +510,3 @@ def _normalize_site(raw: str) -> str:
 
     folder_to_site = {v: k for k, v in blog_store.SITE_FOLDERS.items()}
     return folder_to_site.get(raw, raw)
-

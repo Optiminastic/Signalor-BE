@@ -1,5 +1,6 @@
 """Competitor CRUD for a run."""
 
+from django.db.models import F
 from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -26,7 +27,7 @@ class CompetitorListCreateView(CheapReadsMixin, APIView):
         from django.shortcuts import get_object_or_404
 
         run = get_object_or_404(AnalysisRun, slug=slug)
-        competitors = run.competitors.all().order_by("-scored", "-composite_score")
+        competitors = run.competitors.all().order_by(F("relevance_score").desc(nulls_last=True), "id")
         from ..serializers import CompetitorSerializer
 
         return Response(CompetitorSerializer(competitors, many=True).data)

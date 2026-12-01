@@ -46,9 +46,7 @@ def _handle_pull_request(payload: dict) -> None:
     # matching on the number ALONE crossed tenants: merging #7 in one customer's
     # repo could flip a different customer's #7 to merged and fire a re-crawl on
     # their run. Identity here is (installation, pr_number), never the number.
-    jobs = GithubFixJob.objects.filter(pr_number=number).select_related(
-        "analysis_run", "installation"
-    )
+    jobs = GithubFixJob.objects.filter(pr_number=number).select_related("analysis_run", "installation")
     installation_id = ((payload.get("installation") or {}).get("id")) or None
     repo_full_name = ((payload.get("repository") or {}).get("full_name") or "").strip()
 
@@ -94,8 +92,8 @@ def _handle_installation(payload: dict) -> None:
 
 
 def _trigger_recrawl(job: GithubFixJob) -> None:
-    """Re-run the analyzer for this site after a merge, then record the fix's SEO
-    impact on the job (``score_after`` = the fresh composite score).
+    """Re-run the analyzer for this site after a merge, then verify the fixed tasks
+    against the live page. (No score_after: the GEO score is retired.)
 
     Runs in its own thread so the webhook returns immediately; best-effort
     throughout — a missing/renamed analyzer entrypoint never breaks the webhook.
@@ -104,7 +102,6 @@ def _trigger_recrawl(job: GithubFixJob) -> None:
 
     job_id = job.id
     run_id = job.analysis_run_id
-    pr_number = job.pr_number
     finding_codes = list(job.finding_codes or [])
 
     # Snapshot the tasks to verify BEFORE re-analysis: run_single_page_analysis
@@ -121,7 +118,7 @@ def _trigger_recrawl(job: GithubFixJob) -> None:
 
             close_old_connections()
             # Run synchronously here (not start_analysis_task, which detaches a
-            # thread) so we know when it finishes and can read the new score.
+            # thread) so we know when it finishes and can verify the tasks.
             run_single_page_analysis(run_id)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Re-crawl failed for job %s: %s", job_id, exc)
@@ -132,14 +129,6 @@ def _trigger_recrawl(job: GithubFixJob) -> None:
 
             close_old_connections()
             run = AnalysisRun.objects.filter(pk=run_id).first()
-            if run and run.composite_score is not None:
-                GithubFixJob.objects.filter(pk=job_id).update(score_after=run.composite_score)
-                logger.info(
-                    "Recorded score_after=%s for job %s (PR #%s)",
-                    run.composite_score,
-                    job_id,
-                    pr_number,
-                )
 
             # Best-effort: confirm the fixed tasks against the live page. A merge
             # may not be deployed yet, in which case this fails and the daily

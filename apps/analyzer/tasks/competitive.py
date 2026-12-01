@@ -8,7 +8,6 @@ from ..models import (
     AnalysisRun,
     PromptTrack,
 )
-from ..pipeline.aggregator import compute_static_composite
 from ..pipeline.content import score_content
 from ..pipeline.crawler import crawl_page
 from ..pipeline.eeat import score_eeat
@@ -22,34 +21,23 @@ from . import accounting  # noqa: F401
 logger = logging.getLogger("apps")
 
 
-def _score_competitor_static(url: str) -> tuple[dict | None, float]:
-    """Score a competitor using STATIC-ONLY pillars (no LLM calls)."""
+def _competitor_page(url: str) -> dict | None:
+    """Crawl a competitor's homepage and run the static checks (no LLM calls).
+    Returns the PageScore fields (check details only; there is no GEO score)."""
     crawl = crawl_page(url)
     if not crawl.ok:
-        return None, 0.0
-
-    content_score, content_details = score_content(crawl)
-    schema_score_val, schema_details = score_schema(crawl)
-    # Use static-only E-E-A-T (skip_gemini=True)
-    eeat_score_val, eeat_details = score_eeat(crawl, skip_gemini=True)
-    technical_score_val, technical_details = score_technical(crawl)
-
-    composite = compute_static_composite(content_score, schema_score_val, eeat_score_val, technical_score_val)
-
-    page_data = {
+        return None
+    _, content_details = score_content(crawl)
+    _, schema_details = score_schema(crawl)
+    _, eeat_details = score_eeat(crawl, skip_gemini=True)
+    _, technical_details = score_technical(crawl)
+    return {
         "url": url,
-        "content_score": content_score,
         "content_details": content_details,
-        "schema_score": schema_score_val,
         "schema_details": schema_details,
-        "eeat_score": eeat_score_val,
         "eeat_details": eeat_details,
-        "technical_score": technical_score_val,
         "technical_details": technical_details,
-        "composite_score": composite,
     }
-
-    return page_data, composite
 
 
 def _domain_label(url: str) -> str:
@@ -148,8 +136,7 @@ def _generate_and_fire_competitive_prompts(run: AnalysisRun) -> None:
         status = accounting._budget_status(run.email)
         if status is not None and not status.allowed:
             logger.warning(
-                "Run %d: skipping competitive prompts, %s is over its LLM allowance "
-                "($%.2f of $%.2f)",
+                "Run %d: skipping competitive prompts, %s is over its LLM allowance ($%.2f of $%.2f)",
                 run.id,
                 status.email or "(anonymous)",
                 status.spent_usd,
@@ -226,8 +213,7 @@ def _generate_and_fire_competitive_prompts(run: AnalysisRun) -> None:
                     # Pool workers do not inherit contextvars, so the scope and the
                     # Langfuse run identity have to be carried across explicitly.
                     futures = [
-                        pool.submit(propagate(_fire_competitive_prompt_fast), t, brand, url)
-                        for t in tracks
+                        pool.submit(propagate(_fire_competitive_prompt_fast), t, brand, url) for t in tracks
                     ]
                     for fut in as_completed(futures):
                         try:
@@ -246,4 +232,3 @@ def _generate_and_fire_competitive_prompts(run: AnalysisRun) -> None:
 
     except Exception:
         logger.exception("Auto-competitive prompt generation failed for run %d", run.id)
-

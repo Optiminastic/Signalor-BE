@@ -9,6 +9,7 @@ urlpatterns = [
     path("", HealthCheckView.as_view(), name="root-health-check"),
     path("admin/", admin.site.urls),
     path("api/health/", HealthCheckView.as_view(), name="health-check"),
+    path("api/_explorer/", include("core.devtools.urls")),  # 404 unless API_EXPLORER_ENABLED
     path("api/", include("apps.organizations.urls")),
     path("api/analyzer/", include("apps.analyzer.urls")),
     path("api/drip/", include("apps.drip.urls")),

@@ -5,6 +5,7 @@ import dj_database_url
 from .base import *
 
 DEBUG = False
+API_EXPLORER_ENABLED = False  # never: it publishes the full route list
 
 # Render / reverse proxies: correct scheme and host for request.build_absolute_uri()
 # (needed for Shopify OAuth redirect_uri matching Partners allowlist).
@@ -126,6 +127,4 @@ ADMIN_URL = os.getenv("ADMIN_URL", "admin/")
 
 # Shared satellite-blog DB (routed via config.db_router.BlogRouter).
 if BLOG_DATABASE_URL:
-    DATABASES["blog"] = dj_database_url.parse(
-        BLOG_DATABASE_URL, conn_max_age=600, ssl_require=True
-    )
+    DATABASES["blog"] = dj_database_url.parse(BLOG_DATABASE_URL, conn_max_age=600, ssl_require=True)

@@ -289,7 +289,7 @@ class CitationSourcesView(APIView):
     def get(self, request, slug):
         from collections import defaultdict
 
-        from django.db.models import Count, Q
+        from django.db.models import Count
         from django.shortcuts import get_object_or_404
 
         from core.cache.keys import cached_or_compute
@@ -304,12 +304,10 @@ class CitationSourcesView(APIView):
                 prompt_result__prompt_track__deleted_at__isnull=True,
             ).exclude(domain="")
 
-            # One aggregate for the three count totals — was 3 round trips.
-            counts = qs.aggregate(
-                total=Count("id"),
-                brand=Count("id", filter=Q(is_brand=True)),
-                rival=Count("id", filter=Q(is_competitor=True)),
-            )
+            # One aggregate for the three count totals (shared with the Overview KPIs).
+            from ..services.answer_metrics import citation_totals
+
+            counts = citation_totals(run)
 
             # Domain roll-up
             domain_rows = list(qs.values("domain").annotate(total=Count("id")).order_by("-total")[:40])
@@ -386,21 +384,20 @@ class CitationSourcesView(APIView):
 class VisibilitySeriesView(APIView):
     """GET /runs/s/<slug>/visibility-series/?days=30
 
-    Daily composite-score series for the dashboard header. Draws on the same
-    source as ScoreHistoryView — the brand's own *completed* runs (scoped by
-    organization when present, else by email) — restricted to the last `days`.
-    Each run contributes one point (date = when the run finalized, score =
-    composite). No interpolation: one run → one point.
+    The brand's AI visibility (the Overview KPI: share of AI answers naming the
+    brand, averaged across engines) per completed analysis in the last `days`.
+    One analysis = one point; no interpolation. (Was the retired GEO score.)
     """
 
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
 
     def get(self, request, slug):
-        from django.shortcuts import get_object_or_404
+        from ..services.overview_kpis import brand_runs, brand_visibility
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
-
+        run, err = _scoped_run(request, slug)
+        if err:
+            return err
         try:
             days = int(request.query_params.get("days", 30))
         except (TypeError, ValueError):
@@ -409,30 +406,14 @@ class VisibilitySeriesView(APIView):
             days = 30
 
         cutoff = timezone.now() - timedelta(days=days)
-        if run.organization_id:
-            qs = AnalysisRun.objects.filter(organization_id=run.organization_id, status="complete")
-        elif run.email:
-            qs = AnalysisRun.objects.filter(email=run.email, status="complete")
-        else:
-            qs = AnalysisRun.objects.filter(pk=run.pk, status="complete")
-
-        qs = qs.filter(updated_at__gte=cutoff).order_by("updated_at").values("updated_at", "composite_score")
-
+        runs = list(brand_runs(run).filter(created_at__gte=cutoff).prefetch_related("competitors"))
         points = [
-            {"date": row["updated_at"].date().isoformat(), "score": round(row["composite_score"] or 0)}
-            for row in qs
+            {"date": r.created_at.date().isoformat(), "score": brand_visibility(r) or 0.0} for r in runs
         ]
-
-        if points:
-            current = points[-1]["score"]
-            previous = points[-2]["score"] if len(points) >= 2 else current
-        else:
-            current = 0
-            previous = 0
-
+        current = points[-1]["score"] if points else 0.0
+        previous = points[-2]["score"] if len(points) >= 2 else current
         delta_pct = round((current - previous) / previous * 100, 1) if previous else 0.0
         direction = "down" if current < previous else "up"
-
         return Response(
             {
                 "points": points,
@@ -447,9 +428,9 @@ class VisibilitySeriesView(APIView):
 class RankingsView(APIView):
     """GET /runs/s/<slug>/rankings/
 
-    One row per competitor plus one row for the brand (is_you=true), ranked by a
-    real 0-100 visibility metric (run composite / brand-visibility overall for
-    the brand; competitor.composite_score → relevance_score for rivals).
+    One row per competitor plus one row for the brand (is_you=true), ranked by AI
+    visibility on one basis for everyone: the share of AI answers that name the
+    brand / cite the competitor, averaged across engines (the Overview KPI).
     """
 
     permission_classes = [AllowAny]
@@ -467,22 +448,18 @@ class RankingsView(APIView):
     ]
 
     def get(self, request, slug):
-        from django.db.models import Avg
-        from django.shortcuts import get_object_or_404
-
         from apps.analyzer.pipeline.brand_naming import visibility_brand_label
 
-        run = get_object_or_404(
-            AnalysisRun.objects.select_related("brand_visibility").prefetch_related("competitors"),
-            slug=slug,
-        )
+        from ..services.overview_kpis import player_visibility
 
-        # Brand visibility (0-100)
-        brand_vis = getattr(run, "brand_visibility", None)
-        brand_visibility = run.composite_score
-        if brand_visibility is None and brand_vis is not None:
-            brand_visibility = brand_vis.overall_score
-        brand_visibility = round(brand_visibility or 0)
+        run, err = _scoped_run(request, slug)
+        if err:
+            return err
+
+        # AI visibility (0-100) for the brand and every competitor, same basis.
+        players = player_visibility(run)
+        brand_visibility = next((p["visibility"] for p in players if p["is_brand"]), 0.0)
+        competitor_visibility = {p["domain"]: p["visibility"] for p in players if not p["is_brand"]}
 
         brand_results = PromptResult.objects.filter(
             prompt_track__analysis_run=run,
@@ -490,8 +467,9 @@ class RankingsView(APIView):
         )
 
         # Brand sentiment (0-100) over responses that actually named the brand.
-        sent_avg = brand_results.filter(brand_mentioned=True).aggregate(avg=Avg(_sentiment_case()))["avg"]
-        brand_sentiment = round((sent_avg + 1) / 2 * 100) if sent_avg is not None else None
+        from ..services.answer_metrics import brand_sentiment as _brand_sentiment
+
+        brand_sentiment = _brand_sentiment(run)
 
         # Brand avg position (compute_prompt_score style: inverse-position mean).
         positions = list(
@@ -544,13 +522,11 @@ class RankingsView(APIView):
         raw_rows.append(brand_row)
 
         for c in run.competitors.all():
-            vis = c.composite_score
-            if vis is None:
-                vis = c.relevance_score
+            cdom = _norm_domain(extract_domain(c.url or ""))
             raw_rows.append(
                 {
                     "company": c.name or _norm_domain(c.url) or "Competitor",
-                    "visibility": round(vis or 0),
+                    "visibility": competitor_visibility.get(cdom, 0.0),
                     "avg_position": None,
                     "is_you": False,
                     "domain": _norm_domain(c.url or ""),
@@ -708,83 +684,13 @@ class CompetitorVisibilityMatrixView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
 
-    @staticmethod
-    def _engine_stats(run):
-        """Per-engine response totals, brand hits, and result-id → engine map."""
-        from collections import defaultdict
-
-        totals: dict[str, int] = defaultdict(int)
-        brand_hits: dict[str, int] = defaultdict(int)
-        engine_of: dict[int, str] = {}
-        rows = PromptResult.objects.filter(
-            prompt_track__analysis_run=run,
-            prompt_track__deleted_at__isnull=True,
-        ).values("id", "engine", "brand_mentioned")
-        for r in rows:
-            eng = (r["engine"] or "").strip().lower()
-            if not eng:
-                continue
-            totals[eng] += 1
-            engine_of[r["id"]] = eng
-            if r["brand_mentioned"]:
-                brand_hits[eng] += 1
-        return totals, brand_hits, engine_of
-
-    @staticmethod
-    def _citing_results(run, engine_of):
-        """domain → engine → set of citing result ids."""
-        from collections import defaultdict
-
-        by_domain: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
-        cite_rows = (
-            PromptCitation.objects.filter(
-                prompt_result__prompt_track__analysis_run=run,
-                prompt_result__prompt_track__deleted_at__isnull=True,
-            )
-            .exclude(domain="")
-            .values("domain", "prompt_result_id")
-        )
-        for r in cite_rows:
-            eng = engine_of.get(r["prompt_result_id"])
-            if eng:
-                by_domain[_norm_domain(r["domain"])][eng].add(r["prompt_result_id"])
-        return by_domain
-
     def get(self, request, slug):
         from django.shortcuts import get_object_or_404
 
-        from ..pipeline.utils import extract_domain
+        from ..services.answer_metrics import visibility_matrix
 
         run = get_object_or_404(AnalysisRun.objects.prefetch_related("competitors"), slug=slug)
-        totals, brand_hits, engine_of = self._engine_stats(run)
-        citing = self._citing_results(run, engine_of)
-        engines = sorted(totals.keys())
-
-        def pct(hits: int, eng: str) -> float:
-            total = totals.get(eng) or 0
-            return round(hits / total * 100, 1) if total else 0.0
-
-        rows = [
-            {
-                "name": run.brand_name or run.url,
-                "domain": _norm_domain(extract_domain(run.url or "")),
-                "is_brand": True,
-                "cells": {eng: pct(brand_hits.get(eng, 0), eng) for eng in engines},
-            }
-        ]
-        for c in run.competitors.all():
-            cdom = _norm_domain(extract_domain(c.url or ""))
-            by_eng = citing.get(cdom, {})
-            rows.append(
-                {
-                    "name": c.name or cdom or "Competitor",
-                    "domain": cdom,
-                    "is_brand": False,
-                    "cells": {eng: pct(len(by_eng.get(eng, ())), eng) for eng in engines},
-                }
-            )
-
-        return Response({"engines": engines, "rows": rows})
+        return Response(visibility_matrix(run))
 
 
 class TopSourcesView(APIView):
