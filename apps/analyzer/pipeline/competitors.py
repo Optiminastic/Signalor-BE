@@ -1496,7 +1496,9 @@ def _validate_url(url: str) -> bool:
     return url_is_reachable(url)
 
 
-def discover_competitors(crawl: CrawlResult, user_country: str | None = None) -> list[dict]:
+def discover_competitors(
+    crawl: CrawlResult, user_country: str | None = None, known_pages: list[CrawlResult] | None = None
+) -> list[dict]:
     if not crawl.ok:
         return []
 
@@ -1506,7 +1508,7 @@ def discover_competitors(crawl: CrawlResult, user_country: str | None = None) ->
     site_context = _build_deep_site_context(crawl)
 
     # Build multi-page market profile BEFORE asking the LLM.
-    market_profile = build_brand_market_profile(crawl, max_pages=8)
+    market_profile = build_brand_market_profile(crawl, max_pages=8, known_pages=known_pages)
     model_details = market_profile.get("model_details") or {}
     is_marketplace = (
         market_profile.get("model_type") == "marketplace"

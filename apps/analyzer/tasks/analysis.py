@@ -738,7 +738,9 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
         # voice needs it); crawling the rivals' sites runs in the Actions phase.
         progress._update_status(run, AnalysisRun.Status.SCORING, 84, "Finding competitors AI engines cite")
         try:
-            competitor_list = discover_competitors(crawl, user_country=(run.country or "").strip() or None)
+            competitor_list = discover_competitors(
+                crawl, user_country=(run.country or "").strip() or None, known_pages=list(additional_crawls)
+            )
             for comp_data in competitor_list:
                 Competitor.objects.create(
                     analysis_run=run,

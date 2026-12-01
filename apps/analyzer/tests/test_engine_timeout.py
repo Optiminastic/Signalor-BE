@@ -39,3 +39,67 @@ class EngineTimeoutTests(SimpleTestCase):
         self.assertTrue(by_engine["chatgpt"]["brand_mentioned"])
         self.assertFalse(by_engine["deepseek"]["brand_mentioned"])
         self.assertEqual(by_engine["deepseek"]["response_text"], "")  # stored as no answer
+
+
+class EngineDeadlineTests(SimpleTestCase):
+    """The deadline is wall-clock: a slow engine is cut off even if its connection stays alive."""
+
+    def test_a_slow_engine_is_cut_off_and_the_rest_come_back(self):
+        import time
+
+        from core.llm import client
+
+        def fake_call(prompt, **kwargs):
+            if "deepseek" in kwargs.get("model_override", ""):
+                time.sleep(3)  # e.g. kept alive by keep-alive bytes
+            return "an answer", []
+
+        engines = {
+            "gpt": {"model": "openai/gpt", "search": True},
+            "deepseek": {"model": "deepseek/x", "search": True},
+        }
+        with (
+            mock.patch.object(client, "ANSWER_ENGINES", engines),
+            mock.patch.object(client, "is_available", return_value=True),
+            mock.patch.object(client, "_get_openrouter_key", return_value="k"),
+            mock.patch.object(client, "ask_llm_with_citations", side_effect=fake_call),
+        ):
+            started = time.monotonic()
+            out = client.ask_answer_engines("q", engines=["gpt", "deepseek"], timeout=1)
+            elapsed = time.monotonic() - started
+        self.assertLess(elapsed, 2.5)
+        self.assertEqual(out["gpt"]["text"], "an answer")
+        self.assertEqual(out["deepseek"]["text"], "")  # no answer, not a miss
+
+
+class MarketProfileReuseTests(SimpleTestCase):
+    def test_pages_already_crawled_are_not_fetched_again(self):
+        from bs4 import BeautifulSoup
+
+        from apps.analyzer.pipeline import market_profiler as mp
+        from apps.analyzer.pipeline.crawler import CrawlResult
+
+        def page(url, body="<a href='/about'>About</a><a href='/contact'>Contact</a>"):
+            html = f"<html><body>{body}</body></html>"
+            return CrawlResult(
+                url=url, status_code=200, html=html, soup=BeautifulSoup(html, "html.parser"), text="x"
+            )
+
+        seed = page("https://acme.com/")
+        known = [page("https://acme.com/about"), page("https://acme.com/contact")]
+        with (
+            mock.patch.object(
+                mp,
+                "_pick_market_pages",
+                return_value=[
+                    "https://acme.com/",
+                    "https://acme.com/about",
+                    "https://acme.com/contact",
+                    "https://acme.com/shipping",
+                ],
+            ),
+            mock.patch.object(mp, "crawl_page", side_effect=lambda u: page(u)) as fetch,
+        ):
+            profile = mp.build_brand_market_profile(seed, known_pages=known)
+        fetch.assert_called_once_with("https://acme.com/shipping")  # only the page not crawled yet
+        self.assertEqual(len(profile["signals"]["pages_crawled"]), 4)

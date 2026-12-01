@@ -21,6 +21,7 @@ import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import TimeoutError as FuturesTimeout
 
 import requests
 
@@ -1204,22 +1205,33 @@ def ask_answer_engines(
         )
         return nickname, {"text": text, "citations": citations, "model": spec["model"]}
 
+    def _no_answer(nickname: str) -> dict:
+        return {"text": "", "citations": [], "model": ANSWER_ENGINES[nickname]["model"]}
+
     results: dict[str, dict] = {}
-    with ThreadPoolExecutor(max_workers=max(1, len(selected))) as executor:
-        # Pool workers do not inherit contextvars; carry the cost scope and
-        # run identity across explicitly.
-        futures = {executor.submit(propagate(_call_engine), e): e for e in selected}
-        for future in as_completed(futures):
+    # Not a `with` block: leaving it would wait for every thread, including an engine
+    # still running past the deadline. ``timeout`` is a real wall-clock deadline here:
+    # the HTTP read timeout alone never fires, because OpenRouter keeps a slow request
+    # alive with keep-alive bytes (one engine took 124s against a 30s read timeout).
+    executor = ThreadPoolExecutor(max_workers=max(1, len(selected)))
+    # Pool workers do not inherit contextvars; carry the cost scope and
+    # run identity across explicitly.
+    futures = {executor.submit(propagate(_call_engine), e): e for e in selected}
+    try:
+        for future in as_completed(futures, timeout=timeout):
             nickname = futures[future]
             try:
                 nickname, payload = future.result()
                 results[nickname] = payload
             except Exception as exc:
                 logger.warning("Answer-engine call failed for %s: %s", nickname, exc)
-                results[nickname] = {
-                    "text": "",
-                    "citations": [],
-                    "model": ANSWER_ENGINES[nickname]["model"],
-                }
+                results[nickname] = _no_answer(nickname)
+    except FuturesTimeout:
+        late = [e for e in selected if e not in results]
+        logger.warning("Answer engines past the %ss deadline, recorded as no answer: %s", timeout, late)
+        for nickname in late:
+            results[nickname] = _no_answer(nickname)
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
     return results
