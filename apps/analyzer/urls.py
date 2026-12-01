@@ -82,6 +82,9 @@ from .views import (
     OutreachBenchmarkDetailView,
     OverviewInsightsView,
     OverviewKpisView,
+    PlanShareView,
+    PlanVerifyView,
+    PlanView,
     ProjectionView,
     PromptAnswerBlockView,
     PromptBacklinksView,
@@ -198,6 +201,11 @@ urlpatterns = [
     ),
     path("runs/s/<str:slug>/rankings/", RankingsView.as_view(), name="rankings"),
     path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
+    path("runs/s/<str:slug>/plan/", PlanView.as_view(), name="plan"),
+    path("runs/s/<str:slug>/plan/deliverables/<int:pk>/share/", PlanShareView.as_view(), name="plan-share"),
+    path(
+        "runs/s/<str:slug>/plan/deliverables/<int:pk>/verify/", PlanVerifyView.as_view(), name="plan-verify"
+    ),
     path(
         "runs/s/<str:slug>/projection/",
         ProjectionView.as_view(),

@@ -48,6 +48,7 @@ from .infra import (  # noqa: F401
     LLMResponseCache,
 )
 from .pipeline import PipelineJob  # noqa: F401
+from .plan import PlanDeliverable, PlanDeliverableAction  # noqa: F401
 from .prompts import (  # noqa: F401
     PromptCitation,
     PromptEvalLog,
@@ -112,6 +113,8 @@ __all__ = [
     "OverviewInsightReport",
     "PageScore",
     "PipelineJob",
+    "PlanDeliverable",
+    "PlanDeliverableAction",
     "RunScore",
     "PromptCitation",
     "PromptEvalLog",
