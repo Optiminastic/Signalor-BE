@@ -1,24 +1,22 @@
-"""The Overview's five numbers, computed on the server in one request.
+"""Per-analysis visibility helpers and AI traffic.
 
-Same definitions the dashboard used to compute in the browser from four APIs:
-- AI visibility: the brand's mention rate per engine, averaged across engines.
-- Share of voice: the brand's visibility over the sum of the brand's and its
-  competitors' visibility (null when nobody is mentioned).
-- Citation share: brand citations over all citations, as a whole percent.
-- Sentiment: 0-100 over answers that name the brand (50 neutral).
-- AI traffic: Google Analytics sessions referred by AI engines, from the
-  latest GA sync ("connect" when the brand has no Google Analytics).
-Each comes with the same number from the brand's previous completed analysis."""
+The Overview KPIs themselves are computed from the live prompt-tracking data in
+services/prompt_kpis.py (the single source of truth, with date range and engine
+filters). This module keeps:
+- per-analysis AI visibility (brand_visibility, player_visibility) for history,
+  rankings and projections;
+- AI traffic: GA4 referral sessions from the AI answer engines, "connect" when
+  Google Analytics is not linked;
+- answer_kpis: a thin wrapper over prompt_kpis for the last 30 days."""
 
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
 
 from apps.integrations.models import GADataSnapshot, Integration
-from apps.signals.collect.sources import ai_engine
 
 from ..models import AnalysisRun
-from .answer_metrics import brand_sentiment, citation_totals, visibility_matrix
+from .answer_metrics import visibility_matrix
 
 GA_SYNC_COMPLETE = "complete"  # GADataSnapshot.sync_status
 
@@ -77,11 +75,6 @@ def brand_runs(run: AnalysisRun):
     return qs.filter(status=AnalysisRun.Status.COMPLETE).order_by("created_at")
 
 
-def citation_share(run: AnalysisRun) -> int | None:
-    totals = citation_totals(run)
-    return round(totals["brand"] / totals["total"] * 100) if totals["total"] else None
-
-
 def previous_run(run: AnalysisRun) -> AnalysisRun | None:
     """The brand's completed analysis before this one."""
     if run.organization_id is None:
@@ -95,6 +88,22 @@ def previous_run(run: AnalysisRun) -> AnalysisRun | None:
         .order_by("-created_at")
         .first()
     )
+
+
+# AI answer engines whose referral sessions count as AI traffic (the KPI spec).
+# chat.openai.com is ChatGPT's former address, so old referrals still count.
+AI_TRAFFIC_HOSTS = (
+    "chatgpt.com",
+    "chat.openai.com",
+    "perplexity.ai",
+    "gemini.google.com",
+    "claude.ai",
+    "copilot.microsoft.com",
+)
+
+
+def _is_ai_referrer(host: str) -> bool:
+    return any(host == h or host.endswith(f".{h}") for h in AI_TRAFFIC_HOSTS)
 
 
 def _source_host(source: str) -> str:
@@ -121,7 +130,9 @@ def ai_traffic(run: AnalysisRun) -> dict:
     if snap is None:
         return {"state": "empty", "value": None, "period": None}
     sessions = sum(
-        int(s.get("sessions") or 0) for s in snap.traffic_sources if ai_engine(_source_host(s.get("source")))
+        int(s.get("sessions") or 0)
+        for s in snap.traffic_sources
+        if _is_ai_referrer(_source_host(s.get("source")))
     )
     return {
         "state": "ready",
@@ -131,32 +142,16 @@ def ai_traffic(run: AnalysisRun) -> dict:
 
 
 def answer_kpis(run: AnalysisRun | None) -> dict:
-    """Visibility, share of voice, citation share and sentiment for one analysis."""
+    """The answer KPIs for the brand's tracked prompts over the last 30 days, from the
+    single source of truth (services/prompt_kpis.py)."""
     if run is None:
         return {"visibility": None, "sov": None, "citations": None, "sentiment": None}
-    visibility, sov = visibility_and_sov(run)
+    from .prompt_kpis import DEFAULT_DAYS, prompt_kpis, window_for_days
+
+    k = prompt_kpis(run, window_for_days(DEFAULT_DAYS))
     return {
-        "visibility": visibility,
-        "sov": sov,
-        "citations": citation_share(run),
-        "sentiment": brand_sentiment(run),
-    }
-
-
-def _kpi(value, previous) -> dict:
-    change = _round(value - previous) if value is not None and previous is not None else None
-    return {"value": value, "previous": previous if value is not None else None, "change": change}
-
-
-def overview_kpis(run: AnalysisRun) -> dict:
-    prior = previous_run(run)
-    now, before = answer_kpis(run), answer_kpis(prior)
-    return {
-        "run": {"slug": run.slug, "created_at": run.created_at.isoformat()},
-        "previous_run": {"slug": prior.slug, "created_at": prior.created_at.isoformat()} if prior else None,
-        "ai_visibility": {**_kpi(now["visibility"], before["visibility"]), "unit": "%"},
-        "share_of_voice": {**_kpi(now["sov"], before["sov"]), "unit": "%"},
-        "citation_share": {**_kpi(now["citations"], before["citations"]), "unit": "%"},
-        "sentiment": {**_kpi(now["sentiment"], before["sentiment"]), "unit": "0-100"},
-        "ai_traffic": ai_traffic(run),
+        "visibility": k["ai_visibility"]["value"],
+        "sov": k["share_of_voice"]["value"],
+        "citations": k["citation_share"]["value"],
+        "sentiment": k["sentiment"]["value"],
     }

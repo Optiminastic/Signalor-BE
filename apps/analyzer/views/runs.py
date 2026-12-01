@@ -569,13 +569,14 @@ class ExportPDFView(APIView):
 
             from ..pipeline.utils import extract_domain
             from ..services.answer_metrics import norm_domain
-            from ..services.overview_kpis import overview_kpis, player_visibility
+            from ..services.overview_kpis import player_visibility
+            from ..services.prompt_kpis import DEFAULT_DAYS, prompt_kpis, window_for_days
 
             main_page = run.page_scores.filter(url=run.url).first()
             recommendations = run.recommendations.all()
 
             # Headline numbers: the Overview KPIs (the GEO score is retired).
-            kpis = overview_kpis(run)
+            kpis = prompt_kpis(run, window_for_days(DEFAULT_DAYS))  # last 30 days
             kpi_rows = [
                 {
                     "label": "AI visibility",

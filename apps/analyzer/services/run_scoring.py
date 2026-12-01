@@ -6,22 +6,22 @@ in without delaying the first score."""
 
 from __future__ import annotations
 
-from ..models import AnalysisRun, PromptResult, RunScore
-from .overview_kpis import answer_kpis
+from ..models import AnalysisRun, RunScore
 from .score_engine import ScoreInputs, compute_score
 
 
 def score_inputs(run: AnalysisRun) -> ScoreInputs:
-    kpis = answer_kpis(run)
-    naming = PromptResult.objects.filter(
-        prompt_track__analysis_run=run, prompt_track__deleted_at__isnull=True, brand_mentioned=True
-    ).count()
+    """The score's inputs: the Overview KPIs over the last 30 days (services/prompt_kpis.py),
+    so the score and the KPI cards always agree."""
+    from .prompt_kpis import DEFAULT_DAYS, prompt_kpis, window_for_days
+
+    k = prompt_kpis(run, window_for_days(DEFAULT_DAYS))
     return ScoreInputs(
-        ai_visibility=kpis["visibility"],
-        share_of_voice=kpis["sov"],
-        citation_share=kpis["citations"],
-        sentiment=kpis["sentiment"],
-        naming_answers=naming,
+        ai_visibility=k["ai_visibility"]["value"],
+        share_of_voice=k["share_of_voice"]["value"],
+        citation_share=k["citation_share"]["value"],
+        sentiment=k["sentiment"]["value"],
+        naming_answers=k["answers"]["naming"],
         competitors=run.competitors.count(),
     )
 
