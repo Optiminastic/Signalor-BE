@@ -81,6 +81,7 @@ from .views import (
     OutreachBenchmarkCreateView,
     OutreachBenchmarkDetailView,
     OverviewInsightsView,
+    OverviewKpisView,
     ProjectionView,
     PromptAnswerBlockView,
     PromptBacklinksView,
@@ -196,6 +197,7 @@ urlpatterns = [
         name="visibility-series",
     ),
     path("runs/s/<str:slug>/rankings/", RankingsView.as_view(), name="rankings"),
+    path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
     path(
         "runs/s/<str:slug>/projection/",
         ProjectionView.as_view(),

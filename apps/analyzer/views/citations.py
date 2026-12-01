@@ -289,7 +289,7 @@ class CitationSourcesView(APIView):
     def get(self, request, slug):
         from collections import defaultdict
 
-        from django.db.models import Count, Q
+        from django.db.models import Count
         from django.shortcuts import get_object_or_404
 
         from core.cache.keys import cached_or_compute
@@ -304,12 +304,10 @@ class CitationSourcesView(APIView):
                 prompt_result__prompt_track__deleted_at__isnull=True,
             ).exclude(domain="")
 
-            # One aggregate for the three count totals — was 3 round trips.
-            counts = qs.aggregate(
-                total=Count("id"),
-                brand=Count("id", filter=Q(is_brand=True)),
-                rival=Count("id", filter=Q(is_competitor=True)),
-            )
+            # One aggregate for the three count totals (shared with the Overview KPIs).
+            from ..services.answer_metrics import citation_totals
+
+            counts = citation_totals(run)
 
             # Domain roll-up
             domain_rows = list(qs.values("domain").annotate(total=Count("id")).order_by("-total")[:40])
@@ -467,7 +465,6 @@ class RankingsView(APIView):
     ]
 
     def get(self, request, slug):
-        from django.db.models import Avg
         from django.shortcuts import get_object_or_404
 
         from apps.analyzer.pipeline.brand_naming import visibility_brand_label
@@ -490,8 +487,9 @@ class RankingsView(APIView):
         )
 
         # Brand sentiment (0-100) over responses that actually named the brand.
-        sent_avg = brand_results.filter(brand_mentioned=True).aggregate(avg=Avg(_sentiment_case()))["avg"]
-        brand_sentiment = round((sent_avg + 1) / 2 * 100) if sent_avg is not None else None
+        from ..services.answer_metrics import brand_sentiment as _brand_sentiment
+
+        brand_sentiment = _brand_sentiment(run)
 
         # Brand avg position (compute_prompt_score style: inverse-position mean).
         positions = list(
@@ -708,83 +706,13 @@ class CompetitorVisibilityMatrixView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
 
-    @staticmethod
-    def _engine_stats(run):
-        """Per-engine response totals, brand hits, and result-id → engine map."""
-        from collections import defaultdict
-
-        totals: dict[str, int] = defaultdict(int)
-        brand_hits: dict[str, int] = defaultdict(int)
-        engine_of: dict[int, str] = {}
-        rows = PromptResult.objects.filter(
-            prompt_track__analysis_run=run,
-            prompt_track__deleted_at__isnull=True,
-        ).values("id", "engine", "brand_mentioned")
-        for r in rows:
-            eng = (r["engine"] or "").strip().lower()
-            if not eng:
-                continue
-            totals[eng] += 1
-            engine_of[r["id"]] = eng
-            if r["brand_mentioned"]:
-                brand_hits[eng] += 1
-        return totals, brand_hits, engine_of
-
-    @staticmethod
-    def _citing_results(run, engine_of):
-        """domain → engine → set of citing result ids."""
-        from collections import defaultdict
-
-        by_domain: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
-        cite_rows = (
-            PromptCitation.objects.filter(
-                prompt_result__prompt_track__analysis_run=run,
-                prompt_result__prompt_track__deleted_at__isnull=True,
-            )
-            .exclude(domain="")
-            .values("domain", "prompt_result_id")
-        )
-        for r in cite_rows:
-            eng = engine_of.get(r["prompt_result_id"])
-            if eng:
-                by_domain[_norm_domain(r["domain"])][eng].add(r["prompt_result_id"])
-        return by_domain
-
     def get(self, request, slug):
         from django.shortcuts import get_object_or_404
 
-        from ..pipeline.utils import extract_domain
+        from ..services.answer_metrics import visibility_matrix
 
         run = get_object_or_404(AnalysisRun.objects.prefetch_related("competitors"), slug=slug)
-        totals, brand_hits, engine_of = self._engine_stats(run)
-        citing = self._citing_results(run, engine_of)
-        engines = sorted(totals.keys())
-
-        def pct(hits: int, eng: str) -> float:
-            total = totals.get(eng) or 0
-            return round(hits / total * 100, 1) if total else 0.0
-
-        rows = [
-            {
-                "name": run.brand_name or run.url,
-                "domain": _norm_domain(extract_domain(run.url or "")),
-                "is_brand": True,
-                "cells": {eng: pct(brand_hits.get(eng, 0), eng) for eng in engines},
-            }
-        ]
-        for c in run.competitors.all():
-            cdom = _norm_domain(extract_domain(c.url or ""))
-            by_eng = citing.get(cdom, {})
-            rows.append(
-                {
-                    "name": c.name or cdom or "Competitor",
-                    "domain": cdom,
-                    "is_brand": False,
-                    "cells": {eng: pct(len(by_eng.get(eng, ())), eng) for eng in engines},
-                }
-            )
-
-        return Response({"engines": engines, "rows": rows})
+        return Response(visibility_matrix(run))
 
 
 class TopSourcesView(APIView):

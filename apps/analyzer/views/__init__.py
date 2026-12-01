@@ -157,6 +157,7 @@ from .outreach import (  # noqa: F401
     OutreachBenchmarkCreateView,
     OutreachBenchmarkDetailView,
 )
+from .overview import OverviewKpisView  # noqa: F401
 from .projection import (  # noqa: F401
     ProjectionView,
 )
