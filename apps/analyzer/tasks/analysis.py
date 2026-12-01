@@ -734,46 +734,25 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
         if brand_vis_result:
             BrandVisibility.objects.create(analysis_run=run, **brand_vis_result)
 
-        # Phase 6: Competitor discovery & scoring (static-only, no LLM for competitors)
+        # Phase 6: Competitor discovery. Only the list is on the score's path (share of
+        # voice needs it); crawling the rivals' sites runs in the Actions phase.
         progress._update_status(run, AnalysisRun.Status.SCORING, 84, "Finding competitors AI engines cite")
         try:
             competitor_list = discover_competitors(crawl, user_country=(run.country or "").strip() or None)
-
-            # Score competitors in parallel (static-only, no LLM)
-            def _score_comp(comp_data):
-                return comp_data, competitive._competitor_page(comp_data["url"])
-
-            # Each competitor is a full fetch and score of someone else's site,
-            # so this is the second place the bar used to freeze.
-            total_comps = len(competitor_list)
-            with ThreadPoolExecutor(max_workers=4) as executor:
-                futures = [executor.submit(_score_comp, cd) for cd in competitor_list]
-                for comps_done, future in enumerate(as_completed(futures), start=1):
-                    progress._update_sub_progress(
-                        run, 84, 94, comps_done, total_comps, "Scoring competitor sites"
-                    )
-                    try:
-                        comp_data, page_data = future.result()
-                        comp = Competitor.objects.create(
-                            analysis_run=run,
-                            name=comp_data["name"],
-                            url=comp_data["url"],
-                            industry=comp_data.get("industry", ""),
-                            tier=comp_data.get("tier", ""),
-                            target_market=comp_data.get("target_market", ""),
-                            geography=comp_data.get("geography", ""),
-                            pricing_model=comp_data.get("pricing_model", ""),
-                            estimated_revenue_band=comp_data.get("estimated_revenue_band", ""),
-                            positioning=comp_data.get("positioning", ""),
-                            relevance_score=comp_data.get("relevance_score"),
-                        )
-                        if page_data:
-                            comp_page = PageScore.objects.create(analysis_run=run, **page_data)
-                            comp.page_score = comp_page
-                            comp.scored = True
-                            comp.save()
-                    except Exception as exc:
-                        logger.warning("Competitor scoring failed: %s", exc)
+            for comp_data in competitor_list:
+                Competitor.objects.create(
+                    analysis_run=run,
+                    name=comp_data["name"],
+                    url=comp_data["url"],
+                    industry=comp_data.get("industry", ""),
+                    tier=comp_data.get("tier", ""),
+                    target_market=comp_data.get("target_market", ""),
+                    geography=comp_data.get("geography", ""),
+                    pricing_model=comp_data.get("pricing_model", ""),
+                    estimated_revenue_band=comp_data.get("estimated_revenue_band", ""),
+                    positioning=comp_data.get("positioning", ""),
+                    relevance_score=comp_data.get("relevance_score"),
+                )
         except Exception as exc:
             logger.warning("Competitor discovery failed for run %d: %s", run_id, exc)
 
@@ -851,6 +830,28 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
         accounting._finalize_accounting(run, run_id)
 
 
+def _crawl_competitor_pages(run: AnalysisRun) -> None:
+    """Crawl each competitor's homepage and keep its check details (for comparisons).
+    Off the score's path: runs in the Actions phase. Fail-soft per competitor."""
+    pending = list(Competitor.objects.filter(analysis_run=run, page_score__isnull=True))
+    if not pending:
+        return
+
+    def _crawl(comp):
+        return comp, competitive._competitor_page(comp.url)
+
+    with ThreadPoolExecutor(max_workers=4) as executor:
+        for future in as_completed([executor.submit(_crawl, c) for c in pending]):
+            try:
+                comp, page_data = future.result()
+                if page_data:
+                    comp.page_score = PageScore.objects.create(analysis_run=run, **page_data)
+                    comp.scored = True
+                    comp.save(update_fields=["page_score", "scored"])
+            except Exception as exc:
+                logger.warning("Competitor page crawl failed for run %d: %s", run.id, exc)
+
+
 def _run_actions_phase(run: AnalysisRun, ctx: "handoff.ActionsContext") -> None:
     """Recommendations, site findings, task enrichment, brand profile and corpus ingest.
 
@@ -867,6 +868,8 @@ def _run_actions_phase(run: AnalysisRun, ctx: "handoff.ActionsContext") -> None:
     eeat_score_val = ctx.pillar_scores.get("eeat", 0)
     technical_score_val = ctx.pillar_scores.get("technical", 0)
     page_scores_data, siteone_report, industry = ctx.page_scores_data, ctx.siteone_report, ctx.industry
+
+    _crawl_competitor_pages(run)
     # Phase 5: Recommendations
     pillar_details = {
         "content": content_details,
