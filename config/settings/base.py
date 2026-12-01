@@ -273,6 +273,12 @@ REQUIRE_VERIFIED_IDENTITY = os.getenv("REQUIRE_VERIFIED_IDENTITY", "false").stri
 # publishes the full route list.
 API_EXPLORER_ENABLED = os.getenv("API_EXPLORER_ENABLED", "false").strip().lower() == "true"
 
+# Analysis speed (docs/implementation/ANALYSIS_PIPELINE_PLAN.md). The slowest engine
+# answered in 22s on real runs; past this an engine counts as "no answer".
+PROMPT_ENGINE_TIMEOUT_SEC = int(os.getenv("PROMPT_ENGINE_TIMEOUT_SEC", "30"))
+# Tracked prompts asked at once (each fans out to every engine). Was 5.
+PROMPT_PARALLELISM = int(os.getenv("PROMPT_PARALLELISM", "10"))
+
 # ── Brand endpoint observation (SEC-1a-0) ───────────────────────────────────
 # Fallback channel for unauthorized-attempt alerts on the brand edit/delete
 # endpoint (apps/organizations/observation.py). Sentry is the primary channel;

@@ -198,8 +198,7 @@ def _save_probes_and_tracks(
     # Fire all prompts in parallel — each prompt hits 4 LLMs + Google + Bing
     # (independent of every other prompt), so a thread pool collapses what was
     # ~10 × per-prompt-latency down to roughly one prompt's worth of wall time.
-    # max_workers=5 throttles concurrent provider load while still getting
-    # most of the speedup; each worker internally fans out to all engines.
+    # Up to PROMPT_PARALLELISM prompts run at once; each fans out to all engines.
     brand_host = host_of(brand_url)
     rival_hosts = competitor_hosts_for_run(run)
 
@@ -224,7 +223,12 @@ def _save_probes_and_tracks(
         # seven answer engines with web search. It used to sit on one checkpoint
         # for the entire duration, which is what made the bar look frozen.
         total_prompts = len(brand_prompts)
-        with ThreadPoolExecutor(max_workers=5) as executor:
+        from django.conf import settings as _settings
+
+        # Every prompt at once (up to PROMPT_PARALLELISM): the step then takes about
+        # one engine answer's time instead of two rounds of the slowest engine.
+        workers = max(1, min(total_prompts, int(getattr(_settings, "PROMPT_PARALLELISM", 10))))
+        with ThreadPoolExecutor(max_workers=workers) as executor:
             futures = [executor.submit(_process_prompt, p) for p in brand_prompts]
             for done, future in enumerate(as_completed(futures), start=1):
                 try:

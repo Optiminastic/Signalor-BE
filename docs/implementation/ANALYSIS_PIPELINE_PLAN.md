@@ -43,7 +43,7 @@ crawl site (~45s)
 
 - **One job per AI engine.**
   - A slow engine (DeepSeek, Grok) only delays itself.
-  - After 25s it is recorded as "no answer" and the score goes ahead without it.
+  - After 30s it is recorded as "no answer" and the score goes ahead without it.
 - **Score** runs as soon as the engine jobs finish.
   - It runs again (seconds, no network) when competitors arrive, so share of voice fills in without delaying the first score.
 - **Site findings** (the 2-minute AI call) runs in the background after the site checks.
@@ -55,7 +55,7 @@ crawl site (~45s)
   - can be retried alone (safe to run twice);
   - has its own status (`pending`, `running`, `done`, `failed`).
 - **The dashboard** shows each part as soon as it is ready, instead of one 0-100% bar.
-- **Expected:** score in about 1.5 to 2 minutes (crawl ~45s, plus the slowest engine capped at 25s per prompt), with the action plan following in the background.
+- **Expected:** score in about 1.5 to 2 minutes (crawl ~45s, plus the slowest engine capped at 30s per prompt), with the action plan following in the background.
 
 ## How the jobs coordinate
 
@@ -125,7 +125,7 @@ Score = (1.3 x 0.25 + 1 x 0.25) / 0.50 = **1.2**: AI engines barely know the bra
 - **Two analysis workers:** two worker containers on the `analysis` queue (not one with 2 slots), so one crash or stall does not stop analyses.
 - **Watchdog:** a job stuck past its time limit is re-queued once, then marked `failed` (the dashboard keeps last known good).
 - **Idempotent jobs:** each job can be re-run safely (replace-not-append writes keyed by run).
-- **Per-engine time limit:** an engine that has not answered in 25s is skipped and recorded as "no answer", instead of holding the whole analysis.
+- **Per-engine time limit** (`PROMPT_ENGINE_TIMEOUT_SEC`, 30s; the slowest real answer was 22s): an engine that has not answered in 30s is skipped and recorded as "no answer", instead of holding the whole analysis.
 
 ## Cut unwanted requests
 
@@ -167,7 +167,7 @@ Each phase ships on its own and is verified before the next one starts.
 
 ### Phase 3: speed
 
-1. Per-engine 25s time limit.
+1. Per-engine 30s time limit.
 2. Drop rival-site crawls and the site-findings repair; site findings run in the background.
 3. Competitor discovery (search + AI answers) feeds a re-score, so share of voice fills in without delaying the first score.
 - **Done when:** score ready in 2 minutes or less on 3 real brands.
