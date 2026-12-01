@@ -614,6 +614,15 @@ def run_single_page_analysis(run_id: int):
         content_score, content_details = score_content(crawl, siteone=siteone_report)
         schema_score_val, schema_details = score_schema(crawl)
         technical_score_val, technical_details = score_technical(crawl, siteone=siteone_report)
+        if siteone_report is None:
+            # SiteOne off (as in production): build the same report shape from the
+            # pages already crawled, for the Site errors card. Attached after scoring
+            # on purpose, so it changes no score or recommendation.
+            from ..pipeline.site_report import site_report
+
+            own_report = site_report(crawl, list(additional_crawls))
+            if own_report is not None:
+                technical_details.setdefault("checks", {})["siteone"] = own_report
 
         # Score additional pages and aggregate
         all_content_scores = [content_score]
