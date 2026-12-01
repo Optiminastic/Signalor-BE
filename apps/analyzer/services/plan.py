@@ -166,6 +166,13 @@ def serialize(d: PlanDeliverable) -> dict:
 
 def plan_payload(run: AnalysisRun, limit: int = 200) -> dict:
     """The Plan for the run's brand: sync from Actions, measure impact, list."""
+    from ..action_sync import materialize_run_actions
+    from ..agent_plan import actions_ready
+
+    ready = actions_ready(run)
+    if ready and run.organization_id:
+        # Build the run's Actions if nobody opened the Actions page yet (idempotent).
+        materialize_run_actions(run, run.organization.owner_email)
     sync_from_actions(run)
     refresh_impact(run)
     rows = (
@@ -175,6 +182,7 @@ def plan_payload(run: AnalysisRun, limit: int = 200) -> dict:
     )
     deliverables = [serialize(d) for d in rows]
     return {
+        "actions_ready": ready,
         "awaiting_client": sum(1 for d in deliverables if d["status"] == St.AWAITING_CLIENT),
         "deliverables": deliverables,
     }

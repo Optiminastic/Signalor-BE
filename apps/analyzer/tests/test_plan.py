@@ -125,3 +125,32 @@ class PlanTests(TestCase):
         )
         res = self.client.post(f"/api/analyzer/runs/s/{other_run.slug}/plan/deliverables/{d_id}/share/")
         self.assertEqual(res.status_code, 404)
+
+
+class ActionsReadyTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Acme", url="https://acme.com", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(
+            url="https://acme.com", email=OWNER, organization=self.org, status=AnalysisRun.Status.COMPLETE
+        )
+
+    def test_not_ready_while_the_actions_job_is_pending_then_ready(self):
+        from apps.analyzer.agent_plan import actions_ready
+        from apps.analyzer.models import PipelineJob
+
+        self.assertTrue(actions_ready(self.run))  # a run from before jobs mode
+        PipelineJob.objects.create(analysis_run=self.run, kind="actions")
+        self.assertFalse(actions_ready(self.run))
+        self.run.actions_ready_at = timezone.now()
+        self.run.save(update_fields=["actions_ready_at"])
+        self.assertTrue(actions_ready(self.run))
+
+    def test_plan_builds_the_actions_without_the_actions_page(self):
+        Recommendation.objects.create(
+            analysis_run=self.run, pillar="schema", priority="high", title="Add schema",
+            description="d", action="a", category="schema",
+        )  # fmt: skip
+        body = APIClient().get(f"/api/analyzer/runs/s/{self.run.slug}/plan/").json()
+        self.assertTrue(body["actions_ready"])
+        self.assertEqual([d["title"] for d in body["deliverables"]], ["Add schema"])
+        self.assertEqual(UserAction.objects.filter(analysis_run=self.run).count(), 1)

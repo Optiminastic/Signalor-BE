@@ -117,6 +117,16 @@ def _brief(run) -> dict:
     }
 
 
+def actions_ready(run) -> bool:
+    """True once the run's Actions exist (old runs and old mode: always)."""
+    from .models import PipelineJob
+
+    if run.actions_ready_at is not None:
+        return True
+    # Runs from before jobs mode never had an Actions job: they are ready.
+    return not PipelineJob.objects.filter(analysis_run=run, kind="actions").exists()
+
+
 def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     """Assemble the full plan payload for ``run``.
 
@@ -165,4 +175,7 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
         },
         # Null ⇒ refresh allowed now; otherwise the ISO time it next becomes allowed.
         "refresh_available_at": next_refresh.isoformat() if next_refresh else None,
+        # False while the analysis's Actions are still being built (jobs mode: the run
+        # completes at its score and Actions follow); the page shows "preparing".
+        "actions_ready": actions_ready(run),
     }
