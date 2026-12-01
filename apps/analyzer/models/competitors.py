@@ -21,6 +21,9 @@ class Competitor(models.Model):
         max_length=12,
         choices=[("search", "Search"), ("ai_answers", "AI answers")],
         default="search",
+        # The database supplies it too, so code that predates this column (a worker
+        # mid-deploy) can still insert competitors instead of hitting NOT NULL.
+        db_default="search",
     )
     positioning = models.CharField(max_length=240, blank=True, default="")
     relevance_score = models.IntegerField(null=True, blank=True)

@@ -95,3 +95,30 @@ class AnswerCompetitorTests(TestCase):
         )
         self.assertEqual(cfa.brand_about(home), "Acme - 3D printed decor")
         self.assertEqual(cfa.brand_about(mock.Mock(soup=None)), "")
+
+
+class DiscoverySourceColumnTests(TestCase):
+    def test_the_database_supplies_the_default_for_older_code(self):
+        """Run 11 (2026-12-01): a worker on pre-0072 code lost every competitor on NOT NULL."""
+        from django.db import connection
+
+        field = Competitor._meta.get_field("discovery_source")
+        self.assertEqual(
+            field.db_default.value if hasattr(field.db_default, "value") else field.db_default, "search"
+        )
+        run = AnalysisRun.objects.create(url="https://brand.in", email="o@b.co")
+        with connection.cursor() as cur:  # an insert that does not know the column, like old code
+            cols = [
+                f.column
+                for f in Competitor._meta.concrete_fields
+                if f.column not in ("id", "discovery_source") and not f.null
+            ]
+            values = {c: "" for c in cols}
+            values["analysis_run_id"] = run.pk
+            values["scored"] = False
+            names = ", ".join(cols)
+            marks = ", ".join(["%s"] * len(cols))
+            cur.execute(
+                f"INSERT INTO analyzer_competitor ({names}) VALUES ({marks})", [values[c] for c in cols]
+            )
+        self.assertEqual(Competitor.objects.get(analysis_run=run).discovery_source, "search")
