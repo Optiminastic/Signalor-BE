@@ -506,6 +506,7 @@ class PromptPresence(models.Model):
         REDDIT = "reddit", "Reddit"
         LINKEDIN = "linkedin", "LinkedIn"
         X = "x", "X"
+        QUORA = "quora", "Quora"
 
     program = models.ForeignKey(GrowthProgram, on_delete=models.CASCADE, related_name="prompt_presence")
     week = models.DateField(help_text="Monday of the week it was found.")
@@ -983,3 +984,93 @@ class WeeklyReport(models.Model):
 
     def __str__(self) -> str:
         return f"WeeklyReport<{self.program_id}:{self.week_of}>"
+
+
+class CommunityTopic(models.Model):
+    """Words a Social thread must mention to count as on-topic for this brand (e.g. "screen printing").
+
+    Per brand, not per program: the Social pages work without Agent mode. Empty = no filter.
+    """
+
+    organization = models.OneToOneField(
+        Organization, on_delete=models.CASCADE, related_name="community_topic"
+    )
+    words = models.JSONField(default=list, blank=True)
+    # Owner-written facts the reply writer may state about the business (what you make,
+    # minimums, prices, process, location). The only business facts a draft may use.
+    reply_facts = models.TextField(blank=True, default="")
+    updated_by_email = models.EmailField(blank=True, default="")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"{self.organization_id}: {', '.join(self.words)}"
+
+
+class CommunityReply(models.Model):
+    """One thread the owner may reply to: a reply action, and its suggested draft.
+
+    Signalor never posts. The owner reads the thread, edits the draft, posts it
+    themselves and marks it posted; or dismisses it. One row per thread, ever, so a
+    thread is never suggested twice and survives new analyses.
+    """
+
+    class Platform(models.TextChoices):
+        REDDIT = "reddit", "Reddit"
+        QUORA = "quora", "Quora"
+
+    class Status(models.TextChoices):
+        OPEN = "open", "Open"
+        POSTED = "posted", "Posted"
+        DISMISSED = "dismissed", "Dismissed"
+
+    class Variant(models.TextChoices):
+        HELP = "help", "Help only"
+        RECOMMEND = "recommend", "Recommend the brand"
+
+    class Origin(models.TextChoices):
+        WEEKLY = "weekly", "Picked for the week"
+        OWNER = "owner", "Asked for by the owner"
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="community_replies")
+    platform = models.CharField(max_length=10, choices=Platform.choices)
+    thread_key = models.CharField(max_length=200)
+    url = models.URLField(max_length=1000)
+    title = models.CharField(max_length=300)
+    snippet = models.TextField(blank=True, default="")
+    community = models.CharField(max_length=100, blank=True, default="")
+    engines = models.JSONField(default=list, blank=True)
+    origin = models.CharField(max_length=10, choices=Origin.choices)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
+    variant = models.CharField(max_length=10, choices=Variant.choices, default=Variant.HELP)
+    suggested_text = models.TextField(blank=True, default="")
+    edited_text = models.TextField(blank=True, default="")
+    # The owner's own point for this thread ("we print 10-piece runs for college fests").
+    angle = models.CharField(max_length=300, blank=True, default="")
+    drafted_at = models.DateTimeField(null=True, blank=True)
+    done_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "thread_key"], name="uniq_community_reply_thread")
+        ]
+        indexes = [
+            models.Index(fields=["organization", "platform", "status"], name="community_reply_status_idx")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.thread_key} ({self.status})"
+
+
+class ReplyGeneration(models.Model):
+    """One AI draft written for a reply (append-only), for the daily cap and cost audit."""
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="reply_generations")
+    reply = models.ForeignKey(CommunityReply, on_delete=models.CASCADE, related_name="generations")
+    variant = models.CharField(max_length=10, choices=CommunityReply.Variant.choices)
+    actor_email = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    def __str__(self) -> str:
+        return f"{self.reply_id} @ {self.created_at:%Y-%m-%d %H:%M}"

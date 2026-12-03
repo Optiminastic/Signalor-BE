@@ -2,7 +2,7 @@
 
 Strategy 1: Perplexity Sonar via OpenRouter — real-time web search, no Reddit API required.
 Strategy 2: Reddit OAuth2 direct API (if REDDIT_CLIENT_ID + REDDIT_CLIENT_SECRET are set).
-Strategy 3: LLM estimation fallback.
+Neither answering means "unavailable" (no points), never an LLM estimate.
 """
 
 import json
@@ -34,6 +34,7 @@ _EMPTY_DETAILS = {
 
 # ── Scoring helper ────────────────────────────────────────────────────────────
 
+
 def _compute_score(details: dict) -> float:
     mention_count = details["total_mentions"]
     if mention_count == 0:
@@ -61,6 +62,7 @@ def _compute_score(details: dict) -> float:
 
 # ── Strategy 1: Perplexity Sonar ──────────────────────────────────────────────
 
+
 def _check_via_perplexity(brand_name: str) -> tuple[float, dict] | None:
     """
     Use Perplexity Sonar (real-time web search) to find Reddit mentions.
@@ -69,6 +71,7 @@ def _check_via_perplexity(brand_name: str) -> tuple[float, dict] | None:
     """
     try:
         from core.llm.client import ask_llm, is_available
+
         if not is_available():
             return None
 
@@ -83,13 +86,13 @@ def _check_via_perplexity(brand_name: str) -> tuple[float, dict] | None:
             f"- url: full Reddit post URL\n"
             f"- sentiment: 'positive', 'negative', or 'neutral'\n\n"
             f"Reply with ONLY valid JSON, no markdown:\n"
-            f'{{\n'
+            f"{{\n"
             f'  "posts": [\n'
             f'    {{"title": "...", "subreddit": "...", "upvotes": 0, "comments": 0, '
             f'"url": "https://reddit.com/r/...", "sentiment": "neutral"}}\n'
-            f'  ],\n'
+            f"  ],\n"
             f'  "reasoning": "brief summary of brand Reddit presence"\n'
-            f'}}\n\n'
+            f"}}\n\n"
             f"Include up to 15 posts. If none found, return an empty posts array."
         )
 
@@ -139,13 +142,15 @@ def _check_via_perplexity(brand_name: str) -> tuple[float, dict] | None:
             total_comments += comments
             sentiments[sentiment_val] += 1
 
-            details["posts"].append({
-                "title": title,
-                "subreddit": subreddit,
-                "upvotes": upvotes,
-                "comments": comments,
-                "url": url[:300],
-            })
+            details["posts"].append(
+                {
+                    "title": title,
+                    "subreddit": subreddit,
+                    "upvotes": upvotes,
+                    "comments": comments,
+                    "url": url[:300],
+                }
+            )
 
         details["subreddits"] = sorted(subreddits_set)
         details["total_mentions"] = len(details["posts"])
@@ -164,6 +169,7 @@ def _check_via_perplexity(brand_name: str) -> tuple[float, dict] | None:
 
 
 # ── Strategy 2: Reddit direct API ────────────────────────────────────────────
+
 
 def _get_oauth_token() -> str | None:
     if not REDDIT_CLIENT_ID or not REDDIT_CLIENT_SECRET:
@@ -200,8 +206,13 @@ def _check_via_direct_api(brand_name: str) -> tuple[float, dict] | None:
         try:
             resp = requests.get(url, params=params, headers=headers, timeout=15)
             if resp.status_code in (429, 503, 502):
-                wait = (2 ** attempt) + random.uniform(0.5, 1.5)
-                logger.warning("Reddit returned %s on attempt %d/3, retrying in %.1fs", resp.status_code, attempt + 1, wait)
+                wait = (2**attempt) + random.uniform(0.5, 1.5)
+                logger.warning(
+                    "Reddit returned %s on attempt %d/3, retrying in %.1fs",
+                    resp.status_code,
+                    attempt + 1,
+                    wait,
+                )
                 time.sleep(wait)
                 continue
             resp.raise_for_status()
@@ -210,7 +221,7 @@ def _check_via_direct_api(brand_name: str) -> tuple[float, dict] | None:
         except requests.exceptions.RequestException as exc:
             logger.warning("Reddit API attempt %d failed: %s", attempt + 1, exc)
             if attempt < 2:
-                time.sleep((2 ** attempt) + random.uniform(0.5, 1.5))
+                time.sleep((2**attempt) + random.uniform(0.5, 1.5))
 
     if not data:
         return None
@@ -239,13 +250,15 @@ def _check_via_direct_api(brand_name: str) -> tuple[float, dict] | None:
         total_upvotes += ups
         total_comments += num_comments
 
-        details["posts"].append({
-            "title": title[:200],
-            "subreddit": subreddit,
-            "upvotes": ups,
-            "comments": num_comments,
-            "url": f"https://reddit.com{p.get('permalink', '')}",
-        })
+        details["posts"].append(
+            {
+                "title": title[:200],
+                "subreddit": subreddit,
+                "upvotes": ups,
+                "comments": num_comments,
+                "url": f"https://reddit.com{p.get('permalink', '')}",
+            }
+        )
 
     details["subreddits"] = sorted(subreddits_set)
     details["total_mentions"] = len(details["posts"])
@@ -260,71 +273,28 @@ def _check_via_direct_api(brand_name: str) -> tuple[float, dict] | None:
     return _compute_score(details), details
 
 
-# ── Strategy 3: LLM estimation ───────────────────────────────────────────────
+# ── No data: say so ──────────────────────────────────────────────────────────
 
-def _llm_estimation(brand_name: str) -> tuple[float, dict]:
-    """Last resort: ask an LLM to estimate Reddit presence from its training data."""
-    details = dict(_EMPTY_DETAILS)
-    details["method"] = "llm_estimation"
 
-    try:
-        from core.llm.client import ask_llm, is_available
-        if not is_available():
-            return 10.0, {**details, "error": "Reddit data temporarily unavailable."}
+def _unavailable() -> tuple[float, dict]:
+    """Neither source answered. Unknown earns no points and is labelled, never estimated.
 
-        prompt = (
-            f"Based on your knowledge, estimate the Reddit presence of the brand '{brand_name}'.\n\n"
-            f"Reply with ONLY valid JSON:\n"
-            f'{{\n'
-            f'  "estimated_mentions": 0,\n'
-            f'  "estimated_upvotes": 0,\n'
-            f'  "estimated_comments": 0,\n'
-            f'  "subreddits": [],\n'
-            f'  "sentiment": {{"positive": 0, "negative": 0, "neutral": 0}}\n'
-            f'}}'
-        )
-
-        response = ask_llm(prompt, preferred_provider="gemini", max_tokens=512, purpose="Reddit LLM Estimation")
-        match = re.search(r"\{.*\}", response, re.DOTALL)
-        if match:
-            d = json.loads(match.group())
-            mentions = max(0, int(d.get("estimated_mentions", 0)))
-            upvotes = max(0, int(d.get("estimated_upvotes", 0)))
-            comments = max(0, int(d.get("estimated_comments", 0)))
-            subreddits = [str(s).lstrip("r/").strip() for s in d.get("subreddits", [])[:10] if s]
-            sent = d.get("sentiment", {})
-
-            details["total_mentions"] = mentions
-            details["total_upvotes"] = upvotes
-            details["total_comments"] = comments
-            details["subreddits"] = subreddits
-
-            total_s = max(1, sent.get("positive", 0) + sent.get("negative", 0) + sent.get("neutral", 0))
-            modifier = round((sent.get("positive", 0) / total_s - sent.get("negative", 0) / total_s) * 15, 1)
-            details["sentiment"] = {
-                "positive": sent.get("positive", 0),
-                "negative": sent.get("negative", 0),
-                "neutral": sent.get("neutral", 0),
-                "modifier": modifier,
-            }
-
-            return _compute_score(details), details
-
-    except Exception as exc:
-        logger.warning("LLM Reddit estimation failed: %s", exc)
-
-    return 10.0, {**details, "error": "Reddit data temporarily unavailable."}
+    (This used to ask an LLM to guess mention/upvote counts from training data and score
+    the guess as if it were measured.)
+    """
+    return 0.0, {**_EMPTY_DETAILS, "method": "unavailable", "error": "Reddit data temporarily unavailable."}
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
 
+
 def check_reddit(brand_name: str) -> tuple[float, dict]:
     """
-    Check Reddit mentions for a brand. Tries three strategies in order:
+    Check Reddit mentions for a brand. Tries two sources in order:
     1. Perplexity Sonar (real-time web search — no Reddit auth required)
     2. Reddit API (OAuth if credentials set, public JSON otherwise)
-    3. LLM estimation (training-data knowledge)
 
+    When neither answers, the result is "unavailable" with no points.
     Returns (score 0–100, details_dict).
     """
     if not brand_name.lower().strip():
@@ -338,4 +308,4 @@ def check_reddit(brand_name: str) -> tuple[float, dict]:
     if result is not None:
         return result
 
-    return _llm_estimation(brand_name)
+    return _unavailable()

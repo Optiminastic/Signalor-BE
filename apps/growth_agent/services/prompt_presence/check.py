@@ -1,8 +1,8 @@
 """
 Prompt presence: for each prompt the brand tracks, where it's being discussed
-(Google, Reddit, LinkedIn, X) and whether the brand already shows up there.
+(Google, Reddit, LinkedIn, X, Quora) and whether the brand already shows up there.
 
-Weekly, and on request at most hourly. Each prompt costs 4 Google searches, so
+Weekly, and on request at most hourly. Each prompt costs 5 Google searches, so
 at most ``MAX_PROMPTS`` prompts are checked. The week's rows replace any earlier
 rows for the same week, so a re-run never double counts.
 """
@@ -35,8 +35,13 @@ PLATFORMS = [p.value for p in PromptPresence.Platform]
 
 def tracked_prompts(program: GrowthProgram) -> list[str]:
     """The brand's tracked prompts from its newest analysis that has any (they carry over between runs)."""
+    return tracked_prompts_for(program.organization)
+
+
+def tracked_prompts_for(organization) -> list[str]:
+    """``tracked_prompts`` for a brand that may not have started Agent mode."""
     track = (
-        PromptTrack.objects.filter(analysis_run__organization=program.organization, deleted_at__isnull=True)
+        PromptTrack.objects.filter(analysis_run__organization=organization, deleted_at__isnull=True)
         .select_related("analysis_run")
         .order_by("-analysis_run__created_at", "id")
         .first()

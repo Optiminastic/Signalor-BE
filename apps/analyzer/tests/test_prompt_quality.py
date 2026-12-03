@@ -75,9 +75,7 @@ class TemplateContractTests(SimpleTestCase):
 
         import apps.analyzer.prompts as pkg
 
-        return (
-            Path(pkg.__file__).parent / "templates" / "brand_prompts" / "v1.j2"
-        ).read_text()
+        return (Path(pkg.__file__).parent / "templates" / "brand_prompts" / "v1.j2").read_text()
 
     def test_it_forbids_the_brand_name(self):
         t = self._template()
@@ -118,3 +116,14 @@ class FallbackTests(SimpleTestCase):
         for p in out:
             with self.subTest(prompt=p):
                 self.assertNotIn(BRAND.lower(), p.lower())
+
+    def test_no_category_means_no_placeholder_prompts(self):
+        """Regression: an unknown industry produced "best tools in this category" prompts."""
+        from unittest.mock import patch
+
+        from apps.analyzer.pipeline import prompt_tracker
+
+        with patch.object(prompt_tracker, "ask_structured", return_value=None, create=True):
+            with patch("core.llm.structured.ask_structured", return_value=None):
+                out = prompt_tracker.generate_brand_prompts(brand_name=BRAND, brand_url="https://signalor.ai")
+        self.assertEqual(out, [])
