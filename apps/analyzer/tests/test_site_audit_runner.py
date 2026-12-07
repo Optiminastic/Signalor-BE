@@ -103,6 +103,16 @@ class RunnerTests(TestCase):
         cites = PromptCitation.objects.filter(prompt_result=results["chatgpt"]).order_by("position")
         self.assertEqual([(c.domain, c.is_brand) for c in cites], [("acme.com", True), ("dev.to", False)])
 
+    def test_codoseo_crawl_is_stored_and_served_apart_from_the_overview(self):
+        self._run(FakeClient())
+        self.assertEqual(len(self.run.site_audit["details"]["codoseo"]["pages"]), 2)
+        client = APIClient()
+        overview = client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/").data["overview"]
+        self.assertNotIn("details", overview)
+        crawl = client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/codoseo/").data["codoseo"]
+        self.assertEqual(crawl["checks"]["h1_missing"]["severity"], "warning")
+        self.assertEqual(client.get("/api/analyzer/runs/s/nope123/site-audit/codoseo/").status_code, 404)
+
     def test_issues_become_actions_through_action_sync(self):
         self._run(FakeClient())
         created, _total = materialize_run_actions(self.run, OWNER)

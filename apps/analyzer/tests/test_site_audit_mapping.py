@@ -215,3 +215,25 @@ class PromptAnswersTests(SimpleTestCase):
     def test_intent_mapping(self):
         self.assertEqual(mapping._intent("comparisons"), "transactional")
         self.assertEqual(mapping._intent("use cases"), "informational")
+
+
+class CodoseoDetailTests(SimpleTestCase):
+    def test_keeps_score_checks_and_page_fields(self):
+        job = {
+            **JOB,
+            "codoseo": {
+                **JOB["codoseo"],
+                "report": {"health_score": 96, "checks_passed": 37, "checks_total": 44, "x": 1},
+            },
+        }
+        d = mapping.codoseo_detail(job)
+        self.assertEqual(d["report"], {"health_score": 96, "checks_passed": 37, "checks_total": 44})
+        self.assertEqual(
+            d["checks"]["http4xx"],
+            {"title": "Page returns a 4xx error", "severity": "critical", "category": "Response"},
+        )
+        self.assertEqual([p["url"] for p in d["pages"]], ["https://x.com/", "https://x.com/a"])
+        self.assertEqual(d["pages"][1]["issues"], ["h1_missing", "http4xx"])
+
+    def test_none_when_codoseo_did_not_finish(self):
+        self.assertIsNone(mapping.codoseo_detail({**JOB, "codoseo": {"status": "error"}}))

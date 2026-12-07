@@ -75,7 +75,8 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
     save_prompts(run, snap)  # after competitors: citations are classified against them
     overview = mapping.overview(snap)
     save_score(run, overview)
-    run.site_audit = overview
+    # Full engine results ride along under "details"; the Overview endpoint leaves them out.
+    run.site_audit = {**overview, "details": mapping.details(snap)}
     if not run.brand_name and overview.get("brand"):
         run.brand_name = overview["brand"][:255]
     run.llm_cost_usd = _prompts_cost(snap)

@@ -331,6 +331,37 @@ def overview(job: dict) -> dict:
     }
 
 
+# Per-page fields the Site audit tab shows (CodoSEO's own names).
+CODOSEO_PAGE_FIELDS = (
+    "url", "status", "error", "indexability", "content_type", "depth", "in_sitemap", "response_ms",
+    "size_bytes", "inlinks", "redirect_target", "title", "meta_description", "h1", "canonical",
+    "word_count", "issues",
+)  # fmt: skip
+CODOSEO_REPORT_FIELDS = ("health_score", "checks_passed", "checks_total")
+
+
+def codoseo_detail(job: dict) -> dict | None:
+    """CodoSEO's crawl for the Website > Site audit tab: score, its checks and every page."""
+    part = job.get("codoseo") or {}
+    if part.get("status") != "done":
+        return None
+    report = part.get("report") or {}
+    checks = {
+        cid: {k: c.get(k) for k in ("title", "severity", "category")}
+        for cid, c in (part.get("checks") or {}).items()
+    }
+    return {
+        "report": {k: report.get(k) for k in CODOSEO_REPORT_FIELDS},
+        "checks": checks,
+        "pages": [{k: p.get(k) for k in CODOSEO_PAGE_FIELDS} for p in part.get("pages") or []],
+    }
+
+
+def details(job: dict) -> dict:
+    """Engine results the tabs show in full; kept apart from the Overview so its polling stays small."""
+    return {"codoseo": codoseo_detail(job)}
+
+
 def progress(job: dict) -> tuple[int, str]:
     """Run progress (0-100) and the phase line, e.g. "Running Lighthouse, Prompts"."""
     running = [
