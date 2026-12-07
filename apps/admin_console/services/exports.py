@@ -251,6 +251,55 @@ def ai_usage(params) -> tuple[list[str], Iterable[list]]:
     )
 
 
+def backlinks(params) -> tuple[list[str], Iterable[list]]:
+    from ..selectors import backlinks as sel
+
+    qs = sel.domains_queryset(
+        vendor=params.get("vendor", "")[:40],
+        q=params.get("q", "").strip()[:200],
+        link_type=params.get("link_type", "")[:20],
+        sort=params.get("sort", "margin"),
+        descending=params.get("order", "desc") != "asc",
+    )
+    header = [
+        "vendor",
+        "domain",
+        "link_type",
+        "domain_authority",
+        "domain_rank",
+        "monthly_traffic",
+        "do_follow",
+        "currency",
+        "wholesale",
+        "retail",
+        "margin",
+        "margin_pct",
+        "lead_time_days",
+        "paid_orders",
+        "last_seen_at",
+    ]
+    return header, (
+        [
+            r["vendor"],
+            r["domain"],
+            r["link_type_label"],
+            r["domain_authority"],
+            r["domain_rank"],
+            r["monthly_traffic"],
+            r["do_follow"],
+            r["currency"],
+            r["wholesale"],
+            r["retail"],
+            r["margin"],
+            r["margin_pct"],
+            r["lead_time_days"],
+            r["orders"],
+            r["last_seen_at"],
+        ]
+        for r in (sel.domain_row(d) for d in qs.iterator(chunk_size=500))
+    )
+
+
 def _window(params, key: str, allowed: tuple[int, ...], default: int) -> int:
     try:
         value = int(params.get(key, default))
@@ -266,4 +315,5 @@ DATASETS: dict[str, Callable] = {
     "costs": costs,
     "blocks": blocks,
     "ai-usage": ai_usage,
+    "backlinks": backlinks,
 }

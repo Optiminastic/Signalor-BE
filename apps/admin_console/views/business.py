@@ -144,3 +144,43 @@ class AIUsageAccountView(ConsoleAPIView):
             request=request,
         )
         return Response(ai_usage.account(email, days))
+
+
+class BacklinksView(ConsoleAPIView):
+    """GET /api/admin/backlinks/?days=30|90|365 : vendors, totals, stuck and recent orders."""
+
+    def get(self, request):
+        from ..selectors import backlinks
+
+        days = parse_window(request.query_params, "days", backlinks.WINDOWS, 90)
+        return Response(backlinks.overview(days))
+
+
+class BacklinkDomainsView(ConsoleAPIView):
+    """GET /api/admin/backlinks/domains/?vendor=&q=&link_type=&sort=&order=&page=&page_size="""
+
+    def get(self, request):
+        from ..selectors import backlinks
+        from .base import parse_page
+
+        p = request.query_params
+        page, size = parse_page(p)
+        qs = backlinks.domains_queryset(
+            vendor=p.get("vendor", "")[:40],
+            q=p.get("q", "").strip()[:200],
+            link_type=p.get("link_type", "")[:20],
+            sort=p.get("sort", "margin"),
+            descending=p.get("order", "desc") != "asc",
+        )
+        count = qs.count()
+        start = (page - 1) * size
+        return Response(
+            {
+                "count": count,
+                "page": page,
+                "page_size": size,
+                "results": [backlinks.domain_row(d) for d in qs[start : start + size]],
+                "vendors": backlinks.vendor_options(),
+                "link_types": backlinks.link_type_options(),
+            }
+        )
