@@ -136,7 +136,7 @@ from .views import (
     WeeklyTestEmailView,
     WorkerHealthView,
 )
-from .views.site_audit import SiteAuditCodoseoView, SiteAuditOverviewView
+from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 
 app_name = "analyzer"
 
@@ -451,7 +451,9 @@ urlpatterns = [
         name="content-raw-files-upsert",
     ),
     path(
-        "runs/s/<str:slug>/site-audit/codoseo/", SiteAuditCodoseoView.as_view(), name="run-site-audit-codoseo"
+        "runs/s/<str:slug>/site-audit/<str:engine>/",
+        SiteAuditDetailView.as_view(),
+        name="run-site-audit-detail",
     ),
     path("runs/s/<str:slug>/site-audit/", SiteAuditOverviewView.as_view(), name="run-site-audit"),
     path("runs/s/<str:slug>/", AnalysisRunBySlugView.as_view(), name="run-by-slug"),

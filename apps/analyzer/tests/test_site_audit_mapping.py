@@ -249,3 +249,58 @@ class CodoseoDetailTests(SimpleTestCase):
 
     def test_none_when_codoseo_did_not_finish(self):
         self.assertIsNone(mapping.codoseo_detail({**JOB, "codoseo": {"status": "error"}}))
+
+
+GEO_REPORT = {
+    "url": "https://x.com",
+    "score": 78,
+    "band": "good",
+    "score_breakdown": {"robots": 14, "llms": 5, "schema": 0, "negative_penalty": -3, "brand_entity": -1},
+    "score_max": {"robots": 14, "llms": 6, "schema": 14, "brand_entity": 12},
+    "cdn_check": {
+        "bot_results": [
+            {"bot": "GPTBot", "status": 200, "blocked": False, "challenge_detected": False},
+            {"bot": "ClaudeBot", "status": 403, "blocked": True, "challenge_detected": True},
+        ]
+    },
+    "checks": {
+        "robots_txt": {"details": {"found": True, "bots_allowed": ["GPTBot"], "bots_blocked": ["ClaudeBot"]}},
+        "llms_txt": {
+            "details": {
+                "found": True,
+                "sections_count": 11,
+                "links_count": 112,
+                "word_count": 1610,
+                "has_full": False,
+                "validation_warnings": [],
+            }
+        },
+    },
+    "recommendations": ["Add Organization schema"],
+}
+
+
+class GeoDetailTests(SimpleTestCase):
+    def test_ai_readiness_score_parts_bots_llms_and_fixes(self):
+        d = mapping.geo_detail({"geo": {"status": "done", "report": GEO_REPORT}})
+        self.assertEqual((d["score"], d["band"]), (78, "good"))
+        # Parts in display order, only those with a maximum; negative points shown as 0.
+        self.assertEqual(
+            d["parts"],
+            [
+                {"key": "robots", "points": 14, "max": 14},
+                {"key": "llms", "points": 5, "max": 6},
+                {"key": "schema", "points": 0, "max": 14},
+                {"key": "brand_entity", "points": 0, "max": 12},
+            ],
+        )
+        self.assertEqual(
+            d["bots"][1], {"bot": "ClaudeBot", "status": 403, "blocked": True, "challenge": True}
+        )
+        self.assertEqual(d["robots"]["bots_blocked"], ["ClaudeBot"])
+        self.assertEqual(d["robots"]["bots_missing"], [])
+        self.assertEqual(d["llms_txt"]["sections_count"], 11)
+        self.assertEqual(d["recommendations"], ["Add Organization schema"])
+
+    def test_none_when_geo_did_not_finish(self):
+        self.assertIsNone(mapping.geo_detail({"geo": {"status": "error"}}))

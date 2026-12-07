@@ -53,19 +53,26 @@ class SiteAuditOverviewView(APIView):
         )
 
 
-class SiteAuditCodoseoView(APIView):
-    """GET runs/s/<slug>/site-audit/codoseo/: CodoSEO's crawl for Website > Site audit.
+# Engines whose full results have their own endpoint: runs/s/<slug>/site-audit/<engine>/.
+DETAIL_ENGINES = ("codoseo", "geo")
 
-    Same access rule as the Overview above. `codoseo` is null when the run did not use the
-    Site Audit or CodoSEO did not finish.
+
+class SiteAuditDetailView(APIView):
+    """GET runs/s/<slug>/site-audit/<engine>/: one engine's full results for its tab.
+
+    codoseo: the crawl for Website > Health. geo: AI readiness for Website > Crawlers.
+    Same access rule as the Overview above. The value is null when the run did not use the
+    Site Audit or that engine did not finish.
     """
 
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
 
-    def get(self, request, slug: str) -> Response:
+    def get(self, request, slug: str, engine: str) -> Response:
+        if engine not in DETAIL_ENGINES:
+            return Response({"error": "Not found."}, status=status.HTTP_404_NOT_FOUND)
         run = AnalysisRun.objects.filter(slug=slug).only("site_audit").first()
         if run is None:
             return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
         details = (run.site_audit or {}).get("details") or {}
-        return Response({"codoseo": details.get("codoseo")})
+        return Response({engine: details.get(engine)})

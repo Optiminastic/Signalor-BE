@@ -358,9 +358,72 @@ def codoseo_detail(job: dict) -> dict | None:
     }
 
 
+# GEO Optimizer score parts, in the order the AI readiness card shows them.
+GEO_PARTS = (
+    "robots",
+    "llms",
+    "schema",
+    "meta",
+    "content",
+    "signals",
+    "ai_discovery",
+    "brand_entity",
+    "google_ai",
+)
+GEO_MAX_RECOMMENDATIONS = 10
+ROBOTS_BOT_LISTS = ("bots_allowed", "bots_blocked", "bots_partial", "bots_missing")
+
+
+def _geo_bots(report: dict) -> list[dict]:
+    """Each AI crawler fetched live as itself: HTTP status, blocked, bot challenge."""
+    return [
+        {
+            "bot": b.get("bot"),
+            "status": b.get("status"),
+            "blocked": bool(b.get("blocked")),
+            "challenge": bool(b.get("challenge_detected")),
+        }
+        for b in (report.get("cdn_check") or {}).get("bot_results") or []
+        if b.get("bot")
+    ]
+
+
+def _geo_llms(report: dict) -> dict:
+    d = ((report.get("checks") or {}).get("llms_txt") or {}).get("details") or {}
+    return {
+        k: d.get(k)
+        for k in ("found", "sections_count", "links_count", "word_count", "has_full", "validation_warnings")
+    }
+
+
+def geo_detail(job: dict) -> dict | None:
+    """GEO Optimizer's AI readiness for Website > Crawlers: score, parts, AI crawlers, llms.txt, fixes."""
+    part = job.get("geo") or {}
+    report = part.get("report") or {}
+    if part.get("status") != "done" or not report:
+        return None
+    breakdown, maxes = report.get("score_breakdown") or {}, report.get("score_max") or {}
+    robots = ((report.get("checks") or {}).get("robots_txt") or {}).get("details") or {}
+    return {
+        "score": report.get("score"),
+        "band": report.get("band"),
+        "url": report.get("url"),
+        "parts": [
+            {"key": k, "points": max(0, breakdown.get(k) or 0), "max": maxes[k]}
+            for k in GEO_PARTS
+            if maxes.get(k)
+        ],
+        "bots": _geo_bots(report),
+        "robots": {k: list(robots.get(k) or []) for k in ROBOTS_BOT_LISTS}
+        | {"found": bool(robots.get("found"))},
+        "llms_txt": _geo_llms(report),
+        "recommendations": [str(r) for r in (report.get("recommendations") or [])[:GEO_MAX_RECOMMENDATIONS]],
+    }
+
+
 def details(job: dict) -> dict:
     """Engine results the tabs show in full; kept apart from the Overview so its polling stays small."""
-    return {"codoseo": codoseo_detail(job)}
+    return {"codoseo": codoseo_detail(job), "geo": geo_detail(job)}
 
 
 def progress(job: dict) -> tuple[int, str]:

@@ -112,6 +112,11 @@ class RunnerTests(TestCase):
         crawl = client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/codoseo/").data["codoseo"]
         self.assertEqual(crawl["checks"]["h1_missing"]["severity"], "warning")
         self.assertEqual(client.get("/api/analyzer/runs/s/nope123/site-audit/codoseo/").status_code, 404)
+        geo = client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/geo/").data
+        self.assertIn("geo", geo)  # the fixture's GEO report has no score parts, but the key is served
+        self.assertEqual(
+            client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/llm_logs/").status_code, 404
+        )
 
     def test_issues_become_actions_through_action_sync(self):
         self._run(FakeClient())
