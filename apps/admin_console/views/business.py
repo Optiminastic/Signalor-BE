@@ -157,20 +157,26 @@ class BacklinksView(ConsoleAPIView):
 
 
 class BacklinkDomainsView(ConsoleAPIView):
-    """GET /api/admin/backlinks/domains/?vendor=&q=&link_type=&sort=&order=&page=&page_size="""
+    """GET /api/admin/backlinks/domains/?vendor=&q=&link_type=&country=&niche=&follow=&sort=&order=&page=&page_size="""
 
     def get(self, request):
         from ..selectors import backlinks
+        from ..services import backlink_metrics
         from .base import parse_page
 
         p = request.query_params
         page, size = parse_page(p)
+        vendor = p.get("vendor", "")[:40]
+        order = p.get("order", "")
         qs = backlinks.domains_queryset(
-            vendor=p.get("vendor", "")[:40],
+            vendor=vendor,
             q=p.get("q", "").strip()[:200],
             link_type=p.get("link_type", "")[:20],
-            sort=p.get("sort", "margin"),
-            descending=p.get("order", "desc") != "asc",
+            country=p.get("country", "").strip()[:8],
+            niche=p.get("niche", "").strip()[:40],
+            follow=p.get("follow", "")[:10],
+            sort=p.get("sort", "margin")[:20],
+            descending=None if order not in ("asc", "desc") else order == "desc",
         )
         count = qs.count()
         start = (page - 1) * size
@@ -182,5 +188,100 @@ class BacklinkDomainsView(ConsoleAPIView):
                 "results": [backlinks.domain_row(d) for d in qs[start : start + size]],
                 "vendors": backlinks.vendor_options(),
                 "link_types": backlinks.link_type_options(),
+                **backlinks.facet_options(vendor),
+                "metrics": {
+                    **backlink_metrics.coverage(vendor),
+                    "configured": backlink_metrics.is_configured(),
+                    "running": backlink_metrics.is_running(),
+                    "last_run": backlink_metrics.last_run(),
+                    "per_run": backlink_metrics.MAX_PER_RUN,
+                },
             }
         )
+
+
+class BacklinkMetricsRefreshView(ConsoleAPIView):
+    """POST /api/admin/backlinks/metrics/refresh/ {vendor?}
+
+    Starts a background DataForSEO lookup for catalog domains with no data or
+    data older than 7 days. Paid calls, so it is action-throttled and audited.
+    """
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def post(self, request):
+        from rest_framework import status
+
+        from apps.analyzer.models.backlinks import BacklinkProvider
+
+        from ..services import audit, backlink_metrics
+
+        vendor = str(request.data.get("vendor") or "")[:40]
+        if vendor and not BacklinkProvider.objects.filter(slug=vendor).exists():
+            raise ValidationError("Unknown vendor.")
+        actor = request.user.email or request.user.get_username()
+        try:
+            started = backlink_metrics.start_refresh(vendor=vendor, actor=actor)
+        except backlink_metrics.MetricsNotConfigured as exc:
+            return Response({"detail": str(exc), "code": "not_configured"}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
+        except backlink_metrics.MetricsBusy as exc:
+            return Response({"detail": str(exc), "code": "busy"}, status=status.HTTP_409_CONFLICT)
+        audit.record(
+            actor_email=actor,
+            action="backlink_metrics_refreshed",
+            target=vendor or "all vendors",
+            detail=started,
+            request=request,
+        )
+        return Response(started, status=status.HTTP_202_ACCEPTED)
+
+
+class BacklinkVendorCreateView(ConsoleAPIView):
+    """POST /api/admin/backlinks/vendors/ {display_name, homepage_url?, notes?, domains?: [...]}
+
+    The vendor is created switched off (hidden from customers): see
+    ``services.backlink_catalog`` for why.
+    """
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def post(self, request):
+        from rest_framework import status
+
+        from ..serializers import BacklinkVendorRequestSerializer, first_error
+        from ..services import backlink_catalog
+
+        body = BacklinkVendorRequestSerializer(data=request.data)
+        if not body.is_valid():
+            raise ValidationError(first_error(body.errors))
+        actor = request.user.email or request.user.get_username()
+        result = backlink_catalog.create_vendor(body.validated_data, actor=actor, request=request)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+
+class BacklinkDomainCreateView(ConsoleAPIView):
+    """POST /api/admin/backlinks/vendors/<slug>/domains/ {domain, link_type, wholesale, retail, ...}"""
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def post(self, request, slug: str):
+        from rest_framework import status
+
+        from ..serializers import BacklinkDomainRequestSerializer, first_error
+        from ..services import backlink_catalog
+
+        body = BacklinkDomainRequestSerializer(data=request.data)
+        if not body.is_valid():
+            raise ValidationError(first_error(body.errors))
+        actor = request.user.email or request.user.get_username()
+        result = backlink_catalog.add_domain(slug[:40], body.validated_data, actor=actor, request=request)
+        return Response(result, status=status.HTTP_201_CREATED)

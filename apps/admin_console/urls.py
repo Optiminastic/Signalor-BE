@@ -11,7 +11,10 @@ from .views.team import (
 )
 from .views.business import (
     AIUsageAccountView,
+    BacklinkDomainCreateView,
     BacklinkDomainsView,
+    BacklinkVendorCreateView,
+    BacklinkMetricsRefreshView,
     BacklinksView,
     AIUsageView,
     CostsView,
@@ -82,6 +85,9 @@ urlpatterns = [
     path("ai-usage/<str:email>/", AIUsageAccountView.as_view(), name="ai-usage-account"),
     path("backlinks/", BacklinksView.as_view(), name="backlinks"),
     path("backlinks/domains/", BacklinkDomainsView.as_view(), name="backlink-domains"),
+    path("backlinks/vendors/", BacklinkVendorCreateView.as_view(), name="backlink-vendor-create"),
+    path("backlinks/vendors/<slug:slug>/domains/", BacklinkDomainCreateView.as_view(), name="backlink-domain-create"),
+    path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),
     path("referrals/", ReferralsView.as_view(), name="referrals"),
     path("alerts/", AlertListView.as_view(), name="alerts"),

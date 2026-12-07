@@ -15,10 +15,13 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import timedelta
 
-from django.db.models import Count, F, Max, Min, Q
+from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, IntegerField, Max, Min, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce, Concat, Lower, NullIf, Replace
 from django.utils import timezone
 
-from apps.analyzer.models.backlinks import BacklinkOrder, BacklinkProduct, BacklinkProvider
+from apps.analyzer.models import PromptCitation
+from apps.analyzer.models.backlinks import BacklinkOrder, BacklinkProduct, BacklinkProvider, BacklinkSnapshot
+from apps.analyzer.services.backlink_authority import SNAPSHOT_TTL
 
 from .money import fx_rates, to_gbp
 
@@ -44,7 +47,14 @@ DOMAIN_SORTS = {
     "traffic": "monthly_traffic",
     "lead_time": "lead_time_days",
     "orders": "order_count",
+    "dr": "domain_rank",
+    "referring_domains": "snap_rd",
+    "ai_citations": "ai_citations",
+    "value": "cost_per_da",
 }
+# Sorts whose natural reading is smallest first (cheapest per DA point, A to Z).
+ASCENDING_SORTS = {"value", "domain"}
+FOLLOW_FILTERS = {"dofollow": True, "nofollow": False}
 
 
 def _money(cents: int | None) -> float | None:
@@ -139,6 +149,9 @@ def overview(days: int = 90) -> dict:
         if _is_stuck(o, now):
             stuck.append(_order_row(o, now))
 
+    from apps.integrations.services.backlink_providers import all_provider_slugs
+
+    integrated = set(all_provider_slugs())
     vendors = []
     for p in BacklinkProvider.objects.all():
         c = catalog.get(p.pk, {})
@@ -149,6 +162,8 @@ def overview(days: int = 90) -> dict:
                 "slug": p.slug,
                 "name": p.display_name,
                 "enabled": p.is_enabled,
+                # Customer orders go through a vendor integration; without one the vendor must stay off.
+                "integrated": p.slug in integrated,
                 "homepage_url": p.homepage_url,
                 "domains": c.get("domains", 0),
                 "currency": currency_of.get(p.pk, "USD"),
@@ -197,10 +212,50 @@ def overview(days: int = 90) -> dict:
     }
 
 
-def domains_queryset(*, vendor: str = "", q: str = "", link_type: str = "", sort: str = "margin", descending: bool = True):
+def _normalised_domain():
+    """Lowercase, without a leading ``www.``: the key BacklinkSnapshot uses."""
+    return Replace(Lower("domain"), Value("www."), Value(""))
+
+
+def _with_niche(qs, niche: str):
+    """Products tagged ``niche``. Done in Python: JSON containment isn't portable."""
+    niche = niche.strip().lower()
+    ids = [pk for pk, tags in qs.values_list("pk", "niche_tags") if niche in {str(t).lower() for t in (tags or [])}]
+    return qs.filter(pk__in=ids)
+
+
+def domains_queryset(
+    *,
+    vendor: str = "",
+    q: str = "",
+    link_type: str = "",
+    country: str = "",
+    niche: str = "",
+    follow: str = "",
+    sort: str = "margin",
+    descending: bool | None = None,
+):
+    snap = BacklinkSnapshot.objects.filter(domain=OuterRef("norm_domain"))
+    cited = (
+        PromptCitation.objects.filter(
+            Q(domain=OuterRef("norm_domain")) | Q(domain=Concat(Value("www."), OuterRef("norm_domain")))
+        )
+        .order_by()
+        .annotate(n=Func(F("pk"), function="COUNT"))
+        .values("n")
+    )
     qs = BacklinkProduct.objects.select_related("provider").annotate(
+        norm_domain=_normalised_domain(),
         margin_cents=F("retail_price_cents") - F("wholesale_price_cents"),
         order_count=Count("orders", filter=Q(orders__status__in=SPEND_STATUSES)),
+        snap_rd=Subquery(snap.values("referring_domains")[:1], output_field=IntegerField()),
+        snap_backlinks=Subquery(snap.values("backlinks")[:1], output_field=IntegerField()),
+        snap_rank=Subquery(snap.values("rank")[:1], output_field=IntegerField()),
+        snap_at=Subquery(snap.values("fetched_at")[:1]),
+        ai_citations=Coalesce(Subquery(cited, output_field=IntegerField()), 0),
+        cost_per_da=ExpressionWrapper(
+            F("wholesale_price_cents") * 1.0 / NullIf(F("domain_authority"), 0), output_field=FloatField()
+        ),
     )
     if vendor:
         qs = qs.filter(provider__slug=vendor)
@@ -208,7 +263,16 @@ def domains_queryset(*, vendor: str = "", q: str = "", link_type: str = "", sort
         qs = qs.filter(Q(domain__icontains=q) | Q(title__icontains=q))
     if link_type in BacklinkProduct.LinkType.values:
         qs = qs.filter(link_type=link_type)
-    field = DOMAIN_SORTS.get(sort, "margin_cents")
+    if country:
+        qs = qs.filter(country__iexact=country)
+    if follow in FOLLOW_FILTERS:
+        qs = qs.filter(do_follow=FOLLOW_FILTERS[follow])
+    if niche:
+        qs = _with_niche(qs, niche)
+    key = sort if sort in DOMAIN_SORTS else "margin"
+    if descending is None:
+        descending = key not in ASCENDING_SORTS
+    field = DOMAIN_SORTS[key]
     ordering = F(field).desc(nulls_last=True) if descending else F(field).asc(nulls_last=True)
     return qs.order_by(ordering, "domain", "pk")
 
@@ -236,7 +300,25 @@ def domain_row(p: BacklinkProduct) -> dict:
         "currency": p.currency,
         "lead_time_days": p.lead_time_days,
         "orders": getattr(p, "order_count", 0),
+        "niche_tags": [str(t) for t in (p.niche_tags or [])][:6],
+        "cost_per_da": _money(round(p.wholesale_price_cents / p.domain_authority)) if p.domain_authority else None,
+        "ai_citations": getattr(p, "ai_citations", 0) or 0,
+        "strength": _strength(p),
         "last_seen_at": p.last_seen_at,
+    }
+
+
+def _strength(p: BacklinkProduct) -> dict | None:
+    """DataForSEO's independent numbers for the domain, if we have them."""
+    fetched = getattr(p, "snap_at", None)
+    if fetched is None:
+        return None
+    return {
+        "referring_domains": p.snap_rd or 0,
+        "backlinks": p.snap_backlinks or 0,
+        "rank": p.snap_rank or 0,
+        "fetched_at": fetched,
+        "stale": fetched < timezone.now() - SNAPSHOT_TTL,
     }
 
 
@@ -246,3 +328,20 @@ def vendor_options() -> list[dict]:
 
 def link_type_options() -> list[dict]:
     return [{"value": v, "label": label} for v, label in BacklinkProduct.LinkType.choices]
+
+
+def facet_options(vendor: str = "") -> dict:
+    """Countries and niches present in the (vendor's) catalog, for the filters."""
+    qs = BacklinkProduct.objects.all()
+    if vendor:
+        qs = qs.filter(provider__slug=vendor)
+    countries: set[str] = set()
+    niches: set[str] = set()
+    for country, tags in qs.values_list("country", "niche_tags"):
+        if country:
+            countries.add(country.upper())
+        niches.update(str(t).lower() for t in (tags or []) if t)
+    return {
+        "countries": [{"value": c, "label": c} for c in sorted(countries)],
+        "niches": [{"value": n, "label": n.capitalize()} for n in sorted(niches)],
+    }

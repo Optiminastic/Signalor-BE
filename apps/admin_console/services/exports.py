@@ -258,8 +258,11 @@ def backlinks(params) -> tuple[list[str], Iterable[list]]:
         vendor=params.get("vendor", "")[:40],
         q=params.get("q", "").strip()[:200],
         link_type=params.get("link_type", "")[:20],
-        sort=params.get("sort", "margin"),
-        descending=params.get("order", "desc") != "asc",
+        country=params.get("country", "").strip()[:8],
+        niche=params.get("niche", "").strip()[:40],
+        follow=params.get("follow", "")[:10],
+        sort=params.get("sort", "margin")[:20],
+        descending=None if params.get("order") not in ("asc", "desc") else params.get("order") == "desc",
     )
     header = [
         "vendor",
@@ -276,6 +279,14 @@ def backlinks(params) -> tuple[list[str], Iterable[list]]:
         "margin_pct",
         "lead_time_days",
         "paid_orders",
+        "country",
+        "niches",
+        "cost_per_da",
+        "referring_domains",
+        "backlinks",
+        "dataforseo_rank",
+        "dataforseo_checked_at",
+        "ai_citations",
         "last_seen_at",
     ]
     return header, (
@@ -294,6 +305,15 @@ def backlinks(params) -> tuple[list[str], Iterable[list]]:
             r["margin_pct"],
             r["lead_time_days"],
             r["orders"],
+            r["country"],
+            "; ".join(r["niche_tags"]),
+            r["cost_per_da"],
+            *(
+                (r["strength"]["referring_domains"], r["strength"]["backlinks"], r["strength"]["rank"], r["strength"]["fetched_at"])
+                if r["strength"]
+                else ("", "", "", "")
+            ),
+            r["ai_citations"],
             r["last_seen_at"],
         ]
         for r in (sel.domain_row(d) for d in qs.iterator(chunk_size=500))
