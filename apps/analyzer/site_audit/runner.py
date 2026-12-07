@@ -12,7 +12,16 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
-from ..models import AnalysisRun, Competitor, Recommendation, RunScore
+from ..models import (
+    AnalysisRun,
+    Competitor,
+    PromptCitation,
+    PromptResult,
+    PromptTrack,
+    Recommendation,
+    RunScore,
+)
+from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services.score_engine import ScoreInputs, compute_score
 from . import mapping
 from .client import SiteAuditClient, SiteAuditError
@@ -45,12 +54,13 @@ def _prompts_cost(snap: dict) -> float:
 
 @transaction.atomic
 def save_results(run: AnalysisRun, snap: dict) -> None:
-    """Replace this run's competitors and recommendations with the audit's, in one transaction.
+    """Replace this run's competitors, prompts and recommendations with the audit's, in one transaction.
 
     Replacing (not adding) keeps a retried task from writing everything twice.
     """
     run.recommendations.all().delete()
     run.competitors.all().delete()
+    run.prompt_tracks.filter(is_custom=False).delete()  # the user's own prompts stay
     Recommendation.objects.bulk_create(
         [Recommendation(analysis_run=run, **rec) for rec in mapping.recommendations(snap)]
     )
@@ -62,6 +72,7 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
             for c in mapping.competitors(snap)
         ]
     )
+    save_prompts(run, snap)  # after competitors: citations are classified against them
     overview = mapping.overview(snap)
     save_score(run, overview)
     run.site_audit = overview
@@ -76,6 +87,43 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
     # demand): Slack, webhooks and the digest may fire now, as in the legacy pipeline.
     run.actions_ready_at = timezone.now()
     run.save()
+
+
+def save_prompts(run: AnalysisRun, snap: dict) -> None:
+    """Prompt Rank's prompts and answers as PromptTrack / PromptResult / PromptCitation rows.
+
+    The same tables the legacy pipeline fills, so the Prompt Tracker and everything else
+    that reads prompts shows the Site Audit's. Citations are classified with the legacy
+    helpers (pipeline/citations.py), so brand and competitor flags mean the same thing.
+    """
+    brand_host = host_of(run.url)
+    rivals = competitor_hosts_for_run(run)
+    for item in mapping.prompt_answers(snap):
+        track = PromptTrack.objects.create(
+            analysis_run=run, prompt_text=item["prompt"], intent=item["intent"]
+        )
+        for answer in item["answers"]:
+            result = PromptResult.objects.create(
+                prompt_track=track,
+                engine=answer["engine"],
+                response_text=answer["text"],
+                brand_mentioned=bool(answer["position"]),
+                rank_position=answer["position"] or 0,
+            )
+            citations = []
+            for position, url in enumerate(answer["sources"], start=1):
+                is_brand, is_competitor = classify(url, brand_host, rivals)
+                citations.append(
+                    PromptCitation(
+                        prompt_result=result,
+                        url=url[:2048],
+                        domain=host_of(url),
+                        position=position,
+                        is_brand=is_brand,
+                        is_competitor=is_competitor,
+                    )
+                )
+            PromptCitation.objects.bulk_create(citations)
 
 
 def save_score(run: AnalysisRun, overview: dict) -> RunScore:

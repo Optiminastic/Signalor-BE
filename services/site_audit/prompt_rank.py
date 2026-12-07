@@ -44,6 +44,7 @@ MAX_PROMPTS = 12
 FANOUT_PER_PROMPT = 4
 ANSWER_TIMEOUT = 60
 PARALLEL = 8
+ANSWER_TEXT_MAX = 6000  # the answer as signalor.ai's Prompt Tracker shows it ("read every answer")
 # Serper bills per credit; one 10-result search is 1 credit. This is the per-credit price of
 # Serper's standard pack ($50 for 50,000). Set SERPER_USD_PER_CREDIT to your plan's price.
 SERPER_USD_PER_CREDIT = float(os.getenv("SERPER_USD_PER_CREDIT", "0.001"))
@@ -294,7 +295,7 @@ def run_job(job: dict, url: str, count: int, engines: list[str]) -> None:
                     **ranked,
                     "cited": cited,
                     "sources": ans["citations"][:8],
-                    "excerpt": ans["text"][:1200],
+                    "excerpt": ans["text"][:ANSWER_TEXT_MAX],
                     "usd_answer": ans["usd"],
                     "usd_read": ranked.pop("usd"),
                 }

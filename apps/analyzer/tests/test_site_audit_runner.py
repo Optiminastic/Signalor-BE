@@ -6,11 +6,20 @@ from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.analyzer.action_sync import materialize_run_actions
-from apps.analyzer.models import AnalysisRun, Competitor, Recommendation, RunScore, UserAction
+from apps.analyzer.models import (
+    AnalysisRun,
+    Competitor,
+    PromptCitation,
+    PromptResult,
+    PromptTrack,
+    Recommendation,
+    RunScore,
+    UserAction,
+)
 from apps.analyzer.services.score_engine import ScoreInputs, compute_score
 from apps.analyzer.site_audit import runner
 from apps.analyzer.site_audit.client import SiteAuditError
-from apps.analyzer.tests.test_site_audit_mapping import JOB
+from apps.analyzer.tests.test_site_audit_mapping import JOB, PROMPTS_RESULT
 from apps.organizations.models import Organization
 
 OWNER = "owner@acme.com"
@@ -23,7 +32,7 @@ KPIS = {
 }
 SNAP = {
     **JOB,
-    "prompts": {"status": "done", "result": {"costs": {"total_usd": 0.25}}},
+    "prompts": {"status": "done", "result": {"costs": {"total_usd": 0.25}, **PROMPTS_RESULT}},
     "overview": {**JOB["overview"], "brand": "Acme", "kpis": KPIS},
 }
 
@@ -77,6 +86,22 @@ class RunnerTests(TestCase):
             list(self.run.competitors.values_list("name", flat=True)), ["Otterly.AI", "Profound"]
         )
         self.assertEqual(self.run.recommendations.count(), 6)
+
+    def test_prompts_answers_and_citations_fill_the_prompt_tracker_tables(self):
+        PromptTrack.objects.create(analysis_run=self.run, prompt_text="my own prompt", is_custom=True)
+        self._run(FakeClient())
+        self._run(FakeClient())  # a retry must not duplicate prompts
+        tracks = PromptTrack.objects.filter(analysis_run=self.run, is_custom=False)
+        self.assertEqual(list(tracks.values_list("prompt_text", flat=True)), ["best hosting for next.js"])
+        self.assertTrue(PromptTrack.objects.filter(analysis_run=self.run, is_custom=True).exists())
+        results = {r.engine: r for r in PromptResult.objects.filter(prompt_track__in=tracks)}
+        self.assertEqual(sorted(results), ["chatgpt", "claude", "google"])
+        self.assertTrue(results["chatgpt"].brand_mentioned)
+        self.assertEqual(results["chatgpt"].rank_position, 2)
+        self.assertFalse(results["claude"].brand_mentioned)
+        self.assertEqual(results["google"].rank_position, 4)
+        cites = PromptCitation.objects.filter(prompt_result=results["chatgpt"]).order_by("position")
+        self.assertEqual([(c.domain, c.is_brand) for c in cites], [("acme.com", True), ("dev.to", False)])
 
     def test_issues_become_actions_through_action_sync(self):
         self._run(FakeClient())

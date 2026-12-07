@@ -177,3 +177,41 @@ class CompetitorsScoreOverviewTests(SimpleTestCase):
         self.assertEqual(ov["engines_status"]["lighthouse"], {"status": "error", "error": "too slow"})
         self.assertEqual(ov["signalor"]["score"], 61)
         self.assertNotIn("codoseo", ov)
+
+
+PROMPTS_RESULT = {
+    "prompts": [
+        {
+            "prompt": "best hosting for next.js",
+            "intent": "best/top lists",
+            "answers": {
+                "ChatGPT": {
+                    "position": 2,
+                    "excerpt": "Vercel and Netlify...",
+                    "sources": ["https://acme.com/a", "https://dev.to/x"],
+                },
+                "Claude": {"position": None, "excerpt": "Netlify...", "sources": []},
+                "Gemini": {"error": "timeout"},
+            },
+            "google": [{"query": "q1", "position": None}, {"query": "q2", "position": 4}],
+        },
+        {"prompt": "how to deploy", "intent": "use cases", "answers": {}, "google": []},
+    ]
+}
+
+
+class PromptAnswersTests(SimpleTestCase):
+    def test_prompts_answers_and_google_as_an_engine(self):
+        out = mapping.prompt_answers({"prompts": {"status": "done", "result": PROMPTS_RESULT}})
+        self.assertEqual(len(out), 1)  # a prompt with no answers is skipped
+        p = out[0]
+        self.assertEqual((p["prompt"], p["intent"]), ("best hosting for next.js", "transactional"))
+        self.assertEqual(
+            [a["engine"] for a in p["answers"]], ["chatgpt", "claude", "google"]
+        )  # failed Gemini dropped
+        self.assertEqual(p["answers"][0]["sources"], ["https://acme.com/a", "https://dev.to/x"])
+        self.assertEqual(p["answers"][2]["position"], 4)
+
+    def test_intent_mapping(self):
+        self.assertEqual(mapping._intent("comparisons"), "transactional")
+        self.assertEqual(mapping._intent("use cases"), "informational")
