@@ -249,7 +249,8 @@ def _brand_key(name: str) -> str:
 def competitors(job: dict) -> list[dict]:
     """The brands AI names most (the Overview leaderboard, minus the brand itself).
 
-    The URL is the cited site whose name matches the brand, when AI cited one; else empty.
+    The URL is the brand's domain as the Site Audit reported it; for runs made before it
+    reported domains, the cited site whose name matches the brand; else empty.
     """
     ov = job.get("overview") or {}
     sites = [s["domain"] for s in (ov.get("citations") or {}).get("sources") or []]
@@ -258,7 +259,7 @@ def competitors(job: dict) -> list[dict]:
         if p.get("is_you"):
             continue
         key = _brand_key(p["name"])
-        site = next((d for d in sites if _brand_key(d.split(".")[0]) == key), "")
+        site = p.get("domain") or next((d for d in sites if _brand_key(d.split(".")[0]) == key), "")
         out.append(
             {
                 "name": p["name"][:255],

@@ -226,9 +226,11 @@ def rank_in_answer(answer: str, brand: str, domain: str, ledger: Ledger, index: 
         "that are only context, not options: for example the AI assistants or search engines the question "
         "is about, platforms a product runs on (Shopify, WordPress), and the sources being cited. Then say "
         "whether the target brand is among the recommended options and at what position (1 = first). "
-        "Match the target by name or domain, ignoring case and small spelling differences.\n"
+        "Match the target by name or domain, ignoring case and small spelling differences. For each "
+        "brand, give its official website domain (e.g. netlify.com) if you know it, else null.\n"
         f'Target brand: "{brand}" (domain {domain}).\n'
-        'Return JSON only: {"brands": [str, ...], "target_position": int or null}\n\n'
+        'Return JSON only: {"brands": [str, ...], "domains": {"<brand>": "domain.com" or null}, '
+        '"target_position": int or null}\n\n'
         f"ANSWER:\n{answer[:6000]}"
     )
     data, usd = _openrouter(
@@ -242,11 +244,31 @@ def rank_in_answer(answer: str, brand: str, domain: str, ledger: Ledger, index: 
     )
     out = _json(_text_and_citations(data)[0])
     pos = out.get("target_position")
+    brands = out.get("brands", [])[:15]
     return {
-        "brands": out.get("brands", [])[:15],
+        "brands": brands,
+        "domains": _clean_domains(out.get("domains"), brands),
         "position": pos if isinstance(pos, int) and pos > 0 else None,
         "usd": usd,
     }
+
+
+DOMAIN_RE = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+def _clean_domains(raw, brands: list) -> dict:
+    """{brand: "domain.com"} for the listed brands only, each a bare, valid-looking host."""
+    if not isinstance(raw, dict):
+        return {}
+    out = {}
+    for name in brands:
+        value = raw.get(name)
+        if not isinstance(value, str):
+            continue
+        host = re.sub(r"^https?://", "", value.strip().lower()).split("/")[0].removeprefix("www.")
+        if DOMAIN_RE.match(host):
+            out[name] = host
+    return out
 
 
 def google_position(query: str, domain: str, market: str, ledger: Ledger, index: int) -> dict:

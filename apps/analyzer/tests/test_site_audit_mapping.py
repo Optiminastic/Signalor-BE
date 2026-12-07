@@ -163,6 +163,18 @@ class CompetitorsScoreOverviewTests(SimpleTestCase):
             ],
         )
 
+    def test_competitor_url_prefers_the_reported_domain(self):
+        job = {
+            **JOB,
+            "overview": {
+                **JOB["overview"],
+                "leaderboard": [
+                    {"name": "Profound", "is_you": False, "visibility": 25.0, "domain": "tryprofound.com"}
+                ],
+            },
+        }
+        self.assertEqual(mapping.competitors(job)[0]["url"], "https://tryprofound.com")
+
     def test_progress(self):
         running = {
             "engines": ["lighthouse", "prompts"],

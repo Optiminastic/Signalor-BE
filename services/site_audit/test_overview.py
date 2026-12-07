@@ -192,3 +192,31 @@ def test_crawler_blocked_when_most_pages_refused():
 def test_build_without_prompts_still_has_errors():
     out = overview.build({}, None, None)
     assert "errors" in out and "kpis" not in out
+
+
+def test_competitor_domains_from_answers_then_cited_sites():
+    prompts = {
+        **PROMPTS,
+        "prompts": [
+            {
+                **PROMPTS["prompts"][0],
+                "answers": {
+                    "ChatGPT": {
+                        **PROMPTS["prompts"][0]["answers"]["ChatGPT"],
+                        "domains": {"Otterly.AI": "otterly.ai"},
+                    },
+                    "Claude": {
+                        **PROMPTS["prompts"][0]["answers"]["Claude"],
+                        "sources": ["https://profound.com/blog"],
+                    },
+                },
+            },
+            PROMPTS["prompts"][1],
+        ],
+    }
+    rows = overview.answers(prompts)
+    by = {c["key"]: c["domain"] for c in overview.competitors(prompts, rows)}
+    assert by["otterly"] == "otterly.ai"  # reported by the answer
+    assert by["profound"] == "profound.com"  # fallback: a cited site named like the brand
+    board = overview.leaderboard(prompts, rows, overview.competitors(prompts, rows), None)
+    assert next(p for p in board if p["is_you"])["domain"] == "signalor.ai"

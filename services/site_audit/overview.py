@@ -71,6 +71,7 @@ def answers(prompts: dict) -> list[dict]:
                     "engine": engine,
                     "position": a.get("position"),
                     "brands": a.get("brands") or [],
+                    "domains": a.get("domains") or {},
                     "sources": a.get("sources") or [],
                     "cited": bool(a.get("cited")),
                 }
@@ -84,6 +85,7 @@ def answers(prompts: dict) -> list[dict]:
                     "engine": GOOGLE,
                     "position": min(hits) if hits else None,
                     "brands": [],
+                    "domains": {},
                     "sources": [],
                     "cited": bool(hits),
                 }
@@ -99,19 +101,32 @@ def engines(prompts: dict) -> list[str]:
 
 
 def competitors(prompts: dict, rows: list[dict]) -> list[dict]:
-    """The brands AI names most, other than the brand itself, with the spelling used most."""
+    """The brands AI names most, other than the brand itself, with the spelling and domain used most."""
     own = brand_key(prompts.get("brand") or "")
     counts: Counter[str] = Counter()
     spellings: dict[str, Counter[str]] = defaultdict(Counter)
+    domains: dict[str, Counter[str]] = defaultdict(Counter)
     for r in rows:
-        for name in {brand_key(b): b for b in r["brands"] if b}.items():
-            key, spelled = name
+        for key, spelled in {brand_key(b): b for b in r["brands"] if b}.items():
             if key and key != own:
                 counts[key] += 1
                 spellings[key][spelled] += 1
+        for name, host in (r.get("domains") or {}).items():
+            domains[brand_key(name)][host] += 1
+    cited = _citation_counts(rows)
     return [
-        {"key": k, "name": spellings[k].most_common(1)[0][0]} for k, _ in counts.most_common(TOP_COMPETITORS)
+        {
+            "key": k,
+            "name": spellings[k].most_common(1)[0][0],
+            "domain": domains[k].most_common(1)[0][0] if domains[k] else _cited_site(k, cited),
+        }
+        for k, _ in counts.most_common(TOP_COMPETITORS)
     ]
+
+
+def _cited_site(key: str, cited: Counter[str]) -> str:
+    """A cited site named like the brand (netlify.com for Netlify), most cited first; "" if none."""
+    return next((site for site, _ in cited.most_common() if brand_key(site.split(".")[0]) == key), "")
 
 
 def _names(row: dict, key: str) -> bool:
@@ -155,12 +170,18 @@ def leaderboard(prompts: dict, rows: list[dict], rivals: list[dict], previous: d
     players = [
         {
             "name": prompts.get("brand") or prompts.get("domain"),
+            "domain": prompts.get("domain") or "",
             "is_you": True,
             "visibility": _visibility(llm_rows, True, ""),
         }
     ]
     players += [
-        {"name": c["name"], "is_you": False, "visibility": _visibility(llm_rows, False, c["key"])}
+        {
+            "name": c["name"],
+            "domain": c.get("domain", ""),
+            "is_you": False,
+            "visibility": _visibility(llm_rows, False, c["key"]),
+        }
         for c in rivals
     ]
     before = {}
