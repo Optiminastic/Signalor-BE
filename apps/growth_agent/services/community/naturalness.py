@@ -83,6 +83,17 @@ TELLS: tuple[str, ...] = (
     "at the end of the day",
     "it's essential",
     "ensure that",
+    # Generic overviews: an answer to "anyone" instead of to the person who asked.
+    "several factors",
+    "various factors",
+    "a few factors",
+    "your specific needs",
+    "depending on your needs",
+    "there are many options",
+    "there are several options",
+    "consider the following",
+    "a few things to consider",
+    "the best option for you",
 )
 _TELL_RE = re.compile(r"(?<![a-z])(" + "|".join(re.escape(t) for t in TELLS) + r")(?![a-z])", re.I)
 _BOLD_RE = re.compile(r"\*\*[^*\n]+\*\*")

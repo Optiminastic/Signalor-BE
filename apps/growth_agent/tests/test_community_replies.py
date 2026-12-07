@@ -68,6 +68,36 @@ class WriterRuleTests(SimpleTestCase):
         self.assertGreater(len(text.split()), writer.MAX_WORDS)
         self.assertLessEqual(len(text.split()), writer.STYLES["quora"].max_words)
 
+    def test_replies_are_short(self):
+        self.assertLessEqual(writer.MAX_WORDS, 90)
+        self.assertLessEqual(writer.STYLES["quora"].max_words, 140)
+        thread = writer.ThreadInput(title="Printer?", snippet="", community="")
+        self.assertIn("40 to 70 words", writer.build_prompt(thread, BRAND, "help"))
+        quora = writer.ThreadInput(title="Printer?", snippet="", community="", platform="quora")
+        self.assertIn("60 to 100 words", writer.build_prompt(quora, BRAND, "help"))
+
+    def test_trim_ends_on_a_full_sentence(self):
+        raw = " ".join(f"Sentence number {i} is here." for i in range(40))
+        text = writer.finish(raw, BRAND, "help")
+        self.assertLessEqual(len(text.split()), writer.MAX_WORDS)
+        self.assertTrue(text.endswith("."))
+
+    def test_prompt_asks_for_a_reply_to_this_person(self):
+        thread = writer.ThreadInput(
+            title="Need 50 hoodies printed by Friday, budget 300",
+            snippet="first time ordering",
+            community="r/smallbusiness",
+        )
+        prompt = writer.build_prompt(thread, BRAND, "help")
+        self.assertIn("Make it about this person, not the topic", prompt)
+        self.assertIn("Need 50 hoodies printed by Friday, budget 300", prompt)
+        self.assertIn("Don't invent details about them", prompt)
+
+    def test_rewrite_keeps_it_short_and_personal(self):
+        prompt = writer.build_rewrite_prompt("Some draft.", ["crucial"], "reddit")
+        self.assertIn("Same length or shorter (40 to 70 words)", prompt)
+        self.assertIn("speaking to the person who asked", prompt)
+
     def test_bold_and_headings_are_removed_on_both_platforms(self):
         raw = "## Tips\n1. **Quality** matters."
         for platform in ("quora", "reddit"):
@@ -104,6 +134,11 @@ class NaturalnessTests(SimpleTestCase):
     def test_tells_are_found_once_each(self):
         text = "When it comes to merch, **Quality** is crucial. Crucial, really. Let's delve in."
         self.assertEqual(naturalness.tells(text), ["when it comes to", "crucial", "delve", "bold headings"])
+
+    def test_generic_overviews_are_flagged(self):
+        text = "There are several factors to weigh, so pick what fits your specific needs."
+        self.assertEqual(naturalness.tells(text), ["several factors", "your specific needs"])
+        self.assertTrue(naturalness.needs_rewrite(text))
 
     def test_plain_practitioner_advice_is_not_flagged(self):
         text = "Go plastisol on dark tees, 110 mesh, and cure at 160C or it'll crack after a few washes."
