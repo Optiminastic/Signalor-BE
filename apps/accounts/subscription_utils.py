@@ -18,6 +18,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
+from .limit_blocks import records_block
 from .models import (
     AGENCY_MAX_PROJECTS,
     AGENCY_UNPAID_MAX_PROJECTS,
@@ -255,8 +256,8 @@ def effective_plan_key(email: str | None) -> str:
     return _effective_plan_key(email)
 
 
-def get_plan_limits(email: str | None) -> dict:
-    """Return the plan limits dict for a user (defaults to starter).
+def plan_limits_without_overrides(email: str | None) -> dict:
+    """The plan's own allowances for this email, before any per-account override.
     Internal emails get unlimited (business) limits."""
     if is_internal_email(email):
         return PLAN_LIMITS["business"]
@@ -264,6 +265,65 @@ def get_plan_limits(email: str | None) -> dict:
     if sub and sub.is_active:
         return sub.limits
     return PLAN_LIMITS["starter"]
+
+
+# Override keys that map 1:1 onto a PLAN_LIMITS count/budget entry. ``max_brands``
+# is deliberately absent: brand capacity is derived (account type, plan, payment)
+# in effective_max_projects, which reads its override separately.
+_PLAN_LIMIT_OVERRIDE_KEYS = {
+    "max_prompts": int,
+    "max_analyses_per_month": int,
+    "max_autofixes_per_month": int,
+    "max_autofixes_per_day": int,
+    "max_autofix_regens": int,
+    "max_llm_spend_usd": float,
+}
+
+
+def active_limit_overrides(email: str | None) -> dict[str, float]:
+    """Unexpired per-account overrides for this email, keyed by limit key.
+
+    Internal accounts are already uncapped, so they never get overrides. Fails
+    soft: an override lookup error must not take down every gated endpoint, so
+    it falls back to the plan's own limits.
+    """
+    from .models import UsageLimitOverride
+
+    raw = (email or "").strip().lower()
+    if not raw or is_internal_email(raw):
+        return {}
+    try:
+        rows = UsageLimitOverride.objects.filter(email=raw).filter(
+            Q(expires_at__isnull=True) | Q(expires_at__gt=timezone.now())
+        )
+        return {row.limit_key: row.value for row in rows}
+    except Exception:
+        import logging
+
+        logging.getLogger("apps").exception("Could not load usage overrides; using plan limits")
+        return {}
+
+
+def get_plan_limits(email: str | None) -> dict:
+    """Return the plan limits dict for a user (defaults to starter), with any
+    active per-account overrides applied. Internal emails get unlimited
+    (business) limits."""
+    limits = plan_limits_without_overrides(email)
+    overrides = active_limit_overrides(email)
+    applicable = {k: v for k, v in overrides.items() if k in _PLAN_LIMIT_OVERRIDE_KEYS}
+    if not applicable:
+        return limits
+    # Copy: PLAN_LIMITS dicts are shared module state and must never be mutated.
+    merged = dict(limits)
+    for key, value in applicable.items():
+        merged[key] = _PLAN_LIMIT_OVERRIDE_KEYS[key](value)
+    return merged
+
+
+def brand_limit_override(email: str | None) -> int | None:
+    """The account's brand-count override, or None when the plan rules apply."""
+    value = active_limit_overrides(email).get("max_brands")
+    return None if value is None else int(value)
 
 
 # ── Account Type (Individual / Brand vs Agency) ───────────────────────────
@@ -317,6 +377,18 @@ def effective_max_projects(email: str | None) -> int:
     """
     if is_internal_email(email):
         return AGENCY_MAX_PROJECTS
+    # A staff-granted brand allowance replaces every plan rule (0 = uncapped).
+    override = brand_limit_override(email)
+    if override is not None:
+        return AGENCY_MAX_PROJECTS if override <= 0 else override
+    return plan_max_projects(email)
+
+
+def plan_max_projects(email: str | None) -> int:
+    """Brand capacity from account type + plan alone, ignoring any per-account
+    override. See effective_max_projects for the rules."""
+    if is_internal_email(email):
+        return AGENCY_MAX_PROJECTS
     if not is_agency(email):
         return 1
 
@@ -361,6 +433,7 @@ def _tracked_prompt_count(email: str) -> int:
     return qs.count()
 
 
+@records_block("brands")
 def project_limit_reached(email: str | None) -> tuple[bool, str]:
     """Check if user has reached their project (organization) limit."""
     em = (email or "").strip().lower()
@@ -374,6 +447,14 @@ def project_limit_reached(email: str | None) -> tuple[bool, str]:
     # Internal accounts bypass every project cap, individual or agency — see
     # effective_max_projects for why the individual cap does not apply to them.
     if is_internal_email(email):
+        return False, ""
+
+    # A staff-granted brand allowance is an explicit exception: it applies to
+    # individuals and agencies alike, and regardless of the enforcement toggle.
+    if brand_limit_override(email) is not None:
+        max_projects = effective_max_projects(email)
+        if count >= max_projects:
+            return True, f"Your account allows {max_projects} brand(s). Contact support to add more."
         return False, ""
 
     # Individual accounts are single-brand by design (a brand IS a project).
@@ -423,6 +504,7 @@ def project_limit_reached(email: str | None) -> tuple[bool, str]:
     )
 
 
+@records_block("prompts")
 def prompt_limit_reached(email: str | None, run_id: int | None = None) -> tuple[bool, str]:
     """Check if user has reached their prompt tracking limit."""
     if is_internal_email(email):
@@ -445,6 +527,7 @@ def prompt_limit_reached(email: str | None, run_id: int | None = None) -> tuple[
     return False, ""
 
 
+@records_block("prompts")
 def prompt_batch_would_exceed(email: str | None, additional: int) -> tuple[bool, str]:
     """True if adding `additional` prompt rows would exceed the plan cap."""
     if is_internal_email(email):
@@ -515,6 +598,7 @@ def _autofix_generation_qs(organization, since):
     return autofix_generations(since).filter(analysis_run__organization=organization)
 
 
+@records_block("autofixes", org_arg=True)
 def autofix_limit_reached(email: str | None, organization, additional: int = 1) -> tuple[bool, str]:
     """Whether generating ``additional`` more auto-fixes would exceed the
     brand's daily or 30-day quota."""
@@ -552,6 +636,7 @@ def autofix_limit_reached(email: str | None, organization, additional: int = 1) 
     return False, ""
 
 
+@records_block("autofix_regens")
 def autofix_regen_limit_reached(email: str | None, recommendation) -> tuple[bool, str]:
     """Whether this recommendation has exhausted its preview regenerations.
 
@@ -585,6 +670,7 @@ def autofix_regen_limit_reached(email: str | None, recommendation) -> tuple[bool
     return False, ""
 
 
+@records_block("analyses", org_arg=True)
 def analysis_count_limit_reached(email: str | None, organization) -> tuple[bool, str]:
     """Whether starting one more analysis would exceed the brand's 30-day cap.
 

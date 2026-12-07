@@ -1106,6 +1106,14 @@ def start_analysis_task(run_id: int):
             status.spent_usd,
             status.limit_usd,
         )
+        from apps.accounts.limit_blocks import record as record_limit_block
+
+        record_limit_block(
+            run.email,
+            "ai_budget",
+            f"Analysis blocked at ${status.spent_usd:.2f} of ${status.limit_usd:.2f}",
+            run.organization_id,
+        )
         AnalysisRun.objects.filter(pk=run_id).update(
             status=AnalysisRun.Status.FAILED,
             error_message=(

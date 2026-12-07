@@ -407,10 +407,18 @@ def dispatch_rank_check(program_id: int) -> None:
 def _run_tick(program_id: int) -> None:
     import logging
 
+    from core.llm import usage
+
+    from .models import GrowthProgram
     from .services.scheduling import tick
 
+    owner = (
+        GrowthProgram.objects.filter(pk=program_id).values_list("organization__owner_email", flat=True).first()
+        or ""
+    )
     try:
-        tick.run(program_id)
+        with usage.attributed(owner, feature="growth"):
+            tick.run(program_id)
     except Exception:  # noqa: BLE001 - one brand's failure never stops another's tick
         logging.getLogger("apps").exception("growth tick failed for program %s", program_id)
 

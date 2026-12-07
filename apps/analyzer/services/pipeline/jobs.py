@@ -64,9 +64,12 @@ def run_actions_job(run: AnalysisRun) -> None:
     ctx = handoff.load(run.id)
     if ctx is None:
         raise RuntimeError("the analysis hand-off expired before the Actions job ran")
+    from core.llm import usage
+
     start_log_collection()
     try:
-        _run_actions_phase(run, ctx)
+        with usage.for_run(run):
+            _run_actions_phase(run, ctx)
     finally:
         # Append (not replace): the analysis job already stored its own AI calls.
         run.refresh_from_db()

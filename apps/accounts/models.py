@@ -473,3 +473,82 @@ class GrowthLead(models.Model):
 
     def __str__(self):
         return f"{self.company_name} <{self.email}> ({self.status})"
+
+
+class UsageLimitOverride(models.Model):
+    """A per-account exception to the plan's allowance for one limit.
+
+    Plans own the default allowances (``PLAN_LIMITS``); this row lets staff raise
+    or lower ONE limit for ONE account without changing the plan for everyone.
+    Enforcement reads it through ``subscription_utils.get_plan_limits`` (count
+    quotas and the LLM budget) and ``effective_max_projects`` (brands), so every
+    existing gate honours it with no per-call-site changes.
+
+    Semantics mirror ``PLAN_LIMITS``: the value replaces the plan's number, and
+    ``0`` means uncapped. Per-brand quotas (analyses, auto-fixes) stay per brand.
+    Internal accounts are already uncapped and ignore overrides.
+
+    Written only by the admin console, which audit-logs every change.
+    """
+
+    class LimitKey(models.TextChoices):
+        MAX_BRANDS = "max_brands", "Brands"
+        MAX_PROMPTS = "max_prompts", "Tracked prompts"
+        MAX_ANALYSES_PER_MONTH = "max_analyses_per_month", "Analyses / 30 days (per brand)"
+        MAX_AUTOFIXES_PER_MONTH = "max_autofixes_per_month", "Auto-fixes / 30 days (per brand)"
+        MAX_AUTOFIXES_PER_DAY = "max_autofixes_per_day", "Auto-fixes / day (per brand)"
+        MAX_AUTOFIX_REGENS = "max_autofix_regens", "Regenerations per fix"
+        MAX_LLM_SPEND_USD = "max_llm_spend_usd", "AI budget / 30 days (USD)"
+
+    email = models.EmailField(db_index=True)
+    limit_key = models.CharField(max_length=40, choices=LimitKey.choices)
+    value = models.FloatField(help_text="Replaces the plan's allowance. 0 = uncapped.")
+    reason = models.CharField(max_length=500)
+    expires_at = models.DateTimeField(null=True, blank=True, help_text="Blank = never expires.")
+    created_by_email = models.EmailField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_usage_limit_override"
+        constraints = [
+            models.UniqueConstraint(fields=["email", "limit_key"], name="uniq_usage_override_email_key"),
+            models.CheckConstraint(
+                condition=models.Q(value__gte=0), name="usage_override_value_non_negative"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.email}: {self.limit_key}={self.value}"
+
+
+class LimitBlockEvent(models.Model):
+    """A customer was stopped by a plan limit or the AI budget.
+
+    Written by ``accounts.limit_blocks.record`` at the enforcement points, at
+    most once per account and limit per few minutes, so staff can see who keeps
+    hitting a wall (support, or an upgrade conversation). Never read by the
+    enforcement code itself.
+    """
+
+    class Limit(models.TextChoices):
+        BRANDS = "brands", "Brands"
+        PROMPTS = "prompts", "Tracked prompts"
+        ANALYSES = "analyses", "Analyses per month"
+        AUTOFIXES = "autofixes", "Auto-fixes"
+        AUTOFIX_REGENS = "autofix_regens", "Auto-fix regenerations"
+        AI_BUDGET = "ai_budget", "AI budget"
+
+    email = models.EmailField(db_index=True)
+    limit_key = models.CharField(max_length=20, choices=Limit.choices)
+    message = models.CharField(max_length=300, blank=True, default="")
+    organization_id = models.BigIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        db_table = "accounts_limit_block_event"
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["limit_key", "-created_at"], name="limit_block_key_idx")]
+
+    def __str__(self):
+        return f"{self.email} blocked by {self.limit_key}"

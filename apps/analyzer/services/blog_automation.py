@@ -206,7 +206,9 @@ Requirements:
 - Mention practical steps readers can apply.
 """
 
-    with cost_scope() as spend:
+    from core.llm import usage
+
+    with cost_scope() as spend, usage.for_run(run, feature="blog"):
         raw = ask_llm(
             prompt=prompt.strip(),
             preferred_provider=BLOG_MODEL_PROVIDER,

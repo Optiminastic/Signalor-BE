@@ -12,7 +12,14 @@ logger = logging.getLogger("apps")
 
 
 def _start_trace(run: AnalysisRun) -> None:
-    """Group this run's LLM calls under one Langfuse trace. Never raises."""
+    """Group this run's LLM calls under one Langfuse trace, and attribute them
+    to the run's account in the AI usage meter. Never raises."""
+    try:
+        from core.llm import usage
+
+        usage.bind_run(run)
+    except Exception:
+        logger.warning("Run %s: usage attribution failed", getattr(run, "id", "?"), exc_info=True)
     try:
         from core.observability.tracing import start_run
 
@@ -35,6 +42,12 @@ def _start_trace(run: AnalysisRun) -> None:
 
 def _end_trace(run_id: int) -> None:
     """Flush buffered traces so a redeployed worker cannot lose them."""
+    try:
+        from core.llm import usage
+
+        usage.unbind()
+    except Exception:
+        logger.warning("Run %s: usage unbind failed", run_id, exc_info=True)
     try:
         from core.observability.tracing import end_run
 

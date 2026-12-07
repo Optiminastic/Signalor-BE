@@ -205,7 +205,9 @@ def _generate_and_fire_competitive_prompts(run: AnalysisRun) -> None:
             # so it cannot ride on the run's collection window. A cost scope meters
             # it independently and the total is added to the run afterwards, which
             # is what puts it inside the 30-day window the budget fuse reads.
-            with cost_scope() as spend:
+            from core.llm import usage
+
+            with cost_scope() as spend, usage.for_run(run, feature="competitors"):
                 # Parallel pool: 4 prompts in flight, each one fires its engines
                 # in parallel internally. Keeps total wall-clock to ~3x slowest
                 # engine round-trip instead of 10x.

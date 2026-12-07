@@ -51,3 +51,11 @@ CACHES = {
         "BACKEND": "django.core.cache.backends.dummy.DummyCache",
     }
 }
+
+# The admin console's optional sign-in directory is an external database; tests
+# must never read it, whatever the local .env says.
+AUTH_DIRECTORY_DATABASE_URL = ""
+
+# The usage meter stays off in tests unless a test turns it on.
+AI_USAGE_TRACKING = False
+AI_USAGE_SYNC = True

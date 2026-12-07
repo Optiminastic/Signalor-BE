@@ -677,7 +677,9 @@ Generate 5 compelling, specific blog post titles that would help this brand get
 cited in AI search for these topics. Click-worthy, SEO/GEO-friendly, no numbering.
 Return STRICT JSON only: {{"titles": ["...", "...", "...", "...", "..."]}}"""
 
-        with cost_scope() as spend:
+        from core.llm import usage
+
+        with cost_scope() as spend, usage.for_run(run, feature="blog"):
             raw = ask_llm(
                 prompt=prompt,
                 preferred_provider=BLOG_MODEL_PROVIDER,

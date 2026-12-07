@@ -394,6 +394,14 @@ def _log_call(
     """
     _record_scope_cost(usage)
 
+    # Per-account usage meter (admin console). Buffered and fail-soft: it can
+    # neither raise nor block this call.
+    from core.llm import usage as usage_meter
+
+    usage_meter.record(
+        model=model, purpose=purpose, usage=usage, status=status, duration_ms=duration_ms, web_search=web_search
+    )
+
     from core.observability.tracing import record_generation
 
     # Sanitized for the same reason the stored copy below is: a null byte or a
