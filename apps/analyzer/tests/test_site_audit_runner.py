@@ -1,0 +1,138 @@
+"""Site Audit as the analysis engine: results saved, issues become actions, endpoint, switch."""
+
+from unittest import mock
+
+from django.test import TestCase, override_settings
+from rest_framework.test import APIClient
+
+from apps.analyzer.action_sync import materialize_run_actions
+from apps.analyzer.models import AnalysisRun, Competitor, Recommendation, RunScore, UserAction
+from apps.analyzer.services.score_engine import ScoreInputs, compute_score
+from apps.analyzer.site_audit import runner
+from apps.analyzer.site_audit.client import SiteAuditError
+from apps.analyzer.tests.test_site_audit_mapping import JOB
+from apps.organizations.models import Organization
+
+OWNER = "owner@acme.com"
+KPIS = {
+    "ai_visibility": 25.0,
+    "share_of_voice": 40.0,
+    "citation_share": 10.0,
+    "sentiment": None,
+    "naming_answers": 5,
+}
+SNAP = {
+    **JOB,
+    "prompts": {"status": "done", "result": {"costs": {"total_usd": 0.25}}},
+    "overview": {**JOB["overview"], "brand": "Acme", "kpis": KPIS},
+}
+
+
+class FakeClient:
+    def __init__(self, snap=SNAP, fail=None):
+        self.snap, self.fail = snap, fail
+
+    def start(self, url, **kw):
+        if self.fail:
+            raise self.fail
+        return "job1"
+
+    def wait(self, job_id, on_progress=None):
+        if on_progress:
+            on_progress({**self.snap, "finished": False, "percent": 50, "lighthouse": {"status": "running"}})
+        return self.snap
+
+
+class RunnerTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Acme", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(organization=self.org, url="https://acme.com", email=OWNER)
+
+    def _run(self, client):
+        with mock.patch.object(runner.SiteAuditClient, "from_settings", return_value=client):
+            runner.run_site_audit_analysis(self.run.id)
+        self.run.refresh_from_db()
+
+    def test_saves_score_overview_competitors_and_recommendations(self):
+        self._run(FakeClient())
+        self.assertEqual(self.run.status, AnalysisRun.Status.COMPLETE)
+        self.assertEqual(self.run.progress, 100)
+        # The Signalor score from main's score engine, fed the Site Audit's KPIs.
+        expected = compute_score(
+            ScoreInputs(
+                ai_visibility=25.0,
+                share_of_voice=40.0,
+                citation_share=10.0,
+                sentiment=None,
+                naming_answers=5,
+                competitors=2,
+            )
+        )
+        self.assertEqual(self.run.score.value, expected["value"])
+        self.assertIsNotNone(self.run.actions_ready_at)
+        self.assertEqual(self.run.brand_name, "Acme")
+        self.assertEqual(self.run.llm_cost_usd, 0.25)
+        self.assertEqual(self.run.site_audit["signalor"]["score"], 61)
+        self.assertEqual(
+            list(self.run.competitors.values_list("name", flat=True)), ["Otterly.AI", "Profound"]
+        )
+        self.assertEqual(self.run.recommendations.count(), 6)
+
+    def test_issues_become_actions_through_action_sync(self):
+        self._run(FakeClient())
+        created, _total = materialize_run_actions(self.run, OWNER)
+        self.assertEqual(created, 6)
+        self.assertTrue(
+            UserAction.objects.filter(user_email=OWNER, title="Page returns a 4xx error").exists()
+        )
+
+    def test_a_retry_replaces_rather_than_duplicates(self):
+        self._run(FakeClient())
+        self._run(FakeClient())
+        self.assertEqual(Recommendation.objects.filter(analysis_run=self.run).count(), 6)
+        self.assertEqual(Competitor.objects.filter(analysis_run=self.run).count(), 2)
+
+    def test_service_failure_marks_the_run_failed_with_the_reason(self):
+        self._run(FakeClient(fail=SiteAuditError("Site Audit stayed busy")))
+        self.assertEqual(self.run.status, AnalysisRun.Status.FAILED)
+        self.assertIn("Site Audit stayed busy", self.run.error_message)
+        self.assertEqual(self.run.recommendations.count(), 0)
+
+    @override_settings(SIGNALOR_ANALYSIS_ENGINE="site_audit")
+    def test_engine_switch_routes_the_analysis_to_the_site_audit(self):
+        from apps.analyzer.tasks.analysis import run_single_page_analysis
+
+        with mock.patch("apps.analyzer.site_audit.runner.run_site_audit_analysis") as sa:
+            run_single_page_analysis(self.run.id)
+        sa.assert_called_once_with(self.run.id)
+
+
+class OverviewEndpointTests(TestCase):
+    def setUp(self):
+        org = Organization.objects.create(name="Acme", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(
+            organization=org,
+            url="https://acme.com",
+            email=OWNER,
+            status=AnalysisRun.Status.COMPLETE,
+            progress=100,
+            site_audit={"signalor": {"score": 61}},
+        )
+        RunScore.objects.create(analysis_run=self.run, value=61, version=1)
+        self.client = APIClient()
+
+    def test_returns_the_stored_overview_and_progress(self):
+        res = self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["overview"], {"signalor": {"score": 61}})
+        self.assertEqual((res.data["status"], res.data["progress"], res.data["score"]), ("complete", 100, 61))
+        self.assertNotIn("llm_logs", res.data)
+
+    def test_unknown_slug_is_404(self):
+        self.assertEqual(self.client.get("/api/analyzer/runs/s/nope123/site-audit/").status_code, 404)
+
+    def test_legacy_runs_have_no_overview(self):
+        self.run.site_audit = None
+        self.run.save()
+        res = self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/site-audit/")
+        self.assertIsNone(res.data["overview"])

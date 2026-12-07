@@ -363,6 +363,13 @@ GOOGLE_SEARCH_CONSOLE_REDIRECT_URI = os.getenv(
 )
 ENCRYPTION_KEY = os.getenv("ENCRYPTION_KEY", "")
 
+# Analysis engine (docs/site-audit/PLAN.md). "site_audit": analyses run on the Site Audit
+# service (SITE_AUDIT_URL, internal, bearer SITE_AUDIT_TOKEN). "legacy": the in-backend
+# pipeline. Defaults to legacy so nothing changes until the service is deployed.
+SIGNALOR_ANALYSIS_ENGINE = os.getenv("SIGNALOR_ANALYSIS_ENGINE", "legacy").strip().lower()
+SITE_AUDIT_URL = os.getenv("SITE_AUDIT_URL", "").strip()
+SITE_AUDIT_TOKEN = os.getenv("SITE_AUDIT_TOKEN", "").strip()
+
 # GitHub App — autonomous GEO fixer (apps.github_agent). Empty defaults so the
 # server still boots before the App is registered; services/auth.py raises a
 # clear error at call time if these are missing. GITHUB_APP_PRIVATE_KEY may be a

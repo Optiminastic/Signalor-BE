@@ -4,6 +4,7 @@ import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+from django.conf import settings
 from django.utils import timezone
 
 from core.llm.client import get_collected_logs, start_log_collection
@@ -437,7 +438,16 @@ def _run_partial_analysis(run: AnalysisRun, crawl):
 
 
 def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
-    """Full analysis pipeline for a single page."""
+    """Full analysis pipeline for a single page.
+
+    With SIGNALOR_ANALYSIS_ENGINE=site_audit the Site Audit service does the analysis
+    instead (docs/site-audit/PLAN.md); "legacy" keeps the pipeline below.
+    """
+    if settings.SIGNALOR_ANALYSIS_ENGINE == "site_audit":
+        from ..site_audit.runner import run_site_audit_analysis
+
+        run_site_audit_analysis(run_id)
+        return
     try:
         run = AnalysisRun.objects.get(pk=run_id)
     except AnalysisRun.DoesNotExist:

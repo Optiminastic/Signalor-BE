@@ -136,6 +136,7 @@ from .views import (
     WeeklyTestEmailView,
     WorkerHealthView,
 )
+from .views.site_audit import SiteAuditOverviewView
 
 app_name = "analyzer"
 
@@ -449,6 +450,7 @@ urlpatterns = [
         ContentRawFileUpsertView.as_view(),
         name="content-raw-files-upsert",
     ),
+    path("runs/s/<str:slug>/site-audit/", SiteAuditOverviewView.as_view(), name="run-site-audit"),
     path("runs/s/<str:slug>/", AnalysisRunBySlugView.as_view(), name="run-by-slug"),
     path("runs/<int:run_id>/status/", AnalysisRunStatusView.as_view(), name="run-status"),
     path("runs/<int:run_id>/export-pdf/", ExportPDFView.as_view(), name="export-pdf"),

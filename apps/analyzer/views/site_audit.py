@@ -1,0 +1,46 @@
+"""The Overview data a Site Audit analysis produced (docs/site-audit/PLAN.md)."""
+
+from __future__ import annotations
+
+from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.permissions.throttling import PollingThrottle
+
+from ..models import AnalysisRun
+
+
+class SiteAuditOverviewView(APIView):
+    """GET runs/s/<slug>/site-audit/: the run's Site Audit Overview and its progress.
+
+    Same access rule as runs/s/<slug>/ (AnalysisRunBySlugView): the run's random slug is
+    the capability, so this returns nothing that endpoint does not already expose.
+    Only the stored Overview JSON and status columns are read, never llm_logs.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug: str) -> Response:
+        run = (
+            AnalysisRun.objects.filter(slug=slug)
+            .select_related("score")
+            .only("status", "progress", "phase", "site_audit", "error_message", "updated_at", "score__value")
+            .first()
+        )
+        if run is None:
+            return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
+        saved = getattr(run, "score", None)  # RunScore; missing until the run is scored
+        return Response(
+            {
+                "status": run.status,
+                "progress": run.progress,
+                "phase": run.phase,
+                "score": saved.value if saved is not None else None,
+                "error": run.error_message if run.status == AnalysisRun.Status.FAILED else "",
+                "overview": run.site_audit,
+                "updated_at": run.updated_at,
+            }
+        )

@@ -1,0 +1,126 @@
+"""Run a signalor.ai analysis on the Site Audit engine (docs/site-audit/PLAN.md).
+
+Writes what the rest of the product reads: the run's RunScore, progress and Overview JSON,
+its Competitor rows and its Recommendation rows. Actions are created from those
+recommendations by action_sync when the actions or plan page is opened, as before.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from django.db import transaction
+from django.utils import timezone
+
+from ..models import AnalysisRun, Competitor, Recommendation, RunScore
+from ..services.score_engine import ScoreInputs, compute_score
+from . import mapping
+from .client import SiteAuditClient, SiteAuditError
+
+logger = logging.getLogger("apps")
+
+START_PROGRESS = 2
+PROMPTS_PER_RUN = 6
+
+
+def _on_progress(run_id: int):
+    """Mirror the audit's percent and running engines onto the run, for the progress bar."""
+
+    def update(snap: dict) -> None:
+        percent, phase = mapping.progress(snap)
+        # update(), not save(): only these columns, so nothing else on the row is overwritten.
+        AnalysisRun.objects.filter(pk=run_id).update(
+            status=AnalysisRun.Status.ANALYZING,
+            progress=max(START_PROGRESS, min(percent, 99)),
+            phase=phase[:140],
+        )
+
+    return update
+
+
+def _prompts_cost(snap: dict) -> float:
+    costs = ((snap.get("prompts") or {}).get("result") or {}).get("costs") or {}
+    return float(costs.get("total_usd") or 0.0)
+
+
+@transaction.atomic
+def save_results(run: AnalysisRun, snap: dict) -> None:
+    """Replace this run's competitors and recommendations with the audit's, in one transaction.
+
+    Replacing (not adding) keeps a retried task from writing everything twice.
+    """
+    run.recommendations.all().delete()
+    run.competitors.all().delete()
+    Recommendation.objects.bulk_create(
+        [Recommendation(analysis_run=run, **rec) for rec in mapping.recommendations(snap)]
+    )
+    Competitor.objects.bulk_create(
+        [
+            Competitor(
+                analysis_run=run, name=c["name"], url=c["url"], relevance_score=round(c["visibility"] or 0)
+            )
+            for c in mapping.competitors(snap)
+        ]
+    )
+    overview = mapping.overview(snap)
+    save_score(run, overview)
+    run.site_audit = overview
+    if not run.brand_name and overview.get("brand"):
+        run.brand_name = overview["brand"][:255]
+    run.llm_cost_usd = _prompts_cost(snap)
+    run.status = AnalysisRun.Status.COMPLETE
+    run.progress = 100
+    run.phase = ""
+    run.error_message = ""
+    # Recommendations are saved, so Actions are ready (they are created from them on
+    # demand): Slack, webhooks and the digest may fire now, as in the legacy pipeline.
+    run.actions_ready_at = timezone.now()
+    run.save()
+
+
+def save_score(run: AnalysisRun, overview: dict) -> RunScore:
+    """The Signalor score from the Site Audit's KPIs, by the same engine as every other run.
+
+    services/score_engine.py turns AI visibility, share of voice, citation share and
+    sentiment into one 0-100 number; here those KPIs come from the Site Audit's answers.
+    """
+    k = overview.get("kpis") or {}
+    result = compute_score(
+        ScoreInputs(
+            ai_visibility=k.get("ai_visibility"),
+            share_of_voice=k.get("share_of_voice"),
+            citation_share=k.get("citation_share"),
+            sentiment=k.get("sentiment"),
+            naming_answers=int(k.get("naming_answers") or 0),
+            competitors=run.competitors.count(),
+        )
+    )
+    score, _ = RunScore.objects.update_or_create(
+        analysis_run=run,
+        defaults={key: result[key] for key in ("value", "version", "used", "left_out", "weights")},
+    )
+    return score
+
+
+def run_site_audit_analysis(run_id: int) -> None:
+    """The whole analysis for one run. Marks the run failed with the reason on any error."""
+    run = AnalysisRun.objects.filter(pk=run_id).first()
+    if run is None:
+        logger.error("AnalysisRun %d not found", run_id)
+        return
+    AnalysisRun.objects.filter(pk=run_id).update(
+        status=AnalysisRun.Status.CRAWLING, progress=START_PROGRESS, phase="Starting the site audit"
+    )
+    try:
+        client = SiteAuditClient.from_settings()
+        job_id = client.start(run.url, prompts=PROMPTS_PER_RUN)
+        snap = client.wait(job_id, on_progress=_on_progress(run_id))
+        run.refresh_from_db()
+        save_results(run, snap)
+        logger.info("Site Audit analysis complete for run %d", run_id)
+    except (SiteAuditError, OSError, ValueError, KeyError) as exc:
+        # OSError covers requests' connection errors (they subclass it).
+        logger.error("Site Audit analysis failed for run %d: %s", run_id, exc, exc_info=True)
+        AnalysisRun.objects.filter(pk=run_id).update(
+            status=AnalysisRun.Status.FAILED, error_message=f"Site audit failed: {exc}"[:2000]
+        )

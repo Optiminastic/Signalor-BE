@@ -51,6 +51,10 @@ class AnalysisRun(models.Model):
     # as its score is ready and Actions follow; notifications (Slack, webhooks, the
     # digest) wait for this so they are never sent with an empty Actions list.
     actions_ready_at = models.DateTimeField(null=True, blank=True)
+    # Overview data from the Site Audit engine (docs/site-audit/PLAN.md): KPIs, leaderboard,
+    # engines, prompts, citations, errors and each engine's status. Null for runs made by
+    # the legacy pipeline.
+    site_audit = models.JSONField(null=True, blank=True)
     content_hash = models.CharField(max_length=64, blank=True, default="")
     error_message = models.TextField(blank=True, default="")
     # User-selected prompts from verified onboarding / post-checkout launch (empty for other flows)
