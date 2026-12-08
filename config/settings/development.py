@@ -70,6 +70,7 @@ REST_FRAMEWORK = {
         "expensive": None,
         "ai_chat": None,
         "dataforseo": None,
+        "free_tool_daily": None,
         "audit_start": None,
         "polling": None,
         "auth_send": None,

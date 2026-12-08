@@ -242,6 +242,8 @@ REST_FRAMEWORK = {
         # DataForSEO-backed routes (domain analytics, citation enrich,
         # audit starts that hit the vendor). Bounds vendor credit burn.
         "dataforseo": "20/minute",
+        # Free public tools that cost a vendor lookup (Domain Rating), per visitor IP.
+        "free_tool_daily": "30/day",
         # Audit "start" endpoints — kick off background tasks, expensive
         # to spawn but not as costly as full analyze.
         "audit_start": "15/minute",
@@ -431,6 +433,9 @@ SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", 7 * 24 
 
 DATAFORSEO_LOGIN = os.getenv("DATAFORSEO_LOGIN", "")
 DATAFORSEO_PASSWORD = os.getenv("DATAFORSEO_PASSWORD", "")
+# Ceiling on paid DataForSEO lookups the free Domain Rating tool may make per day,
+# across all visitors. Domains already looked up this week are free and don't count.
+FREE_DOMAIN_RATING_DAILY_LOOKUPS = int(os.getenv("FREE_DOMAIN_RATING_DAILY_LOOKUPS", "300"))
 
 # Open PageRank — free, Common Crawl–based domain authority metric powering the
 # public Domain Rating tool. Free key from domcop.com/openpagerank.

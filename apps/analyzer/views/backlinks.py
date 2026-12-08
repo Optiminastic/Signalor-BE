@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from core.permissions.throttling import (
     CheapReadsMixin,
     ExpensiveThrottle,
+    FreeToolDailyThrottle,
     PollingThrottle,
 )
 
@@ -55,7 +56,10 @@ class BacklinkCatalogView(APIView):
                 self._refresh_provider_catalog(provider)
 
         # Optional filters: ?link_type=guest_post&min_da=70&niche=tech
-        qs = BacklinkProduct.objects.select_related("provider").filter(provider__is_enabled=True)
+        # retail 0 = added in the admin console without a customer price yet: not for sale.
+        qs = BacklinkProduct.objects.select_related("provider").filter(
+            provider__is_enabled=True, retail_price_cents__gt=0
+        )
         link_type = request.GET.get("link_type")
         if link_type:
             qs = qs.filter(link_type=link_type)
@@ -207,7 +211,9 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
             )
 
         try:
-            product = BacklinkProduct.objects.select_related("provider").get(id=int(product_id))
+            product = BacklinkProduct.objects.select_related("provider").get(
+                id=int(product_id), retail_price_cents__gt=0
+            )
         except (BacklinkProduct.DoesNotExist, TypeError, ValueError):
             return Response(
                 {"detail": "Unknown product_id."},
@@ -461,25 +467,29 @@ class DomainRatingFreeView(APIView):
     """POST /api/analyzer/tools/domain-rating/
 
     Public, no-auth Domain Rating tool for the marketing site. Body: {domain}.
-    Validates the domain format, then returns a 0-100 Domain Rating plus the
-    domain's global rank, sourced from the free Open PageRank API.
+    Validates the domain format, then returns a 0-100 Domain Rating with the
+    domain's referring domains and backlinks (see services/domain_rating.py
+    for the sources and the daily cost ceiling).
 
-    Results are cached per-domain for 7 days; the endpoint is throttled to keep
-    abuse off the upstream free-tier quota.
+    Throttled per visitor IP: 10/minute and 30/day.
     """
 
     permission_classes = [AllowAny]
-    throttle_classes = [ExpensiveThrottle]
+    throttle_classes = [ExpensiveThrottle, FreeToolDailyThrottle]
 
     def post(self, request):
+        import requests
+
+        from apps.integrations.services.dataforseo import DataForSEOError, DataForSEONotConfigured
         from apps.integrations.services.openpagerank import (
             OpenPageRankError,
             OpenPageRankNotConfigured,
         )
 
-        from ..services.domain_rating import InvalidDomain, get_or_generate
+        from ..services.domain_rating import InvalidDomain, LookupBudgetExhausted, get_or_generate
 
-        domain = (request.data.get("domain") or "").strip()
+        domain = request.data.get("domain") if isinstance(request.data, dict) else None
+        domain = domain.strip() if isinstance(domain, str) else ""
         if not domain:
             return Response(
                 {"detail": "A domain is required.", "code": "invalid_domain"},
@@ -492,19 +502,28 @@ class DomainRatingFreeView(APIView):
                 {"detail": str(exc), "code": "invalid_domain"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        except OpenPageRankNotConfigured:
+        except LookupBudgetExhausted:
             return Response(
                 {
-                    "detail": "Domain rating is temporarily unavailable.",
-                    "code": "openpagerank_not_configured",
+                    "detail": "We've hit today's limit for free lookups. Try again tomorrow.",
+                    "code": "daily_limit",
                 },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
-        except OpenPageRankError:
+        except (OpenPageRankNotConfigured, DataForSEONotConfigured):
+            return Response(
+                {
+                    "detail": "Domain rating is temporarily unavailable.",
+                    "code": "not_configured",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except (OpenPageRankError, DataForSEOError, requests.RequestException) as exc:
+            logger.warning("domain rating tool: upstream failed: %s", exc)
             return Response(
                 {
                     "detail": "Couldn't fetch domain rating right now. Try again shortly.",
-                    "code": "openpagerank_upstream",
+                    "code": "upstream",
                 },
                 status=status.HTTP_502_BAD_GATEWAY,
             )
