@@ -14,7 +14,7 @@ One URL goes in; six engines run at once and their results come back, plus the O
 
 ## Files
 
-- `app.py`: HTTP API and the local dashboard page (`index.html`).
+- `app.py`: the JSON API (no pages, no report files).
 - `engines.py`: one runner per tool, time budgets, progress.
 - `overview.py`: Overview numbers and the signalor.ai score (pure, tested in `test_overview.py`).
 - `prompt_rank.py`: Prompt Rank, run inside the same container on 127.0.0.1:8020.
@@ -22,7 +22,7 @@ One URL goes in; six engines run at once and their results come back, plus the O
 
 ## API
 
-All `/api` and `/runs` requests need `Authorization: Bearer $SITE_AUDIT_TOKEN` when the token is set.
+All `/api` requests need `Authorization: Bearer $SITE_AUDIT_TOKEN` when the token is set.
 
 - `POST /api/start` with `{"url": "example.com", "max_pages": 100, "prompts": 4, "engines": [...]}` returns `{"id": "..."}`.
   Returns 429 with `Retry-After` while `SITE_AUDIT_MAX_RUNNING` audits are running.

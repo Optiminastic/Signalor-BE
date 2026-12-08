@@ -169,7 +169,7 @@ def run_site_audit_analysis(run_id: int) -> None:
         logger.info("Site Audit analysis complete for run %d", run_id)
     except (SiteAuditError, OSError, ValueError, KeyError) as exc:
         # OSError covers requests' connection errors (they subclass it).
-        logger.error("Site Audit analysis failed for run %d: %s", run_id, exc, exc_info=True)
+        logger.exception("Site Audit analysis failed for run %d: %s", run_id, exc)
         AnalysisRun.objects.filter(pk=run_id).update(
             status=AnalysisRun.Status.FAILED, error_message=f"Site audit failed: {exc}"[:2000]
         )

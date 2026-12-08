@@ -31,31 +31,33 @@ ENV PYTHONUNBUFFERED=1 \
 
 # Chromium for Lighthouse, fonts so pages render like a real browser, curl for downloads.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends chromium fonts-liberation fonts-noto-color-emoji ca-certificates curl \
+ && apt-get install -y --no-install-recommends ca-certificates chromium curl fonts-liberation fonts-noto-color-emoji \
  && rm -rf /var/lib/apt/lists/*
 
 # Node (for Unlighthouse), copied from the official image.
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
- && npm install -g --omit=dev "unlighthouse@${UNLIGHTHOUSE_VERSION}" \
+ && npm install -g --omit=dev --ignore-scripts "unlighthouse@${UNLIGHTHOUSE_VERSION}" \
  && npm cache clean --force
 
 # CodoSEO and SiteOne: official Linux release binaries, checksum-verified.
 RUN set -eux; cd /tmp; \
-    curl -fsSLo codoseo.tgz "https://github.com/SafrowLabs/CodoSEO/releases/download/v${CODOSEO_VERSION}/codoseo-v${CODOSEO_VERSION}-x86_64-unknown-linux-gnu.tar.gz"; \
+    curl --proto "=https" --tlsv1.2 -fsSLo codoseo.tgz "https://github.com/SafrowLabs/CodoSEO/releases/download/v${CODOSEO_VERSION}/codoseo-v${CODOSEO_VERSION}-x86_64-unknown-linux-gnu.tar.gz"; \
     echo "${CODOSEO_SHA256}  codoseo.tgz" | sha256sum -c -; \
     tar xzf codoseo.tgz -C /usr/local/bin codoseo; \
-    curl -fsSLo siteone.tgz "https://github.com/janreges/siteone-crawler/releases/download/v${SITEONE_VERSION}/siteone-crawler-v${SITEONE_VERSION}-linux-x64.tar.gz"; \
+    curl --proto "=https" --tlsv1.2 -fsSLo siteone.tgz "https://github.com/janreges/siteone-crawler/releases/download/v${SITEONE_VERSION}/siteone-crawler-v${SITEONE_VERSION}-linux-x64.tar.gz"; \
     echo "${SITEONE_SHA256}  siteone.tgz" | sha256sum -c -; \
     tar xzf siteone.tgz; mv siteone-crawler/siteone-crawler /usr/local/bin/; \
     rm -rf /tmp/*; chmod +x /usr/local/bin/codoseo /usr/local/bin/siteone-crawler
 
 WORKDIR /app
+# Hash-locked (requirements.in -> requirements.txt) and wheels only: no setup scripts run.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
-COPY . .
+# Only the files the service runs; nothing else from the build context.
+COPY app.py engines.py overview.py prompt_rank.py codoseo_checks.json unlighthouse.config.js entrypoint.sh ./
 RUN chmod +x entrypoint.sh \
  && useradd --create-home --uid 10001 audit \
  && mkdir -p /data/runs && chown -R audit /data

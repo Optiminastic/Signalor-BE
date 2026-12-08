@@ -1,15 +1,15 @@
-"""Site Audit dashboard: one URL -> six engines, results side by side.
+"""Site Audit service: one URL -> six engines run at once, results and Overview as JSON.
 
 All selected engines run at once, each in its own worker thread driving its tool, so a
-full audit finishes in about 2 minutes at the default limits (100 pages). The site gets
-several crawlers at the same time. Each engine's results are shown as the tool reported
-them, and the job carries one overall percent (0-100) for the progress bar.
+full audit finishes in about 2 minutes at the default limits (100 pages). The job
+carries one overall percent (0-100) and the Overview numbers (overview.py).
 
-Runs as an internal service for the signalor.ai backend (Docker, see Dockerfile) and as a
-local dashboard (python app.py, page at /). Settings come from the environment:
+A JSON-only API for the signalor.ai backend (Docker, see Dockerfile):
+  POST /api/start, GET /api/job/<id>, GET /health
+Settings come from the environment:
   SITE_AUDIT_HOST / SITE_AUDIT_PORT   where to listen (default 127.0.0.1:8040)
   SITE_AUDIT_RUNS_DIR                 where run files go (default ./runs)
-  SITE_AUDIT_TOKEN                    when set, /api and /runs require "Authorization: Bearer <token>"
+  SITE_AUDIT_TOKEN                    when set, /api requires "Authorization: Bearer <token>"
   SITE_AUDIT_MAX_RUNNING              audits at once; more get 429 (default 1, 0 = no limit)
 """
 
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import hmac
 import json
-import mimetypes
 import os
 import shutil
 import threading
@@ -25,7 +24,7 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
 
 import engines
 import overview
@@ -38,6 +37,9 @@ TOKEN = os.getenv("SITE_AUDIT_TOKEN", "")
 MAX_RUNNING = int(os.getenv("SITE_AUDIT_MAX_RUNNING", "1"))
 RETRY_AFTER_SEC = 30
 KEEP_JOBS = 50  # finished jobs kept in memory; older ones are dropped (their files stay)
+# JSON-only API: responses are fixed bytes or json.dumps output, never file content.
+NOT_FOUND = b'{"error":"not found"}'
+UNAUTHORIZED = b'{"error":"unauthorized"}'
 DEFAULT_MAX_PAGES = 100
 MAX_PAGES_LIMIT = 500
 DEFAULT_PROMPTS = 4
@@ -125,38 +127,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         path = urlparse(self.path).path
-        if path.startswith(("/api/", "/runs/")) and not self._authorized():
-            return self._send(401, b'{"error":"unauthorized"}')
         if path == "/health":
             return self._send(200, b'{"ok":true}')
-        if path in ("/", "/index.html"):
-            # The dashboard page is for local use; behind a public domain (token set) it is off.
-            if TOKEN:
-                return self._send(404, b'{"error":"not found"}')
-            return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
-        if path.startswith("/api/job/"):
-            job = JOBS.get(path.rsplit("/", 1)[-1])
-            if not job:
-                return self._send(404, b'{"error":"not found"}')
-            return self._send(200, json.dumps(snapshot(job)).encode())
-        if path.startswith("/runs/"):
-            return self._serve_run_file(unquote(path[len("/runs/") :]))
-        self._send(404, b'{"error":"not found"}')
-
-    def _serve_run_file(self, rel: str) -> None:
-        """A tool's own report files (HTML reports, Lighthouse pages), only from inside runs/<job>/."""
-        job_id = rel.split("/", 1)[0]
-        target = (RUNS / rel).resolve()
-        if job_id not in JOBS or not target.is_file() or not target.is_relative_to((RUNS / job_id).resolve()):
-            return self._send(404, b'{"error":"not found"}')
-        ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-        self._send(200, target.read_bytes(), ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+        if not path.startswith("/api/job/"):
+            return self._send(404, NOT_FOUND)
+        if not self._authorized():
+            return self._send(401, UNAUTHORIZED)
+        job = JOBS.get(path.rsplit("/", 1)[-1])
+        if not job:
+            return self._send(404, NOT_FOUND)
+        return self._send(200, json.dumps(snapshot(job)).encode())
 
     def do_POST(self) -> None:
         if self.path != "/api/start":
-            return self._send(404, b'{"error":"not found"}')
+            return self._send(404, NOT_FOUND)
         if not self._authorized():
-            return self._send(401, b'{"error":"unauthorized"}')
+            return self._send(401, UNAUTHORIZED)
         if MAX_RUNNING and running_count() >= MAX_RUNNING:
             self.send_response(429)
             self.send_header("Retry-After", str(RETRY_AFTER_SEC))
@@ -201,5 +187,5 @@ if __name__ == "__main__":
         if not (tool.exists() or shutil.which(str(tool))):
             raise SystemExit(f"missing {tool}")
     RUNS.mkdir(parents=True, exist_ok=True)
-    print(f"Site Audit on http://{HOST}:{PORT}", flush=True)
+    print(f"Site Audit listening on {HOST}:{PORT}", flush=True)
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()

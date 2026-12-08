@@ -10,11 +10,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
+# Hash-locked resolution of LibreCrawl's requirements at this commit, wheels only.
+COPY requirements.txt /tmp/requirements.lock
 WORKDIR /app
 RUN git clone "${LIBRECRAWL_REPO}" . \
  && git checkout "${LIBRECRAWL_COMMIT}" \
  && rm -rf .git \
- && pip install --no-cache-dir -r requirements.txt \
+ && pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/requirements.lock \
  && useradd --create-home --uid 10002 librecrawl \
  && mkdir -p /app/data && chown -R librecrawl /app/data
 

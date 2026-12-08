@@ -464,5 +464,5 @@ if __name__ == "__main__":
     for key in ("OPENROUTER_API_KEY", "SERPER_API_KEY"):
         if not os.environ.get(key):
             raise SystemExit(f"{key} is not set; start with start.ps1")
-    print(f"Prompt Rank on http://localhost:{PORT}")
+    print(f"Prompt Rank listening on 127.0.0.1:{PORT}")
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
