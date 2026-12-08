@@ -1,25 +1,17 @@
 from django.urls import path
 
 from .views.auth import LoginView, MeView
-from .views.team import (
-    InviteAcceptView,
-    InviteCreateView,
-    InviteLookupView,
-    InviteRevokeView,
-    MemberRemoveView,
-    TeamView,
-)
 from .views.business import (
     AIUsageAccountView,
+    AIUsageView,
     BacklinkDomainBulkView,
     BacklinkDomainCreateView,
     BacklinkDomainDetailView,
-    BacklinkImportPreviewView,
     BacklinkDomainsView,
-    BacklinkVendorCreateView,
+    BacklinkImportPreviewView,
     BacklinkMetricsRefreshView,
     BacklinksView,
-    AIUsageView,
+    BacklinkVendorCreateView,
     CostsView,
     DailyMetricsView,
     FunnelView,
@@ -53,6 +45,14 @@ from .views.operations import (
     RetryRunView,
     StopRunView,
     UserNotesView,
+)
+from .views.team import (
+    InviteAcceptView,
+    InviteCreateView,
+    InviteLookupView,
+    InviteRevokeView,
+    MemberRemoveView,
+    TeamView,
 )
 
 app_name = "admin_console"
@@ -89,10 +89,26 @@ urlpatterns = [
     path("backlinks/", BacklinksView.as_view(), name="backlinks"),
     path("backlinks/domains/", BacklinkDomainsView.as_view(), name="backlink-domains"),
     path("backlinks/vendors/", BacklinkVendorCreateView.as_view(), name="backlink-vendor-create"),
-    path("backlinks/vendors/<slug:slug>/domains/", BacklinkDomainCreateView.as_view(), name="backlink-domain-create"),
-    path("backlinks/vendors/<slug:slug>/domains/bulk/", BacklinkDomainBulkView.as_view(), name="backlink-domain-bulk"),
-    path("backlinks/vendors/<slug:slug>/domains/<int:pk>/", BacklinkDomainDetailView.as_view(), name="backlink-domain-detail"),
-    path("backlinks/domains/import-preview/", BacklinkImportPreviewView.as_view(), name="backlink-import-preview"),
+    path(
+        "backlinks/vendors/<slug:slug>/domains/",
+        BacklinkDomainCreateView.as_view(),
+        name="backlink-domain-create",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/domains/bulk/",
+        BacklinkDomainBulkView.as_view(),
+        name="backlink-domain-bulk",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/domains/<int:pk>/",
+        BacklinkDomainDetailView.as_view(),
+        name="backlink-domain-detail",
+    ),
+    path(
+        "backlinks/domains/import-preview/",
+        BacklinkImportPreviewView.as_view(),
+        name="backlink-import-preview",
+    ),
     path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),
     path("referrals/", ReferralsView.as_view(), name="referrals"),

@@ -6,6 +6,7 @@ here (not in the client) and audit-logged with the before/after values.
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 
 from django.db import transaction
@@ -42,7 +43,7 @@ def _validate(limit_key: str, value, reason: str, expires_at: datetime | None) -
         number = float(value)
     except (TypeError, ValueError) as exc:
         raise ValidationError("Value must be a number.") from exc
-    if number != number or number < MIN_VALUES.get(limit_key, 0) or number > MAX_VALUES[limit_key]:
+    if math.isnan(number) or number < MIN_VALUES.get(limit_key, 0) or number > MAX_VALUES[limit_key]:
         raise ValidationError(
             f"Value must be between {MIN_VALUES.get(limit_key, 0)} and {MAX_VALUES[limit_key]:g}."
         )

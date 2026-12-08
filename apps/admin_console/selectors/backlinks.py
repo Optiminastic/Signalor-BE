@@ -15,7 +15,20 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import timedelta
 
-from django.db.models import Count, ExpressionWrapper, F, FloatField, Func, IntegerField, Max, Min, OuterRef, Q, Subquery, Value
+from django.db.models import (
+    Count,
+    ExpressionWrapper,
+    F,
+    FloatField,
+    Func,
+    IntegerField,
+    Max,
+    Min,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
 from django.db.models.functions import Coalesce, Concat, Lower, NullIf, Replace
 from django.utils import timezone
 
@@ -156,7 +169,13 @@ def overview(days: int = 90) -> dict:
     vendors = []
     for p in BacklinkProvider.objects.all():
         c = catalog.get(p.pk, {})
-        v = per_vendor.get(p.pk) or {"orders": 0, "spend_orders": 0, "spend_gbp": 0.0, "revenue_gbp": 0.0, "unconverted": 0}
+        v = per_vendor.get(p.pk) or {
+            "orders": 0,
+            "spend_orders": 0,
+            "spend_gbp": 0.0,
+            "revenue_gbp": 0.0,
+            "unconverted": 0,
+        }
         margin = v["revenue_gbp"] - v["spend_gbp"]
         vendors.append(
             {
@@ -221,7 +240,11 @@ def _normalised_domain():
 def _with_niche(qs, niche: str):
     """Products tagged ``niche``. Done in Python: JSON containment isn't portable."""
     niche = niche.strip().lower()
-    ids = [pk for pk, tags in qs.values_list("pk", "niche_tags") if niche in {str(t).lower() for t in (tags or [])}]
+    ids = [
+        pk
+        for pk, tags in qs.values_list("pk", "niche_tags")
+        if niche in {str(t).lower() for t in (tags or [])}
+    ]
     return qs.filter(pk__in=ids)
 
 
@@ -320,7 +343,9 @@ def domain_row(p: BacklinkProduct) -> dict:
         "orders": getattr(p, "order_count", 0),
         "niche_tags": [str(t) for t in (p.niche_tags or [])][:10],
         "sku": p.sku,
-        "cost_per_da": _money(round(p.wholesale_price_cents / p.domain_authority)) if p.domain_authority else None,
+        "cost_per_da": _money(round(p.wholesale_price_cents / p.domain_authority))
+        if p.domain_authority
+        else None,
         "ai_citations": getattr(p, "ai_citations", 0) or 0,
         "strength": _strength(p),
         "last_seen_at": p.last_seen_at,

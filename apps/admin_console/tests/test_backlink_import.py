@@ -43,7 +43,11 @@ def xlsx(rows: list[list[str]], *, doctype: bool = False) -> bytes:
         sheet_rows.append(f'<row r="{r}">{cells}</row>')
     ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
     dtd = '<!DOCTYPE x [<!ENTITY a "aaaa">]>' if doctype else ""
-    sst = f'<?xml version="1.0"?>{dtd}<sst {ns}>' + "".join(f"<si><t>{escape(s)}</t></si>" for s in strings) + "</sst>"
+    sst = (
+        f'<?xml version="1.0"?>{dtd}<sst {ns}>'
+        + "".join(f"<si><t>{escape(s)}</t></si>" for s in strings)
+        + "</sst>"
+    )
     sheet = f'<?xml version="1.0"?><worksheet {ns}><sheetData>{"".join(sheet_rows)}</sheetData></worksheet>'
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
@@ -53,16 +57,69 @@ def xlsx(rows: list[list[str]], *, doctype: bool = False) -> bytes:
 
 
 TEMPLATE_HEADER = [
-    "Site", "Link type", "Domain type", "DA", "DR", "Spam score", "Organic traffic",
-    "Country", "Niches", "Our cost", "Currency", "Customer price", "Delivery days",
+    "Site",
+    "Link type",
+    "Domain type",
+    "DA",
+    "DR",
+    "Spam score",
+    "Organic traffic",
+    "Country",
+    "Niches",
+    "Our cost",
+    "Currency",
+    "Customer price",
+    "Delivery days",
 ]
 PRICE_LIST = [
     TEMPLATE_HEADER,
-    ["http://www.kalatublog.com/", "Follow", "Niche Blogs", "70", "62", "3", "12,000", "IN", "real estate", "2600", "INR", "", ""],
-    ["value-design.net", "Dofollow", "Business & Corporate", "69", "58", "1", "5000", "", "tech", "2600 INR", "", "", "10"],
+    [
+        "http://www.kalatublog.com/",
+        "Follow",
+        "Niche Blogs",
+        "70",
+        "62",
+        "3",
+        "12,000",
+        "IN",
+        "real estate",
+        "2600",
+        "INR",
+        "",
+        "",
+    ],
+    [
+        "value-design.net",
+        "Dofollow",
+        "Business & Corporate",
+        "69",
+        "58",
+        "1",
+        "5000",
+        "",
+        "tech",
+        "2600 INR",
+        "",
+        "",
+        "10",
+    ],
     [],
     TEMPLATE_HEADER,  # repeated part-way down
-    ["https://houseimprovementnews.com/", "NoFollow", "News & Media", "54", "40", "1", "5000", "", "tech", "2600", "INR", "4000", ""],
+    [
+        "https://houseimprovementnews.com/",
+        "NoFollow",
+        "News & Media",
+        "54",
+        "40",
+        "1",
+        "5000",
+        "",
+        "tech",
+        "2600",
+        "INR",
+        "4000",
+        "",
+    ],
     ["not a domain", "Follow", "Niche Blogs", "50", "40", "1", "5000", "", "tech", "2600", "INR", "", ""],
     ["value-design.net", "Follow", "Niche Blogs", "69", "58", "1", "5000", "", "tech", "2600", "INR", "", ""],
 ]
@@ -74,34 +131,101 @@ class ParserTests(TestCase):
 
     def test_reads_the_template(self):
         r = self.parse(xlsx(PRICE_LIST))
-        self.assertEqual([row["domain"] for row in r["rows"]], ["kalatublog.com", "value-design.net", "houseimprovementnews.com"])
+        self.assertEqual(
+            [row["domain"] for row in r["rows"]],
+            ["kalatublog.com", "value-design.net", "houseimprovementnews.com"],
+        )
         first, second, third = r["rows"]
         self.assertEqual(
-            (first["link_rel"], first["domain_type"], first["domain_authority"], first["domain_rank"], first["spam_score"]),
+            (
+                first["link_rel"],
+                first["domain_type"],
+                first["domain_authority"],
+                first["domain_rank"],
+                first["spam_score"],
+            ),
             ("follow", "niche_blog", 70, 62, 3),
         )
-        self.assertEqual((first["monthly_traffic"], first["country"], first["niche_tags"]), (12000, "IN", ["real estate"]))
-        self.assertEqual((first["wholesale"], first["retail"], first["currency"], first["lead_time_days"]), ("2600.00", None, "INR", 7))
-        self.assertEqual((second["link_rel"], second["domain_type"], second["lead_time_days"]), ("follow", "business_corporate", 10))
-        self.assertEqual((third["link_rel"], third["do_follow"], third["retail"]), ("nofollow", False, "4000.00"))
+        self.assertEqual(
+            (first["monthly_traffic"], first["country"], first["niche_tags"]), (12000, "IN", ["real estate"])
+        )
+        self.assertEqual(
+            (first["wholesale"], first["retail"], first["currency"], first["lead_time_days"]),
+            ("2600.00", None, "INR", 7),
+        )
+        self.assertEqual(
+            (second["link_rel"], second["domain_type"], second["lead_time_days"]),
+            ("follow", "business_corporate", 10),
+        )
+        self.assertEqual(
+            (third["link_rel"], third["do_follow"], third["retail"]), ("nofollow", False, "4000.00")
+        )
         self.assertEqual(r["skipped"], 2)  # the blank row and the repeated header
-        self.assertEqual([(e["row"], e["domain"]) for e in r["errors"]], [(7, "not a domain"), (8, "value-design.net")])
+        self.assertEqual(
+            [(e["row"], e["domain"]) for e in r["errors"]], [(7, "not a domain"), (8, "value-design.net")]
+        )
 
     def test_customer_price_only_comes_from_the_file(self):
         rows = self.parse(xlsx(PRICE_LIST))["rows"]
         self.assertEqual([r["retail"] for r in rows], [None, None, "4000.00"])
 
     def test_required_cells(self):
-        r = self.parse(xlsx([
-            TEMPLATE_HEADER,
-            ["a.com", "", "Niche Blogs", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["b.com", "Follow", "", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["c.com", "Follow", "Niche Blogs", "", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["d.com", "Follow", "Niche Blogs", "50", "", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["e.com", "Follow", "Niche Blogs", "50", "40", "1", "5000", "", "", "100", "USD", "", ""],
-            ["f.com", "Follow", "Niche Blogs", "50", "40", "", "5000", "", "tech", "100", "USD", "", ""],
-            ["g.com", "Follow", "Niche Blogs", "50", "40", "1", "", "", "tech", "100", "USD", "", ""],
-        ]))
+        r = self.parse(
+            xlsx(
+                [
+                    TEMPLATE_HEADER,
+                    ["a.com", "", "Niche Blogs", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
+                    ["b.com", "Follow", "", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
+                    [
+                        "c.com",
+                        "Follow",
+                        "Niche Blogs",
+                        "",
+                        "40",
+                        "1",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    [
+                        "d.com",
+                        "Follow",
+                        "Niche Blogs",
+                        "50",
+                        "",
+                        "1",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    ["e.com", "Follow", "Niche Blogs", "50", "40", "1", "5000", "", "", "100", "USD", "", ""],
+                    [
+                        "f.com",
+                        "Follow",
+                        "Niche Blogs",
+                        "50",
+                        "40",
+                        "",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    ["g.com", "Follow", "Niche Blogs", "50", "40", "1", "", "", "tech", "100", "USD", "", ""],
+                ]
+            )
+        )
         self.assertEqual(r["rows"], [])
         self.assertEqual(
             [e["message"].split(":")[0] for e in r["errors"]],
@@ -109,15 +233,75 @@ class ParserTests(TestCase):
         )
 
     def test_link_and_domain_types_from_the_file(self):
-        r = self.parse(xlsx([
-            TEMPLATE_HEADER,
-            ["a.com", "Follow", "SaaS & Technology", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["b.com", "nofollow", "edu", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["c.com", "Sponsored", "E-commerce & Retail", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["d.com", "UGC", "Forums & Communities", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-            ["e.com", "Homepage banner", "News & Media", "50", "40", "", "", "", "tech", "100", "USD", "", ""],
-            ["f.com", "Follow", "Casino", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
-        ]))
+        r = self.parse(
+            xlsx(
+                [
+                    TEMPLATE_HEADER,
+                    [
+                        "a.com",
+                        "Follow",
+                        "SaaS & Technology",
+                        "50",
+                        "40",
+                        "1",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    ["b.com", "nofollow", "edu", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
+                    [
+                        "c.com",
+                        "Sponsored",
+                        "E-commerce & Retail",
+                        "50",
+                        "40",
+                        "1",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    [
+                        "d.com",
+                        "UGC",
+                        "Forums & Communities",
+                        "50",
+                        "40",
+                        "1",
+                        "5000",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    [
+                        "e.com",
+                        "Homepage banner",
+                        "News & Media",
+                        "50",
+                        "40",
+                        "",
+                        "",
+                        "",
+                        "tech",
+                        "100",
+                        "USD",
+                        "",
+                        "",
+                    ],
+                    ["f.com", "Follow", "Casino", "50", "40", "1", "5000", "", "tech", "100", "USD", "", ""],
+                ]
+            )
+        )
         self.assertEqual(
             [(x["domain"], x["link_rel"], x["domain_type"]) for x in r["rows"]],
             [
@@ -132,16 +316,26 @@ class ParserTests(TestCase):
         self.assertIn("Casino", r["errors"][1]["message"])
 
     def test_only_usd_and_inr(self):
-        r = self.parse("site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,\u00a3100\nbar.com,follow,news,50,40,1,5000,tech,$100\n".encode(), "a.csv")
+        r = self.parse(
+            "site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,\u00a3100\nbar.com,follow,news,50,40,1,5000,tech,$100\n".encode(),
+            "a.csv",
+        )
         self.assertEqual([x["domain"] for x in r["rows"]], ["bar.com"])
         self.assertIn("Currency", r["errors"][0]["message"])
 
     def test_plain_numbers_use_the_chosen_currency(self):
-        row = self.parse("site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,100\n".encode(), "a.csv", currency="INR")["rows"][0]
+        row = self.parse(
+            b"site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,100\n",
+            "a.csv",
+            currency="INR",
+        )["rows"][0]
         self.assertEqual((row["currency"], row["wholesale"], row["retail"]), ("INR", "100.00", None))
 
     def test_old_vendor_lists_say_what_is_missing(self):
-        old = [["SR", "Site", "DA", "NO OF LINKS", "cost"], ["1", "kalatublog.com", "70", "3 Dofollow links", "2600 INR"]]
+        old = [
+            ["SR", "Site", "DA", "NO OF LINKS", "cost"],
+            ["1", "kalatublog.com", "70", "3 Dofollow links", "2600 INR"],
+        ]
         r = self.parse(xlsx(old))
         self.assertEqual(r["rows"], [])
         self.assertIn("Domain type", r["errors"][0]["message"])
@@ -153,8 +347,8 @@ class ParserTests(TestCase):
             (b"hello", "x.pdf", ".xlsx or .csv"),
             (b"", "x.csv", "empty"),
             (b"a" * (backlink_import.MAX_FILE_BYTES + 1), "x.csv", "over 1 MB"),
-            ("name,cost\nfoo,1\n".encode(), "x.csv", "Site or Domain"),
-            ("site,da\nfoo.com,1\n".encode(), "x.csv", "cost column"),
+            (b"name,cost\nfoo,1\n", "x.csv", "Site or Domain"),
+            (b"site,da\nfoo.com,1\n", "x.csv", "cost column"),
         ]:
             with self.assertRaises(ValidationError, msg=name) as ctx:
                 self.parse(data, name)
@@ -168,10 +362,14 @@ class ParserTests(TestCase):
 
 class ImportApiTests(TestCase):
     def setUp(self):
-        staff = User.objects.create_user(username="ops", email="ops@optiminastic.com", password="x" * 12, is_staff=True)
+        staff = User.objects.create_user(
+            username="ops", email="ops@optiminastic.com", password="x" * 12, is_staff=True
+        )
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION=f"AdminToken {issue_token(staff)}")
-        self.vendor = BacklinkProvider.objects.create(slug="gp_sites", display_name="GP Sites", is_enabled=False)
+        self.vendor = BacklinkProvider.objects.create(
+            slug="gp_sites", display_name="GP Sites", is_enabled=False
+        )
 
     def preview(self, **extra):
         f = SimpleUploadedFile("Real Estate Sites - GP.xlsx", xlsx(PRICE_LIST))
@@ -193,20 +391,30 @@ class ImportApiTests(TestCase):
         self.assertFalse(BacklinkProduct.objects.exists())
 
     def test_preview_without_a_customer_price_column(self):
-        f = SimpleUploadedFile("a.csv", b"site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,1\n")
+        f = SimpleUploadedFile(
+            "a.csv",
+            b"site,link type,domain type,da,dr,spam score,organic traffic,niches,cost\nfoo.com,follow,news,50,40,1,5000,tech,1\n",
+        )
         res = self.client.post(PREVIEW, {"file": f}, format="multipart")
         self.assertEqual(res.status_code, 200, res.content)
         self.assertIsNone(res.json()["rows"][0]["retail"])
 
     def test_bulk_add_saves_and_skips_what_the_vendor_already_sells(self):
         rows = self.preview().json()["rows"]
-        BacklinkProduct.objects.create(provider=self.vendor, sku="x", domain="kalatublog.com", link_type="guest_post")
+        BacklinkProduct.objects.create(
+            provider=self.vendor, sku="x", domain="kalatublog.com", link_type="guest_post"
+        )
         res = self.client.post(bulk_url("gp_sites"), {"domains": rows}, format="json")
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual((res.json()["added"], res.json()["skipped"]), (2, ["kalatublog.com"]))
         p = BacklinkProduct.objects.get(domain="value-design.net")
-        self.assertEqual((p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 0, "INR"))  # no customer price in the file: saved unpriced
-        self.assertEqual((p.extras["link_rel"], p.extras["domain_type"], p.domain_rank), ("follow", "business_corporate", 58))
+        self.assertEqual(
+            (p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 0, "INR")
+        )  # no customer price in the file: saved unpriced
+        self.assertEqual(
+            (p.extras["link_rel"], p.extras["domain_type"], p.domain_rank),
+            ("follow", "business_corporate", 58),
+        )
         self.assertEqual(AdminAuditLog.objects.get(action="backlink_domains_imported").detail["added"], 2)
 
     def test_bulk_rows_are_validated_again(self):
@@ -226,6 +434,10 @@ class ImportApiTests(TestCase):
 
     def test_vendor_form_accepts_an_imported_list(self):
         rows = self.preview().json()["rows"]
-        res = self.client.post(reverse("admin_console:backlink-vendor-create"), {"display_name": "Real Estate GP", "domains": rows}, format="json")
+        res = self.client.post(
+            reverse("admin_console:backlink-vendor-create"),
+            {"display_name": "Real Estate GP", "domains": rows},
+            format="json",
+        )
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(res.json()["domains_added"], 3)

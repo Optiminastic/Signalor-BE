@@ -44,9 +44,26 @@ HEADERS = {
     "domain": ("site", "domain", "url", "website", "sitename", "domainname", "websiteurl"),
     "domain_authority": ("da", "domainauthority", "mozda"),
     "domain_rank": ("dr", "domainrating", "domainrank", "ahrefsdr"),
-    "monthly_traffic": ("traffic", "monthlytraffic", "organictraffic", "organic", "traffictomonth", "trafficmo"),
+    "monthly_traffic": (
+        "traffic",
+        "monthlytraffic",
+        "organictraffic",
+        "organic",
+        "traffictomonth",
+        "trafficmo",
+    ),
     "links": ("nooflinks", "links", "numberoflinks"),
-    "link_rel": ("linktype", "link", "rel", "linkrel", "linkattribute", "attribute", "follow", "dofollow", "followtype"),
+    "link_rel": (
+        "linktype",
+        "link",
+        "rel",
+        "linkrel",
+        "linkattribute",
+        "attribute",
+        "follow",
+        "dofollow",
+        "followtype",
+    ),
     "domain_type": ("domaintype", "sitetype", "websitetype", "typeofsite", "type"),
     "spam_score": ("spamscore", "spam", "ss", "mozspamscore"),
     "wholesale": ("cost", "ourcost", "price", "wholesale", "wholesaleprice", "vendorprice", "buyprice"),
@@ -60,37 +77,71 @@ HEADERS = {
 }
 _LOOKUP = {syn: field for field, syns in HEADERS.items() for syn in syns}
 
+
 def _norm(text: str) -> str:
     return re.sub(r"[^a-z]", "", (text or "").lower())
 
 
 REL_ALIASES = {
-    "follow": "follow", "dofollow": "follow", "dofollow": "follow", "yes": "follow",
-    "nofollow": "nofollow", "no": "nofollow",
-    "sponsored": "sponsored", "relsponsored": "sponsored", "paid": "sponsored",
-    "ugc": "ugc", "relugc": "ugc", "usergenerated": "ugc", "usergeneratedcontent": "ugc",
+    "follow": "follow",
+    "dofollow": "follow",
+    "yes": "follow",
+    "nofollow": "nofollow",
+    "no": "nofollow",
+    "sponsored": "sponsored",
+    "relsponsored": "sponsored",
+    "paid": "sponsored",
+    "ugc": "ugc",
+    "relugc": "ugc",
+    "usergenerated": "ugc",
+    "usergeneratedcontent": "ugc",
 }
 REL_ALIASES = {_norm(k): v for k, v in REL_ALIASES.items()}
 LINK_REL_HELP = "Use Follow, NoFollow, Sponsored or UGC."
 
 DOMAIN_TYPE_ALIASES = {_norm(label): code for code, label in DOMAIN_TYPES.items()}
 DOMAIN_TYPE_ALIASES.update({_norm(code): code for code in DOMAIN_TYPES})
-DOMAIN_TYPE_ALIASES.update({
-    "news": "news_media", "media": "news_media", "newsandmedia": "news_media",
-    "blog": "niche_blog", "blogs": "niche_blog", "nicheblog": "niche_blog",
-    "business": "business_corporate", "corporate": "business_corporate",
-    "edu": "educational", "education": "educational", "educational": "educational",
-    "gov": "government", "government": "government",
-    "research": "research_statistics", "statistics": "research_statistics",
-    "industrypublication": "industry_publication", "tradepublication": "industry_publication",
-    "directory": "business_directory", "businessdirectory": "business_directory", "directories": "business_directory",
-    "review": "review_ratings", "reviews": "review_ratings", "ratings": "review_ratings",
-    "forum": "forum_community", "forums": "forum_community", "community": "forum_community",
-    "saas": "saas_technology", "tech": "saas_technology", "technology": "saas_technology",
-    "local": "local_regional", "regional": "local_regional",
-    "nonprofit": "nonprofit_association", "ngo": "nonprofit_association", "association": "nonprofit_association",
-    "ecommerce": "ecommerce_retail", "retail": "ecommerce_retail", "shopping": "ecommerce_retail",
-})
+DOMAIN_TYPE_ALIASES.update(
+    {
+        "news": "news_media",
+        "media": "news_media",
+        "newsandmedia": "news_media",
+        "blog": "niche_blog",
+        "blogs": "niche_blog",
+        "nicheblog": "niche_blog",
+        "business": "business_corporate",
+        "corporate": "business_corporate",
+        "edu": "educational",
+        "education": "educational",
+        "educational": "educational",
+        "gov": "government",
+        "government": "government",
+        "research": "research_statistics",
+        "statistics": "research_statistics",
+        "industrypublication": "industry_publication",
+        "tradepublication": "industry_publication",
+        "directory": "business_directory",
+        "businessdirectory": "business_directory",
+        "directories": "business_directory",
+        "review": "review_ratings",
+        "reviews": "review_ratings",
+        "ratings": "review_ratings",
+        "forum": "forum_community",
+        "forums": "forum_community",
+        "community": "forum_community",
+        "saas": "saas_technology",
+        "tech": "saas_technology",
+        "technology": "saas_technology",
+        "local": "local_regional",
+        "regional": "local_regional",
+        "nonprofit": "nonprofit_association",
+        "ngo": "nonprofit_association",
+        "association": "nonprofit_association",
+        "ecommerce": "ecommerce_retail",
+        "retail": "ecommerce_retail",
+        "shopping": "ecommerce_retail",
+    }
+)
 DOMAIN_TYPE_HELP = "Use one of the domain types in the template, e.g. News & Media or Niche Blogs."
 
 _SYMBOLS = {"$": "USD", "₹": "INR", "£": "GBP", "€": "EUR"}
@@ -109,7 +160,9 @@ def _key(header: str) -> str:
 def _safe_xml(raw: bytes):
     head = raw[:4096].upper()
     if b"<!DOCTYPE" in head or b"<!ENTITY" in raw.upper():
-        raise ValidationError("This spreadsheet contains XML features we don't accept. Re-save it from Excel or Google Sheets.")
+        raise ValidationError(
+            "This spreadsheet contains XML features we don't accept. Re-save it from Excel or Google Sheets."
+        )
     return ET.fromstring(raw)
 
 
@@ -292,20 +345,24 @@ def parse(
         else:
             rel = ""
         if raw_rel and rel is None:
-            errors.append({
-                "row": line,
-                "domain": values.get("domain", "")[:120],
-                "message": f"Link type \u201c{raw_rel[:40]}\u201d isn't one we know. {LINK_REL_HELP}",
-            })
+            errors.append(
+                {
+                    "row": line,
+                    "domain": values.get("domain", "")[:120],
+                    "message": f"Link type \u201c{raw_rel[:40]}\u201d isn't one we know. {LINK_REL_HELP}",
+                }
+            )
             continue
         raw_type = values.get("domain_type", "").strip()
         domain_type = DOMAIN_TYPE_ALIASES.get(_norm(raw_type), "") if raw_type else ""
         if raw_type and not domain_type:
-            errors.append({
-                "row": line,
-                "domain": values.get("domain", "")[:120],
-                "message": f"Domain type \u201c{raw_type[:40]}\u201d isn't one we know. {DOMAIN_TYPE_HELP}",
-            })
+            errors.append(
+                {
+                    "row": line,
+                    "domain": values.get("domain", "")[:120],
+                    "message": f"Domain type \u201c{raw_type[:40]}\u201d isn't one we know. {DOMAIN_TYPE_HELP}",
+                }
+            )
             continue
         payload = {
             "domain": values.get("domain", ""),
@@ -315,7 +372,9 @@ def parse(
             "retail": str(retail) if retail is not None else None,
             "currency": cur,
             "lead_time_days": _int(values.get("lead_time_days", "")) or lead_time_days,
-            "niche_tags": [t.strip().lower() for t in re.split(r"[,;/|]", values.get("niche_tags", "")) if t.strip()][:10],
+            "niche_tags": [
+                t.strip().lower() for t in re.split(r"[,;/|]", values.get("niche_tags", "")) if t.strip()
+            ][:10],
         }
         for field in ("domain_authority", "domain_rank", "monthly_traffic", "spam_score"):
             n = _int(values.get(field, ""))
@@ -333,12 +392,20 @@ def parse(
         payload = {k: v for k, v in payload.items() if v not in ("", None, [])}
         body = BacklinkDomainRequestSerializer(data=payload)
         if not body.is_valid():
-            errors.append({"row": line, "domain": payload["domain"][:120], "message": first_error(body.errors)})
+            errors.append(
+                {"row": line, "domain": payload["domain"][:120], "message": first_error(body.errors)}
+            )
             continue
         clean = body.validated_data
         key = (clean["domain"], clean["link_type"])
         if key in seen:
-            errors.append({"row": line, "domain": clean["domain"], "message": "Listed twice in this file; kept the first."})
+            errors.append(
+                {
+                    "row": line,
+                    "domain": clean["domain"],
+                    "message": "Listed twice in this file; kept the first.",
+                }
+            )
             continue
         seen.add(key)
         rows.append(to_json(clean))

@@ -25,7 +25,11 @@ from django.utils import timezone
 from apps.analyzer.models import BacklinkSnapshot
 from apps.analyzer.models.backlinks import BacklinkProduct
 from apps.analyzer.services.backlink_authority import SNAPSHOT_TTL
-from apps.integrations.services.dataforseo import DataForSEOError, DataForSEONotConfigured, fetch_domain_metrics
+from apps.integrations.services.dataforseo import (
+    DataForSEOError,
+    DataForSEONotConfigured,
+    fetch_domain_metrics,
+)
 
 logger = logging.getLogger("apps")
 
@@ -60,7 +64,11 @@ def catalog_domains(vendor: str = "") -> set[str]:
 def stale(domains: set[str]) -> list[str]:
     """Domains with no snapshot or an expired one, oldest first."""
     cutoff = timezone.now() - SNAPSHOT_TTL
-    fresh = set(BacklinkSnapshot.objects.filter(domain__in=domains, fetched_at__gte=cutoff).values_list("domain", flat=True))
+    fresh = set(
+        BacklinkSnapshot.objects.filter(domain__in=domains, fetched_at__gte=cutoff).values_list(
+            "domain", flat=True
+        )
+    )
     return sorted(domains - fresh)
 
 
@@ -105,13 +113,19 @@ def _run(vendor: str, limit: int, actor: str) -> dict:
                 break
             except (DataForSEOError, requests.RequestException) as exc:
                 logger.warning("admin_console: DataForSEO backlink refresh failed: %s", exc)
-                error = "DataForSEO did not answer. What was fetched before the error is saved; try again later."
+                error = (
+                    "DataForSEO did not answer. What was fetched before the error is saved; try again later."
+                )
                 break
             calls += 2
             for domain, m in metrics.items():
                 BacklinkSnapshot.objects.update_or_create(
                     domain=domain,
-                    defaults={"referring_domains": m["referring_domains"], "backlinks": m["backlinks"], "rank": m["rank"]},
+                    defaults={
+                        "referring_domains": m["referring_domains"],
+                        "backlinks": m["backlinks"],
+                        "rank": m["rank"],
+                    },
                 )
                 saved += 1
         result = {
@@ -126,7 +140,9 @@ def _run(vendor: str, limit: int, actor: str) -> dict:
             "error": error,
         }
         cache.set(LAST_RUN_KEY, result, LAST_RUN_SECONDS)
-        logger.info("admin_console: backlink metrics refreshed %s", {k: v for k, v in result.items() if k != "by"})
+        logger.info(
+            "admin_console: backlink metrics refreshed %s", {k: v for k, v in result.items() if k != "by"}
+        )
         return result
     finally:
         cache.delete(LOCK_KEY)
