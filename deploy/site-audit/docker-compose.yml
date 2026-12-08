@@ -1,0 +1,44 @@
+# Site Audit server (production): the analysis engine on its own box, so an audit's
+# Chromium can never starve signalor.ai's database or API of memory.
+#
+# Deployed by Coolify on the dedicated audit server. Coolify's proxy gives site-audit
+# its HTTPS domain; the signalor.ai backend calls it with SITE_AUDIT_URL and the
+# bearer SITE_AUDIT_TOKEN. LibreCrawl has no domain and no port: only site-audit
+# reaches it, on this compose network.
+#
+# Set in Coolify (never in this file): SITE_AUDIT_TOKEN, OPENROUTER_API_KEY,
+# SERPER_API_KEY. See docs/site-audit/PLAN.md and services/site_audit/README.md.
+
+name: signalor-site-audit
+
+services:
+  site-audit:
+    build:
+      context: ../../services/site_audit
+    environment:
+      SITE_AUDIT_TOKEN: ${SITE_AUDIT_TOKEN:?set SITE_AUDIT_TOKEN in Coolify}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:?set OPENROUTER_API_KEY in Coolify}
+      SERPER_API_KEY: ${SERPER_API_KEY:?set SERPER_API_KEY in Coolify}
+      LIBRECRAWL_URL: http://librecrawl:5000
+      SITE_AUDIT_MAX_RUNNING: "1"
+    expose:
+      - "8040"
+    volumes:
+      - site_audit_runs:/data/runs
+    shm_size: 1gb          # Chromium needs more than Docker's 64 MB default
+    mem_limit: 3g          # Chromium + crawlers, one audit at a time (4 GB box)
+    depends_on:
+      librecrawl: {condition: service_started}
+    restart: unless-stopped
+
+  librecrawl:
+    build:
+      context: ../librecrawl
+    volumes:
+      - librecrawl_data:/app/data
+    mem_limit: 768m
+    restart: unless-stopped
+
+volumes:
+  site_audit_runs:
+  librecrawl_data:

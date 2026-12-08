@@ -130,6 +130,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/health":
             return self._send(200, b'{"ok":true}')
         if path in ("/", "/index.html"):
+            # The dashboard page is for local use; behind a public domain (token set) it is off.
+            if TOKEN:
+                return self._send(404, b'{"error":"not found"}')
             return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
         if path.startswith("/api/job/"):
             job = JOBS.get(path.rsplit("/", 1)[-1])
