@@ -7,7 +7,8 @@ const inDocker = Boolean(process.env.CHROME_PATH)
 
 export default {
   puppeteerClusterOptions: {
-    maxConcurrency: 2,
+    // UNLIGHTHOUSE_CONCURRENCY=1 on the shared production server keeps Chromium to one tab.
+    maxConcurrency: Number(process.env.UNLIGHTHOUSE_CONCURRENCY || 2),
   },
   ...(inDocker && {
     chrome: { useSystem: true },

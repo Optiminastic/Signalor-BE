@@ -81,3 +81,12 @@ Severity to priority: critical -> high, warning -> medium, notice -> low.
 - Chromium on the single prod server: memory. Mitigation: one audit at a time, a memory limit, Lighthouse capped at 6 pages and 100 seconds.
 - Site Audit down: the analysis fails with a clear error. With `SIGNALOR_ANALYSIS_ENGINE=legacy` the old pipeline runs instead.
 - Cost: Prompts costs about $0.20-0.30 per run (OpenRouter), counted in `llm_cost_usd` like today.
+
+## Production
+
+The Site Audit runs inside the production stack on the signalor.ai server (`deploy/docker-compose.yml`, services `site-audit` and `librecrawl`), on the internal network only.
+
+- Images: built by `.github/workflows/deploy.yml` (`ghcr.io/optiminastic/signalor-site-audit`, `signalor-librecrawl`) and pulled on the server by the deploy job, like the app image.
+- Memory: `site-audit` capped at 2 GB, `librecrawl` at 512 MB, one audit at a time, Lighthouse in one Chromium tab (`UNLIGHTHOUSE_CONCURRENCY=1`), so an audit cannot take memory Postgres needs.
+- Coolify env: `SITE_AUDIT_TOKEN` (shared by both sides), `SITE_AUDIT_URL=http://site-audit:8040`, and `SIGNALOR_ANALYSIS_ENGINE`, which stays `legacy` until the containers are verified healthy, then becomes `site_audit`.
+- Coolify keeps its own copy of the compose file: the two services must be added there too.

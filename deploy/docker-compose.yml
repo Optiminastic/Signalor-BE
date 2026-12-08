@@ -218,6 +218,38 @@ services:
       rabbitmq: {condition: service_healthy}
       web: {condition: service_started}
 
+  # Site Audit: the analysis engine (docs/site-audit/PLAN.md). Internal only: the
+  # backend calls http://site-audit:8040 with SITE_AUDIT_TOKEN; no port is published.
+  # Images are built by GitHub Actions and pulled by the deploy job, like the app.
+  # Memory is capped so an audit can never take what Postgres needs on this box
+  # (7.6 GiB shared): one audit at a time, Lighthouse in a single Chromium tab.
+  site-audit:
+    image: ghcr.io/optiminastic/signalor-site-audit:latest
+    restart: unless-stopped
+    environment:
+      SITE_AUDIT_TOKEN: ${SITE_AUDIT_TOKEN}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      SERPER_API_KEY: ${SERPER_API_KEY}
+      LIBRECRAWL_URL: http://librecrawl:5000
+      SITE_AUDIT_MAX_RUNNING: "1"
+      UNLIGHTHOUSE_CONCURRENCY: "1"
+    volumes:
+      - site_audit_runs:/data/runs
+    shm_size: 512mb
+    mem_limit: 2g
+    depends_on:
+      - librecrawl
+    networks: [internal]
+
+  # LibreCrawl for the Site Audit; no port, only site-audit reaches it.
+  librecrawl:
+    image: ghcr.io/optiminastic/signalor-librecrawl:latest
+    restart: unless-stopped
+    volumes:
+      - librecrawl_data:/app/data
+    mem_limit: 512m
+    networks: [internal]
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -242,6 +274,8 @@ services:
 volumes:
   redis_data:
   rabbitmq_data:
+  site_audit_runs:
+  librecrawl_data:
 
 networks:
   internal:
