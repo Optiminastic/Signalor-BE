@@ -73,7 +73,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build and push the Site Audit image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./services/site_audit
           push: true
@@ -85,7 +85,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=site-audit
 
       - name: Build and push the LibreCrawl image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./deploy/librecrawl
           push: true

@@ -465,4 +465,5 @@ if __name__ == "__main__":
         if not os.environ.get(key):
             raise SystemExit(f"{key} is not set; start with start.ps1")
     print(f"Prompt Rank listening on 127.0.0.1:{PORT}")
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    # Plain HTTP by design: loopback only, inside the Site Audit container.
+    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()  # NOSONAR

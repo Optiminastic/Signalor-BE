@@ -188,4 +188,5 @@ if __name__ == "__main__":
             raise SystemExit(f"missing {tool}")
     RUNS.mkdir(parents=True, exist_ok=True)
     print(f"Site Audit listening on {HOST}:{PORT}", flush=True)
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    # Plain HTTP by design: reachable only on the private Docker network (no published port).
+    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()  # NOSONAR
