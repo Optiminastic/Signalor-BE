@@ -62,3 +62,6 @@ deploy/stack.local.env
 *~
 deploy/stack*.env
 !deploy/stack*.env.example
+# Site Audit service secrets (template: deploy/site-audit.local.env.example)
+deploy/site-audit*.env
+!deploy/site-audit*.env.example

@@ -29,6 +29,10 @@ permissions:
 
 env:
   IMAGE: ghcr.io/optiminastic/signalor-be
+  # The Site Audit engine and its LibreCrawl, built here too and pulled the same way
+  # (docs/site-audit/PLAN.md). They run beside the app in the production stack.
+  SITE_AUDIT_IMAGE: ghcr.io/optiminastic/signalor-site-audit
+  LIBRECRAWL_IMAGE: ghcr.io/optiminastic/signalor-librecrawl
   COOLIFY_URL: https://deploy.optiminastic.com
   COOLIFY_SERVICE_UUID: ijsynrscylkfu6umdwsixb5i
 
@@ -68,6 +72,30 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build and push the Site Audit image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./services/site_audit
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ env.SITE_AUDIT_IMAGE }}:latest
+            ${{ env.SITE_AUDIT_IMAGE }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=site-audit
+          cache-to: type=gha,mode=max,scope=site-audit
+
+      - name: Build and push the LibreCrawl image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: ./deploy/librecrawl
+          push: true
+          platforms: linux/amd64
+          tags: |
+            ${{ env.LIBRECRAWL_IMAGE }}:latest
+            ${{ env.LIBRECRAWL_IMAGE }}:${{ steps.meta.outputs.tag }}
+          cache-from: type=gha,scope=librecrawl
+          cache-to: type=gha,mode=max,scope=librecrawl
+
   deploy:
     needs: build
     runs-on: ubuntu-latest
@@ -96,9 +124,12 @@ jobs:
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           REMOTE="docker login ghcr.io -u $GHCR_USER --password-stdin >/dev/null"
           REMOTE="$REMOTE && docker pull -q $IMAGE:$TAG && docker tag $IMAGE:$TAG $IMAGE:latest"
+          for img in "$SITE_AUDIT_IMAGE" "$LIBRECRAWL_IMAGE"; do
+            REMOTE="$REMOTE && docker pull -q $img:$TAG && docker tag $img:$TAG $img:latest"
+          done
           REMOTE="$REMOTE; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc"
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$SSH_USER@$SSH_HOST" "$REMOTE"
-          echo "Pulled $IMAGE:$TAG on the server and tagged it :latest."
+          echo "Pulled $IMAGE, $SITE_AUDIT_IMAGE and $LIBRECRAWL_IMAGE at $TAG on the server, tagged :latest."
 
       - name: Trigger Coolify deployment
         env:

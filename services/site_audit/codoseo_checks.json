@@ -1,0 +1,354 @@
+[
+ {
+  "bit": 0,
+  "id": "http4xx",
+  "severity": "critical",
+  "category": "Response",
+  "scope": "Page",
+  "title": "Page returns a 4xx error"
+ },
+ {
+  "bit": 1,
+  "id": "http5xx",
+  "severity": "critical",
+  "category": "Response",
+  "scope": "Page",
+  "title": "Page returns a 5xx error"
+ },
+ {
+  "bit": 2,
+  "id": "fetch_failed",
+  "severity": "critical",
+  "category": "Response",
+  "scope": "Page",
+  "title": "Page could not be fetched"
+ },
+ {
+  "bit": 3,
+  "id": "redirect_loop",
+  "severity": "critical",
+  "category": "Response",
+  "scope": "Page",
+  "title": "Redirect loop or too many redirects"
+ },
+ {
+  "bit": 4,
+  "id": "redirected",
+  "severity": "notice",
+  "category": "Response",
+  "scope": "Page",
+  "title": "URL redirects to another URL"
+ },
+ {
+  "bit": 5,
+  "id": "redirect_chain",
+  "severity": "warning",
+  "category": "Response",
+  "scope": "Page",
+  "title": "Redirect chain has 2 or more hops"
+ },
+ {
+  "bit": 6,
+  "id": "noindex",
+  "severity": "notice",
+  "category": "Indexability",
+  "scope": "Page",
+  "title": "Page is set to noindex"
+ },
+ {
+  "bit": 7,
+  "id": "canonicalised",
+  "severity": "notice",
+  "category": "Indexability",
+  "scope": "Page",
+  "title": "Page points to a different canonical URL"
+ },
+ {
+  "bit": 8,
+  "id": "canonical_missing",
+  "severity": "notice",
+  "category": "Indexability",
+  "scope": "Page",
+  "title": "Canonical URL is missing"
+ },
+ {
+  "bit": 9,
+  "id": "blocked_by_robots",
+  "severity": "warning",
+  "category": "Indexability",
+  "scope": "Page",
+  "title": "Page is blocked by robots.txt"
+ },
+ {
+  "bit": 10,
+  "id": "canonical_to_non200",
+  "severity": "warning",
+  "category": "Indexability",
+  "scope": "Site",
+  "title": "Canonical URL does not return 200"
+ },
+ {
+  "bit": 11,
+  "id": "robots_blocks_site",
+  "severity": "critical",
+  "category": "Indexability",
+  "scope": "SiteWide",
+  "title": "robots.txt blocks the whole site"
+ },
+ {
+  "bit": 12,
+  "id": "title_missing",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Title is missing"
+ },
+ {
+  "bit": 13,
+  "id": "title_too_long",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Title is over 60 characters"
+ },
+ {
+  "bit": 14,
+  "id": "title_too_short",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Title is under 30 characters"
+ },
+ {
+  "bit": 15,
+  "id": "title_multiple",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Page has more than one title"
+ },
+ {
+  "bit": 16,
+  "id": "title_duplicate",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Site",
+  "title": "Title is used on other pages"
+ },
+ {
+  "bit": 17,
+  "id": "description_missing",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Meta description is missing"
+ },
+ {
+  "bit": 18,
+  "id": "description_too_long",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Meta description is over 160 characters"
+ },
+ {
+  "bit": 19,
+  "id": "description_too_short",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Meta description is under 70 characters"
+ },
+ {
+  "bit": 20,
+  "id": "description_duplicate",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Site",
+  "title": "Meta description is used on other pages"
+ },
+ {
+  "bit": 21,
+  "id": "h1_missing",
+  "severity": "warning",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "H1 heading is missing"
+ },
+ {
+  "bit": 22,
+  "id": "h1_multiple",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Page",
+  "title": "Page has more than one H1"
+ },
+ {
+  "bit": 23,
+  "id": "h1_duplicate",
+  "severity": "notice",
+  "category": "OnPage",
+  "scope": "Site",
+  "title": "H1 is used on other pages"
+ },
+ {
+  "bit": 24,
+  "id": "thin_content",
+  "severity": "notice",
+  "category": "Content",
+  "scope": "Page",
+  "title": "Page has under 200 words"
+ },
+ {
+  "bit": 25,
+  "id": "content_duplicate",
+  "severity": "warning",
+  "category": "Content",
+  "scope": "Site",
+  "title": "Page content duplicates another page"
+ },
+ {
+  "bit": 26,
+  "id": "images_missing_alt",
+  "severity": "notice",
+  "category": "Content",
+  "scope": "Page",
+  "title": "Images are missing alt text"
+ },
+ {
+  "bit": 27,
+  "id": "links_to_broken",
+  "severity": "warning",
+  "category": "Links",
+  "scope": "Site",
+  "title": "Page links to a broken URL"
+ },
+ {
+  "bit": 28,
+  "id": "links_to_redirect",
+  "severity": "notice",
+  "category": "Links",
+  "scope": "Site",
+  "title": "Page links to a redirecting URL"
+ },
+ {
+  "bit": 29,
+  "id": "orphan",
+  "severity": "warning",
+  "category": "Links",
+  "scope": "Site",
+  "title": "Page has no internal links pointing to it"
+ },
+ {
+  "bit": 30,
+  "id": "no_internal_outlinks",
+  "severity": "notice",
+  "category": "Links",
+  "scope": "Page",
+  "title": "Page has no internal links out"
+ },
+ {
+  "bit": 31,
+  "id": "nofollow_internal_links",
+  "severity": "notice",
+  "category": "Links",
+  "scope": "Page",
+  "title": "Page has nofollow internal links"
+ },
+ {
+  "bit": 32,
+  "id": "deep_page",
+  "severity": "notice",
+  "category": "Links",
+  "scope": "Page",
+  "title": "Page is more than 3 clicks from the homepage"
+ },
+ {
+  "bit": 33,
+  "id": "sitemap_non200",
+  "severity": "warning",
+  "category": "Sitemap",
+  "scope": "Site",
+  "title": "Page is in the sitemap but not 200"
+ },
+ {
+  "bit": 34,
+  "id": "sitemap_noindex",
+  "severity": "warning",
+  "category": "Sitemap",
+  "scope": "Site",
+  "title": "Page is in the sitemap but noindex"
+ },
+ {
+  "bit": 35,
+  "id": "sitemap_canonicalised",
+  "severity": "notice",
+  "category": "Sitemap",
+  "scope": "Site",
+  "title": "Page is in the sitemap but canonicalised"
+ },
+ {
+  "bit": 36,
+  "id": "not_in_sitemap",
+  "severity": "notice",
+  "category": "Sitemap",
+  "scope": "Site",
+  "title": "Indexable page is not in the sitemap"
+ },
+ {
+  "bit": 37,
+  "id": "sitemap_missing",
+  "severity": "notice",
+  "category": "Sitemap",
+  "scope": "SiteWide",
+  "title": "Site has no sitemap"
+ },
+ {
+  "bit": 38,
+  "id": "mixed_content",
+  "severity": "warning",
+  "category": "Technical",
+  "scope": "Page",
+  "title": "HTTPS page loads HTTP resources"
+ },
+ {
+  "bit": 39,
+  "id": "not_https",
+  "severity": "warning",
+  "category": "Technical",
+  "scope": "Page",
+  "title": "Page is served over HTTP"
+ },
+ {
+  "bit": 40,
+  "id": "slow_response",
+  "severity": "notice",
+  "category": "Technical",
+  "scope": "Page",
+  "title": "Response took over 1 second"
+ },
+ {
+  "bit": 41,
+  "id": "og_missing",
+  "severity": "notice",
+  "category": "Social",
+  "scope": "Page",
+  "title": "Open Graph title or image is missing"
+ },
+ {
+  "bit": 42,
+  "id": "jsonld_invalid",
+  "severity": "warning",
+  "category": "Schema",
+  "scope": "Page",
+  "title": "JSON-LD does not parse"
+ },
+ {
+  "bit": 43,
+  "id": "hreflang_missing_self",
+  "severity": "notice",
+  "category": "Schema",
+  "scope": "Page",
+  "title": "Hreflang has no entry for the page itself"
+ }
+]

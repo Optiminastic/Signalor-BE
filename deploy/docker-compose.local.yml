@@ -192,10 +192,42 @@ services:
       rabbitmq: {condition: service_healthy}
       web: {condition: service_started}
 
+  # Site Audit: the analysis engine (CodoSEO, SiteOne, Lighthouse, GEO Optimizer, Prompts).
+  # Internal only, no host port; the backend calls http://site-audit:8040 with SITE_AUDIT_TOKEN.
+  # Gets only its own keys (site-audit.local.env), not the whole stack's secrets.
+  site-audit:
+    build: ../services/site_audit
+    image: signalor-site-audit:local
+    env_file: site-audit.local.env
+    environment:
+      LIBRECRAWL_URL: http://librecrawl:5000
+      SITE_AUDIT_MAX_RUNNING: "1"
+    volumes:
+      - site_audit_runs:/data/runs
+    shm_size: 1gb          # Chromium needs more than Docker's 64 MB default
+    mem_limit: 3g          # Chromium + crawlers; one audit at a time
+    networks: [internal]
+    depends_on:
+      librecrawl: {condition: service_started}
+    restart: unless-stopped
+
+  # LibreCrawl, built from its upstream repo at the commit the dashboard was tested with.
+  # Local mode (no login) is safe here because it has no host port: only site-audit reaches it.
+  librecrawl:
+    build: ./librecrawl
+    image: signalor-librecrawl:local
+    volumes:
+      - librecrawl_data:/app/data
+    mem_limit: 1g
+    networks: [internal]
+    restart: unless-stopped
+
 volumes:
   pgdata:
   redis_data:
   rabbitmq_data:
+  site_audit_runs:
+  librecrawl_data:
 
 networks:
   internal:

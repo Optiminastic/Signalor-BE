@@ -1,0 +1,6 @@
+# Direct dependencies of the Site Audit image. requirements.txt is the hash-locked
+# resolution of this file: uv pip compile requirements.in --generate-hashes
+#   --python-version 3.12 --python-platform x86_64-manylinux_2_28 -o requirements.txt
+requests==2.32.5
+beautifulsoup4==4.13.5
+geo-optimizer-skill==4.31.2
