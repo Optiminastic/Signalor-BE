@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from shared.exceptions import ValidationError
 
+from ..backlink_fields import DOMAIN_TYPES, LINK_RELS
 from ..selectors import funnel as funnel_selector
 from ..selectors import metrics as metrics_selector
 from ..selectors import money as money_selector
@@ -157,7 +158,10 @@ class BacklinksView(ConsoleAPIView):
 
 
 class BacklinkDomainsView(ConsoleAPIView):
-    """GET /api/admin/backlinks/domains/?vendor=&q=&link_type=&country=&niche=&follow=&sort=&order=&page=&page_size="""
+    """GET /api/admin/backlinks/domains/?vendor=&q=&rel=&domain_type=&country=&niche=&sort=&order=&page=&page_size=
+
+    Also accepts the older link_type= (placement) and follow= filters.
+    """
 
     def get(self, request):
         from ..selectors import backlinks
@@ -175,6 +179,8 @@ class BacklinkDomainsView(ConsoleAPIView):
             country=p.get("country", "").strip()[:8],
             niche=p.get("niche", "").strip()[:40],
             follow=p.get("follow", "")[:10],
+            rel=p.get("rel", "")[:12],
+            domain_type=p.get("domain_type", "")[:30],
             sort=p.get("sort", "margin")[:20],
             descending=None if order not in ("asc", "desc") else order == "desc",
         )
@@ -188,6 +194,8 @@ class BacklinkDomainsView(ConsoleAPIView):
                 "results": [backlinks.domain_row(d) for d in qs[start : start + size]],
                 "vendors": backlinks.vendor_options(),
                 "link_types": backlinks.link_type_options(),
+                "link_rels": [{"value": k, "label": v} for k, v in LINK_RELS.items()],
+                "domain_types": [{"value": k, "label": v} for k, v in DOMAIN_TYPES.items()],
                 **backlinks.facet_options(vendor),
                 "metrics": {
                     **backlink_metrics.coverage(vendor),
@@ -284,4 +292,86 @@ class BacklinkDomainCreateView(ConsoleAPIView):
             raise ValidationError(first_error(body.errors))
         actor = request.user.email or request.user.get_username()
         result = backlink_catalog.add_domain(slug[:40], body.validated_data, actor=actor, request=request)
+        return Response(result, status=status.HTTP_201_CREATED)
+
+
+class BacklinkDomainDetailView(ConsoleAPIView):
+    """PUT /api/admin/backlinks/vendors/<slug>/domains/<id>/ {the full domain form}
+
+    Replaces the domain's editable fields; same validation as adding one.
+    """
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def put(self, request, slug: str, pk: int):
+        from ..serializers import BacklinkDomainRequestSerializer, first_error
+        from ..services import backlink_catalog
+
+        body = BacklinkDomainRequestSerializer(data=request.data)
+        if not body.is_valid():
+            raise ValidationError(first_error(body.errors))
+        actor = request.user.email or request.user.get_username()
+        return Response(backlink_catalog.update_domain(slug[:40], pk, body.validated_data, actor=actor, request=request))
+
+
+class BacklinkImportPreviewView(ConsoleAPIView):
+    """POST /api/admin/backlinks/domains/import-preview/ (multipart: file, currency?, lead_time_days?)
+
+    Reads a vendor price list and returns the validated rows and row errors.
+    Writes nothing: the admin checks the preview, then saves with the vendor
+    form or the bulk endpoint.
+    """
+
+    def get_parsers(self):
+        from rest_framework.parsers import MultiPartParser
+
+        return [MultiPartParser()]
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def post(self, request):
+        from ..serializers import BacklinkImportRequestSerializer, first_error
+        from ..services import backlink_import
+
+        body = BacklinkImportRequestSerializer(data=request.data)
+        if not body.is_valid():
+            raise ValidationError(first_error(body.errors))
+        v = body.validated_data
+        upload = v["file"]
+        if upload.size > backlink_import.MAX_FILE_BYTES:
+            raise ValidationError("The file is over 1 MB. Split it into smaller files.")
+        result = backlink_import.parse(
+            upload.read(backlink_import.MAX_FILE_BYTES + 1),
+            upload.name,
+            currency=v["currency"],
+            lead_time_days=v["lead_time_days"],
+        )
+        return Response(result)
+
+
+class BacklinkDomainBulkView(ConsoleAPIView):
+    """POST /api/admin/backlinks/vendors/<slug>/domains/bulk/ {domains: [...]} from a previewed import."""
+
+    def get_throttles(self):
+        from ..throttling import AdminConsoleActionThrottle
+
+        return [*super().get_throttles(), AdminConsoleActionThrottle()]
+
+    def post(self, request, slug: str):
+        from rest_framework import status
+
+        from ..serializers import BacklinkBulkDomainsRequestSerializer, first_error
+        from ..services import backlink_catalog
+
+        body = BacklinkBulkDomainsRequestSerializer(data=request.data)
+        if not body.is_valid():
+            raise ValidationError(first_error(body.errors))
+        actor = request.user.email or request.user.get_username()
+        result = backlink_catalog.add_domains(slug[:40], body.validated_data["domains"], actor=actor, request=request)
         return Response(result, status=status.HTTP_201_CREATED)

@@ -11,7 +11,10 @@ from .views.team import (
 )
 from .views.business import (
     AIUsageAccountView,
+    BacklinkDomainBulkView,
     BacklinkDomainCreateView,
+    BacklinkDomainDetailView,
+    BacklinkImportPreviewView,
     BacklinkDomainsView,
     BacklinkVendorCreateView,
     BacklinkMetricsRefreshView,
@@ -87,6 +90,9 @@ urlpatterns = [
     path("backlinks/domains/", BacklinkDomainsView.as_view(), name="backlink-domains"),
     path("backlinks/vendors/", BacklinkVendorCreateView.as_view(), name="backlink-vendor-create"),
     path("backlinks/vendors/<slug:slug>/domains/", BacklinkDomainCreateView.as_view(), name="backlink-domain-create"),
+    path("backlinks/vendors/<slug:slug>/domains/bulk/", BacklinkDomainBulkView.as_view(), name="backlink-domain-bulk"),
+    path("backlinks/vendors/<slug:slug>/domains/<int:pk>/", BacklinkDomainDetailView.as_view(), name="backlink-domain-detail"),
+    path("backlinks/domains/import-preview/", BacklinkImportPreviewView.as_view(), name="backlink-import-preview"),
     path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),
     path("referrals/", ReferralsView.as_view(), name="referrals"),

@@ -23,6 +23,7 @@ from apps.analyzer.models import PromptCitation
 from apps.analyzer.models.backlinks import BacklinkOrder, BacklinkProduct, BacklinkProvider, BacklinkSnapshot
 from apps.analyzer.services.backlink_authority import SNAPSHOT_TTL
 
+from ..backlink_fields import DOMAIN_TYPES, LINK_RELS, rel_of
 from .money import fx_rates, to_gbp
 
 WINDOWS = (30, 90, 365)
@@ -106,8 +107,8 @@ def overview(days: int = 90) -> dict:
             domains=Count("id"),
             min_wholesale=Min("wholesale_price_cents"),
             max_wholesale=Max("wholesale_price_cents"),
-            min_retail=Min("retail_price_cents"),
-            max_retail=Max("retail_price_cents"),
+            min_retail=Min("retail_price_cents", filter=Q(retail_price_cents__gt=0)),
+            max_retail=Max("retail_price_cents", filter=Q(retail_price_cents__gt=0)),
             refreshed_at=Max("last_seen_at"),
         )
     }
@@ -232,6 +233,8 @@ def domains_queryset(
     country: str = "",
     niche: str = "",
     follow: str = "",
+    rel: str = "",
+    domain_type: str = "",
     sort: str = "margin",
     descending: bool | None = None,
 ):
@@ -267,6 +270,13 @@ def domains_queryset(
         qs = qs.filter(country__iexact=country)
     if follow in FOLLOW_FILTERS:
         qs = qs.filter(do_follow=FOLLOW_FILTERS[follow])
+    if rel in LINK_RELS:
+        match = Q(extras__link_rel=rel)
+        if rel in ("follow", "nofollow"):  # rows from before link types: go by do_follow
+            match |= Q(extras__link_rel__isnull=True, do_follow=rel == "follow")
+        qs = qs.filter(match)
+    if domain_type in DOMAIN_TYPES:
+        qs = qs.filter(extras__domain_type=domain_type)
     if niche:
         qs = _with_niche(qs, niche)
     key = sort if sort in DOMAIN_SORTS else "margin"
@@ -278,7 +288,10 @@ def domains_queryset(
 
 
 def domain_row(p: BacklinkProduct) -> dict:
-    margin = p.retail_price_cents - p.wholesale_price_cents
+    priced = p.retail_price_cents > 0
+    margin = p.retail_price_cents - p.wholesale_price_cents if priced else None
+    extras = p.extras or {}
+    rel = rel_of(p)
     return {
         "id": p.pk,
         "vendor": p.provider.display_name,
@@ -291,16 +304,22 @@ def domain_row(p: BacklinkProduct) -> dict:
         "domain_rank": p.domain_rank,
         "monthly_traffic": p.monthly_traffic,
         "do_follow": p.do_follow,
+        "link_rel": rel,
+        "link_rel_label": LINK_RELS[rel],
+        "domain_type": extras.get("domain_type") or None,
+        "domain_type_label": DOMAIN_TYPES.get(extras.get("domain_type") or ""),
+        "spam_score": extras.get("spam_score"),
         "country": p.country,
         "language": p.language,
         "wholesale": _money(p.wholesale_price_cents),
-        "retail": _money(p.retail_price_cents),
+        "retail": _money(p.retail_price_cents) if priced else None,
         "margin": _money(margin),
-        "margin_pct": _pct(margin, p.retail_price_cents),
+        "margin_pct": _pct(margin, p.retail_price_cents) if priced else None,
         "currency": p.currency,
         "lead_time_days": p.lead_time_days,
         "orders": getattr(p, "order_count", 0),
-        "niche_tags": [str(t) for t in (p.niche_tags or [])][:6],
+        "niche_tags": [str(t) for t in (p.niche_tags or [])][:10],
+        "sku": p.sku,
         "cost_per_da": _money(round(p.wholesale_price_cents / p.domain_authority)) if p.domain_authority else None,
         "ai_citations": getattr(p, "ai_citations", 0) or 0,
         "strength": _strength(p),

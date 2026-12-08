@@ -11,6 +11,8 @@ from rest_framework import serializers
 
 from apps.accounts.models import UsageLimitOverride
 
+from .backlink_fields import DOMAIN_CURRENCIES, DOMAIN_TYPES, LINK_RELS
+
 
 class LoginRequestSerializer(serializers.Serializer):
     identifier = serializers.CharField(max_length=254, trim_whitespace=True)
@@ -50,7 +52,7 @@ class UserRowSerializer(serializers.Serializer):
 # ── Backlink catalog (vendors and domains added by staff) ───────────────────
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
-BACKLINK_CURRENCIES = ("USD", "GBP", "EUR", "INR")
+MAX_DOMAINS_PER_REQUEST = 1000  # matches the bulk import cap
 
 
 def bare_domain(value: str) -> str:
@@ -64,35 +66,51 @@ def bare_domain(value: str) -> str:
     return host
 
 
+def _required(message: str) -> dict:
+    return {"required": message, "null": message, "blank": message}
+
+
 class BacklinkDomainRequestSerializer(serializers.Serializer):
     domain = serializers.CharField(max_length=255)
     title = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
     sku = serializers.RegexField(r"^[A-Za-z0-9._:-]+$", max_length=120, required=False, allow_blank=True, default="")
-    link_type = serializers.ChoiceField(choices=("guest_post", "niche_edit", "sponsored", "citation", "other"))
-    domain_authority = serializers.IntegerField(min_value=0, max_value=100, required=False, allow_null=True)
-    domain_rank = serializers.IntegerField(min_value=0, max_value=1000, required=False, allow_null=True)
-    monthly_traffic = serializers.IntegerField(min_value=0, max_value=2_000_000_000, required=False, allow_null=True)
+    # Placement (guest post, niche edit...): what customers filter on. Not asked for; new domains are guest posts.
+    link_type = serializers.ChoiceField(choices=("guest_post", "niche_edit", "sponsored", "citation", "other"), default="guest_post")
+    # "Link type" in the console: the link's rel attribute.
+    link_rel = serializers.ChoiceField(choices=tuple(LINK_RELS), error_messages=_required("Choose Follow, NoFollow, Sponsored or UGC."))
+    domain_type = serializers.ChoiceField(choices=tuple(DOMAIN_TYPES), error_messages=_required("Choose one."))
+    spam_score = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
+    domain_authority = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
+    domain_rank = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
+    monthly_traffic = serializers.IntegerField(min_value=0, max_value=2_000_000_000, error_messages=_required("Enter monthly organic visitors, e.g. 12000."))
     niche_tags = serializers.ListField(
-        child=serializers.RegexField(r"^[a-z0-9][a-z0-9 &-]{0,29}$"), max_length=10, required=False, default=list
+        child=serializers.RegexField(r"^[a-z0-9][a-z0-9 &-]{0,29}$"),
+        max_length=10,
+        allow_empty=False,
+        error_messages={**_required("Add at least one niche, e.g. real estate."), "empty": "Add at least one niche, e.g. real estate."},
     )
     country = serializers.RegexField(r"^[A-Za-z]{2}$", required=False, allow_blank=True, default="")
     language = serializers.RegexField(r"^[a-z]{2,3}$", required=False, default="en")
-    do_follow = serializers.BooleanField(default=True)
     wholesale = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0)
-    retail = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0)
-    currency = serializers.ChoiceField(choices=BACKLINK_CURRENCIES, default="USD")
+    # Optional: a domain without one is kept but not shown to customers until it's priced.
+    retail = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0, required=False, allow_null=True, default=None)
+    currency = serializers.ChoiceField(choices=DOMAIN_CURRENCIES, default="USD")
     lead_time_days = serializers.IntegerField(min_value=1, max_value=120, default=7)
 
     def validate_domain(self, value: str) -> str:
         return bare_domain(value)
 
     def validate_niche_tags(self, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(t.strip() for t in value if t.strip()))
+        tags = list(dict.fromkeys(t.strip() for t in value if t.strip()))
+        if not tags:
+            raise serializers.ValidationError("Add at least one niche, e.g. real estate.")
+        return tags
 
     def validate(self, attrs):
-        if attrs["retail"] < attrs["wholesale"]:
+        if attrs.get("retail") is not None and attrs["retail"] < attrs["wholesale"]:
             raise serializers.ValidationError({"retail": "must be at least our cost."})
         attrs["country"] = attrs.get("country", "").upper()
+        attrs["do_follow"] = attrs["link_rel"] == "follow"
         return attrs
 
 
@@ -108,8 +126,8 @@ class BacklinkVendorRequestSerializer(serializers.Serializer):
         return value
 
     def validate_domains(self, value: list[dict]) -> list[dict]:
-        if len(value) > 50:
-            raise serializers.ValidationError("Add up to 50 domains here; add more from the vendor's page.")
+        if len(value) > MAX_DOMAINS_PER_REQUEST:
+            raise serializers.ValidationError(f"Add up to {MAX_DOMAINS_PER_REQUEST} domains at a time.")
         seen = set()
         for row in value:
             key = (row["domain"], row["link_type"])
@@ -124,10 +142,13 @@ FIELD_LABELS = {
     "homepage_url": "Website",
     "domain": "Domain",
     "sku": "Listing ID",
-    "link_type": "Link type",
+    "link_type": "Placement",
+    "link_rel": "Link type",
+    "domain_type": "Domain type",
+    "spam_score": "Spam score",
     "domain_authority": "DA",
     "domain_rank": "DR",
-    "monthly_traffic": "Traffic",
+    "monthly_traffic": "Organic traffic",
     "niche_tags": "Niches",
     "country": "Country",
     "language": "Language",
@@ -135,6 +156,7 @@ FIELD_LABELS = {
     "retail": "Customer price",
     "currency": "Currency",
     "lead_time_days": "Delivery days",
+    "file": "File",
 }
 
 
@@ -154,3 +176,15 @@ def first_error(errors, prefix: str = "") -> str:
             if item:
                 return first_error(item, prefix)
     return f"{prefix}{errors}"
+
+
+class BacklinkBulkDomainsRequestSerializer(serializers.Serializer):
+    """Rows from a previewed import. Each row is validated again here."""
+
+    domains = serializers.ListField(child=serializers.DictField(), min_length=1, max_length=MAX_DOMAINS_PER_REQUEST)
+
+
+class BacklinkImportRequestSerializer(serializers.Serializer):
+    file = serializers.FileField()
+    currency = serializers.ChoiceField(choices=DOMAIN_CURRENCIES, default="USD")
+    lead_time_days = serializers.IntegerField(min_value=1, max_value=120, default=7)
