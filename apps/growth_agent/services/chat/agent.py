@@ -212,8 +212,11 @@ def run_turn(reply_id: int) -> None:
     program = GrowthProgram.objects.select_related("organization").get(pk=reply.program_id)
     _nudge_setup(program)
     messages = [{"role": "system", "content": _system(program)}, *_history(reply)]
+    from core.llm import usage
+
     try:
-        text, trace = run_loop(program, messages)
+        with usage.attributed(program.organization.owner_email, feature="growth"):
+            text, trace = run_loop(program, messages)
         reply.status = AgentMessage.Status.COMPLETE
     except Exception:
         logger.exception("growth chat turn %s failed", reply_id)

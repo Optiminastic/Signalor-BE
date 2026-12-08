@@ -458,9 +458,10 @@ def _meter_autofix_spend(run, spend: dict, what: str) -> None:
 
 def _generate_fix_content_metered(fix_type: str, run, recommendation) -> tuple[str, str | None]:
     """``_generate_fix_content`` with its exact LLM cost folded into the run."""
+    from core.llm import usage
     from core.llm.client import cost_scope
 
-    with cost_scope() as spend:
+    with cost_scope() as spend, usage.for_run(run, feature="fixes"):
         result = _generate_fix_content(fix_type, run, recommendation)
     _meter_autofix_spend(run, spend, f"generate:{fix_type}")
     return result

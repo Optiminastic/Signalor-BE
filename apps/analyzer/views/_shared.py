@@ -380,6 +380,14 @@ def _budget_denied(run):
         return None
     if status_.allowed:
         return None
+    from apps.accounts.limit_blocks import record as record_limit_block
+
+    record_limit_block(
+        run.email,
+        "ai_budget",
+        f"Request blocked at ${status_.spent_usd:.2f} of ${status_.limit_usd:.2f}",
+        run.organization_id,
+    )
     return Response(
         {
             "detail": (
@@ -491,6 +499,12 @@ def _scoped_run(request, slug: str):
     run = get_object_or_404(AnalysisRun, slug=slug)
     if email and not _may_access_run(email, run):
         return None, Response({"detail": "Not found."}, status=status.HTTP_404_NOT_FOUND)
+    # AI calls this request makes count against the brand's account (the same one
+    # the budget fuse charges), from the server's record, never a claimed email.
+    # Scoped to this request by AIUsageContextMiddleware.
+    from core.llm import usage
+
+    usage.bind_run(run)
     return run, None
 
 

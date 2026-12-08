@@ -73,6 +73,7 @@ INSTALLED_APPS = [
     "apps.public_api.apps.PublicApiConfig",
     "apps.remediation.apps.RemediationConfig",
     "apps.webhooks.apps.WebhooksConfig",
+    "apps.admin_console.apps.AdminConsoleConfig",
     "core",
 ]
 
@@ -88,12 +89,20 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Ties each AI call made while serving a request to the signed-in account
+    # (admin console AI usage). Also isolates that attribution per request.
+    "core.llm.usage.AIUsageContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
 
 # Per-IP global rate limit knobs. Defaults are tuned for a single-user-per-IP
 # pattern; raise IP_RATE_LIMIT_PER_MINUTE if you have NATed corporate users.
+# Per-call AI usage records for the admin console (core.llm.usage). Never
+# affects an AI call; set to 0 to stop recording.
+AI_USAGE_TRACKING = os.getenv("AI_USAGE_TRACKING", "1") == "1"
+AI_USAGE_SYNC = False
+
 IP_RATE_LIMIT_PER_MINUTE = int(os.getenv("IP_RATE_LIMIT_PER_MINUTE", 240))
 IP_RATE_LIMIT_BURST = int(os.getenv("IP_RATE_LIMIT_BURST", 40))
 # TRUSTED_PROXY_IPS: comma-separated IPs of proxies whose forwarding headers we
@@ -233,6 +242,8 @@ REST_FRAMEWORK = {
         # DataForSEO-backed routes (domain analytics, citation enrich,
         # audit starts that hit the vendor). Bounds vendor credit burn.
         "dataforseo": "20/minute",
+        # Free public tools that cost a vendor lookup (Domain Rating), per visitor IP.
+        "free_tool_daily": "30/day",
         # Audit "start" endpoints — kick off background tasks, expensive
         # to spawn but not as costly as full analyze.
         "audit_start": "15/minute",
@@ -249,6 +260,11 @@ REST_FRAMEWORK = {
         "public_api_write": "30/minute",
         # Growth Agent API, per signed user (chat polling included).
         "growth_agent": "120/minute",
+        # Internal admin console: per staff user, and per IP for sign-in.
+        "admin_console": "300/minute",
+        "admin_console_export": "30/hour",
+        "admin_console_action": "30/minute",
+        "admin_login": "10/minute",
     },
     "EXCEPTION_HANDLER": "shared.exceptions.custom_exception_handler",
 }
@@ -424,6 +440,9 @@ SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", 7 * 24 
 
 DATAFORSEO_LOGIN = os.getenv("DATAFORSEO_LOGIN", "")
 DATAFORSEO_PASSWORD = os.getenv("DATAFORSEO_PASSWORD", "")
+# Ceiling on paid DataForSEO lookups the free Domain Rating tool may make per day,
+# across all visitors. Domains already looked up this week are free and don't count.
+FREE_DOMAIN_RATING_DAILY_LOOKUPS = int(os.getenv("FREE_DOMAIN_RATING_DAILY_LOOKUPS", "300"))
 
 # Open PageRank — free, Common Crawl–based domain authority metric powering the
 # public Domain Rating tool. Free key from domcop.com/openpagerank.
@@ -539,6 +558,34 @@ SATELLITE_SITES = {
 # The "blog" connection is added per-env (development/production/staging) where
 # DATABASES is defined. Router sends the BlogPost model to it.
 BLOG_DATABASE_URL = os.getenv("BLOG_DATABASE_URL", "")
+
+# ── Admin console ────────────────────────────────────────────────────────
+# Optional read-only DSN for the frontend's better-auth database (user +
+# session tables), so the console can list every sign-up and last activity.
+# Use a read-only DB role. Unset → the console uses backend data only.
+AUTH_DIRECTORY_DATABASE_URL = os.getenv("AUTH_DIRECTORY_DATABASE_URL", "")
+# Lifetime of a staff console token (seconds). Default 12 hours.
+ADMIN_CONSOLE_TOKEN_TTL_SECONDS = int(os.getenv("ADMIN_CONSOLE_TOKEN_TTL_SECONDS", str(12 * 60 * 60)))
+# Fixed conversion rates the console uses to put revenue (charged in the
+# customer's currency) and provider costs (USD) side by side in GBP. Approximate
+# by design and labelled as such in the UI; update when rates move materially.
+# Who gets emailed when the console's alert checker opens a warning or critical
+# alert (comma-separated). Empty: alerts are only shown in the console.
+ADMIN_CONSOLE_ALERT_EMAILS = [
+    e.strip() for e in os.getenv("ADMIN_CONSOLE_ALERT_EMAILS", "").split(",") if e.strip()
+]
+# Slack incoming webhook for the same alerts (a secret; empty = no Slack).
+# Where invite links point: the admin console's public URL.
+# Production: https://admin.signalor.ai
+ADMIN_CONSOLE_URL = os.getenv("ADMIN_CONSOLE_URL", "http://localhost:3002").rstrip("/")
+ADMIN_CONSOLE_INVITE_TTL_DAYS = int(os.getenv("ADMIN_CONSOLE_INVITE_TTL_DAYS", "7"))
+ADMIN_CONSOLE_SLACK_WEBHOOK_URL = os.getenv("ADMIN_CONSOLE_SLACK_WEBHOOK_URL", "").strip()
+ADMIN_CONSOLE_FX_TO_GBP = {
+    "gbp": 1.0,
+    "usd": float(os.getenv("ADMIN_CONSOLE_USD_TO_GBP", "0.79")),
+    "eur": float(os.getenv("ADMIN_CONSOLE_EUR_TO_GBP", "0.85")),
+    "inr": float(os.getenv("ADMIN_CONSOLE_INR_TO_GBP", "0.0094")),
+}
 DATABASE_ROUTERS = ["config.db_router.BlogRouter"]
 CACHES = {
     "default": {

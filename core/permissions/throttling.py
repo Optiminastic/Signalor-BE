@@ -31,6 +31,12 @@ class DataForSEOThrottle(UserRateThrottle):
     scope = "dataforseo"
 
 
+class FreeToolDailyThrottle(UserRateThrottle):
+    """Free public tools that cost a vendor lookup: a daily cap per visitor IP."""
+
+    scope = "free_tool_daily"
+
+
 class AuditStartThrottle(UserRateThrottle):
     """Sitemap/schema/rank audit kickoffs."""
 

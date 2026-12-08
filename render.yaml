@@ -350,6 +350,87 @@ services:
       - key: ALLOWED_HOSTS
         value: api.signalor.ai
 
+  # Staff console daily metrics (apps/admin_console). Records yesterday's
+  # sign-ups, analyses, AI and signal costs, collected revenue and the
+  # point-in-time customer/MRR numbers into admin_console_daily_metric.
+  # Idempotent: re-running a day overwrites it. Read-only on product tables.
+  - type: cron
+    name: signalor-console-metrics
+    runtime: python
+    plan: starter
+    region: oregon
+    schedule: "15 0 * * *"
+    buildCommand: ./build.sh
+    startCommand: python manage.py snapshot_console_metrics
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: signalor-db
+          property: connectionString
+      - key: SECRET_KEY
+        fromService:
+          type: web
+          name: signalor-backend
+          envVarKey: SECRET_KEY
+      - key: ALLOWED_HOSTS
+        value: api.signalor.ai
+      - key: AUTH_DIRECTORY_DATABASE_URL
+        sync: false
+
+  # Staff console alerts (apps/admin_console). Checks services, the pipeline,
+  # provider credit, the Growth Agent, failed renewals and margins; opens and
+  # auto-resolves alerts, and emails new ones to ADMIN_CONSOLE_ALERT_EMAILS.
+  # Read-only on product tables; calls each provider's balance API (cached 10 min).
+  - type: cron
+    name: signalor-console-alerts
+    runtime: python
+    plan: starter
+    region: oregon
+    schedule: "*/15 * * * *"
+    buildCommand: ./build.sh
+    startCommand: python manage.py check_console_alerts
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.0
+      - key: DJANGO_SETTINGS_MODULE
+        value: config.settings.production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: signalor-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: signalor-redis
+          property: connectionString
+      - key: SECRET_KEY
+        fromService:
+          type: web
+          name: signalor-backend
+          envVarKey: SECRET_KEY
+      - key: ALLOWED_HOSTS
+        value: api.signalor.ai
+      - key: ADMIN_CONSOLE_ALERT_EMAILS
+        sync: false
+      - key: ADMIN_CONSOLE_SLACK_WEBHOOK_URL
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: DATAFORSEO_LOGIN
+        sync: false
+      - key: DATAFORSEO_PASSWORD
+        sync: false
+      - key: HUNTER_API_KEY
+        sync: false
+      - key: SCRAPER_API_KEY
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+
   # Daily re-check of open fixes. Re-verifies each brand's still-open on-page
   # recommendations against the live site, then re-ranks them and flags one
   # "priority fix of the day" (daily_priority_rank / is_top_fix) — which is what

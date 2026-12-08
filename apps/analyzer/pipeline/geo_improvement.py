@@ -879,8 +879,10 @@ def run_geo_improvements(run_id: int) -> int:
     from core.llm.client import cost_scope
 
     spend = {"cost": 0.0, "calls": 0}
+    from core.llm import usage
+
     try:
-        with cost_scope() as spend:
+        with cost_scope() as spend, usage.for_run(run, feature="fixes"):
             if integration.provider == Integration.Provider.SHOPIFY:
                 raw_improvements = _apply_shopify_improvements(run, integration, issues)
             elif integration.provider == Integration.Provider.WORDPRESS:
