@@ -6,9 +6,13 @@ Pure except ``search_prompt``, which calls Serper.
 - Reddit: threads (``reddit.com/r/<sub>/comments/...``), with their subreddit.
 - LinkedIn: posts and articles (``linkedin.com/posts/...``, ``/pulse/...``).
 - X: posts (``x.com/<user>/status/...``, or twitter.com).
+- Quora: question pages (``quora.com/<Question-slug>``, answers fold into their question).
 
 Profile pages, search pages and other non-post URLs are dropped, so every row is
 a conversation the owner could read or join.
+
+Only Google's results (title, link, snippet) are stored; Reddit and Quora pages are
+never fetched. Both platforms forbid scraping, so search results are the source.
 """
 
 from __future__ import annotations
@@ -28,11 +32,37 @@ QUERIES = {
     "reddit": "{prompt} site:reddit.com",
     "linkedin": "{prompt} (site:linkedin.com/posts OR site:linkedin.com/pulse)",
     "x": "{prompt} (site:x.com OR site:twitter.com)",
+    "quora": "{prompt} site:quora.com",
 }
 
 _REDDIT_THREAD = re.compile(r"reddit\.com/r/([A-Za-z0-9_]+)/comments/", re.I)
 _LINKEDIN_POST = re.compile(r"linkedin\.com/(posts|pulse)/", re.I)
 _X_POST = re.compile(r"(?:^|\.|//)(?:x|twitter)\.com/[A-Za-z0-9_]+/status/\d+", re.I)
+# A question page: www.quora.com/<Slug> or a language edition (es.quora.com/<Slug>),
+# optionally followed by /answer/<who>. Spaces (<name>.quora.com) and section pages are not questions.
+_QUORA_QUESTION = re.compile(r"^https?://(?:www\.|[a-z]{2}\.)?quora\.com/([^/?#]+)", re.I)
+_QUORA_NOT_QUESTIONS = {
+    "profile",
+    "topic",
+    "search",
+    "spaces",
+    "about",
+    "q",
+    "answer",
+    "unanswered",
+    "settings",
+}
+
+
+def quora_question_slug(url: str) -> str:
+    """The question's slug for a Quora question or answer URL, else ''. Pure."""
+    match = _QUORA_QUESTION.match(url or "")
+    if not match:
+        return ""
+    slug = match.group(1)
+    if slug.lower() in _QUORA_NOT_QUESTIONS or "-" not in slug:
+        return ""
+    return slug
 
 
 @dataclass(frozen=True)
@@ -54,6 +84,8 @@ def _keep(platform: str, url: str) -> tuple[bool, str]:
         return bool(_LINKEDIN_POST.search(url)), ""
     if platform == "x":
         return bool(_X_POST.search(url)), ""
+    if platform == "quora":
+        return bool(quora_question_slug(url)), ""
     return True, ""
 
 

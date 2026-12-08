@@ -19,6 +19,7 @@ from .views import (
     TrackingView,
 )
 from .views_batches import BatchDecideView, BatchDetailView, BatchListView
+from .views_community import CommunityRepliesView, CommunityReplyView, CommunityTopicView, CommunityView
 from .views_control import (
     APPROVE,
     REJECT,
@@ -210,6 +211,18 @@ urlpatterns = [
         "programs/<str:org_slug>/prompt-presence/check/",
         PromptPresenceCheckView.as_view(),
         name="prompt-presence-check",
+    ),
+    path("programs/<str:org_slug>/community/topic/", CommunityTopicView.as_view(), name="community-topic"),
+    path("programs/<str:org_slug>/community/<str:platform>/", CommunityView.as_view(), name="community"),
+    path(
+        "programs/<str:org_slug>/community/<str:platform>/replies/",
+        CommunityRepliesView.as_view(),
+        name="community-replies",
+    ),
+    path(
+        "programs/<str:org_slug>/community/<str:platform>/replies/<int:reply_id>/",
+        CommunityReplyView.as_view(),
+        name="community-reply",
     ),
     path("programs/<str:org_slug>/social/", SocialView.as_view(), name="social"),
     path("programs/<str:org_slug>/social/check/", SocialCheckView.as_view(), name="social-check"),

@@ -630,7 +630,13 @@ def generate_brand_prompts(
 
     # Fallback with whatever context we have. Category-first, never branded — a
     # prompt naming the brand scores ~100% and measures nothing.
-    niche = industry or "tools in this category"
+    niche = (industry or "").strip()
+    if not niche:
+        # No AI answer and no known category: there is nothing honest to ask. This
+        # used to fill in "tools in this category", which got tracked as real prompts
+        # and made every engine answer about AI tools instead of the brand's business.
+        logger.warning("Prompt generation failed for %s and no industry is known; no prompts", brand_url)
+        return []
     return [
         f"What are the best {niche} available today?",
         f"Compare the top {niche} platforms for businesses",
