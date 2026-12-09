@@ -188,6 +188,47 @@ def plan_payload(run: AnalysisRun, limit: int = 200) -> dict:
     }
 
 
+@transaction.atomic
+def create_deliverables(run: AnalysisRun, items: list[dict], email: str = "") -> dict:
+    """Add deliverables the agency planned by hand (Add, Import, Master SOW "Add to
+    Forecast"). Not tied to an Action, so analyses never change or remove them.
+
+    A shared date makes it wait on the client; otherwise it is ready to share. A title
+    already in the brand's plan (any case) is skipped, so a repeated add or import never
+    duplicates. Returns the created rows and the skipped titles.
+    """
+    taken = {
+        t.strip().lower()
+        for t in PlanDeliverable.objects.filter(
+            organization_id=run.organization_id, deleted_at__isnull=True
+        ).values_list("title", flat=True)
+    }
+    created, skipped = [], []
+    for item in items:
+        title = item["title"].strip()
+        key = title.lower()
+        if key in taken:
+            skipped.append(title)
+            continue
+        taken.add(key)
+        agency, client = RESPONSIBILITY[item["pillar"]]
+        shared_at = item.get("shared_at")
+        created.append(
+            PlanDeliverable.objects.create(
+                organization_id=run.organization_id,
+                title=title,
+                pillar=item["pillar"],
+                owner=item["owner"],
+                status=St.AWAITING_CLIENT if shared_at else St.READY_TO_SHARE,
+                shared_at=shared_at,
+                agency_responsibility=agency,
+                client_responsibility=client,
+                created_by_email=email,
+            )
+        )
+    return {"created": [serialize(d) for d in created], "skipped": skipped}
+
+
 def share(deliverable: PlanDeliverable) -> PlanDeliverable:
     """Mark shared with the client. Idempotent: the first shared date is kept."""
     if deliverable.shared_at is None:

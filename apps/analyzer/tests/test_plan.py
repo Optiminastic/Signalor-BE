@@ -154,3 +154,68 @@ class ActionsReadyTests(TestCase):
         self.assertTrue(body["actions_ready"])
         self.assertEqual([d["title"] for d in body["deliverables"]], ["Add schema"])
         self.assertEqual(UserAction.objects.filter(analysis_run=self.run).count(), 1)
+
+
+class CreateDeliverableTests(PlanTests):
+    """POST runs/s/<slug>/plan/deliverables/: Add, Import and Master SOW "Add to Forecast"."""
+
+    def post(self, items, run=None):
+        run = run or self.run
+        return self.client.post(
+            f"/api/analyzer/runs/s/{run.slug}/plan/deliverables/", {"deliverables": items}, format="json"
+        )
+
+    def test_added_deliverables_are_saved_and_listed(self):
+        res = self.post(
+            [{"title": "TECH-02 · AI crawler access audit", "pillar": "technical", "owner": "client_dev"}]
+        )
+        self.assertEqual(res.status_code, 201)
+        created = res.json()["created"][0]
+        self.assertEqual(
+            (created["status"], created["actions"]), (St.READY_TO_SHARE, {"done": 0, "total": 0})
+        )
+        self.assertTrue(created["agency_responsibility"])
+        titles = [d["title"] for d in self.get_plan()["deliverables"]]
+        self.assertIn("TECH-02 · AI crawler access audit", titles)
+
+    def test_an_imported_row_with_a_shared_date_waits_on_the_client(self):
+        shared = "2026-11-20T00:00:00Z"
+        res = self.post(
+            [{"title": "Guest post", "pillar": "off_page", "owner": "agency", "shared_at": shared}]
+        )
+        row = res.json()["created"][0]
+        self.assertEqual(row["status"], St.AWAITING_CLIENT)
+        self.assertTrue(row["shared_at"].startswith("2026-11-20"))
+
+    def test_a_title_already_in_the_plan_is_skipped_not_duplicated(self):
+        self.post([{"title": "Write FAQ", "pillar": "content", "owner": "client_content"}])
+        res = self.post(
+            [
+                {"title": "write faq ", "pillar": "content", "owner": "client_content"},
+                {"title": "New one", "pillar": "content", "owner": "agency"},
+                {"title": "New one", "pillar": "content", "owner": "agency"},
+            ]
+        )
+        body = res.json()
+        self.assertEqual([d["title"] for d in body["created"]], ["New one"])
+        self.assertEqual(body["skipped"], ["write faq", "New one"])
+        self.assertEqual(PlanDeliverable.objects.filter(organization=self.org).count(), 2)
+
+    def test_invalid_rows_are_rejected(self):
+        self.assertEqual(self.post([{"title": "x", "pillar": "magic", "owner": "agency"}]).status_code, 400)
+        self.assertEqual(self.post([]).status_code, 400)
+        too_many = [{"title": f"t{i}", "pillar": "content", "owner": "agency"} for i in range(201)]
+        self.assertEqual(self.post(too_many).status_code, 400)
+        self.assertFalse(PlanDeliverable.objects.exists())
+
+    def test_a_signed_in_stranger_cannot_add_to_another_brands_plan(self):
+        with signed_in("stranger@other.com"):
+            res = self.post([{"title": "Sneaky", "pillar": "content", "owner": "agency"}])
+        self.assertEqual(res.status_code, 404)
+        self.assertFalse(PlanDeliverable.objects.exists())
+
+    def test_added_deliverables_survive_a_reanalysis(self):
+        self.post([{"title": "Hand-planned", "pillar": "schema", "owner": "client_dev"}])
+        self.action("Add Organization schema")
+        self.get_plan()  # re-syncs from Actions
+        self.assertIn("Hand-planned", [d["title"] for d in self.get_plan()["deliverables"]])
