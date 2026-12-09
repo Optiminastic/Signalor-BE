@@ -26,6 +26,7 @@ from ..serializers import (
     CitationTrendPointSerializer,
     ShareOfVoiceSerializer,
 )
+from ..services.prompt_kpis import NON_AI_ENGINES
 from ._shared import (
     _norm_domain,
     _scoped_run,
@@ -119,7 +120,15 @@ class CitationTrendView(APIView):
 
             # Same rule as share of voice: an engine that returned nothing
             # measured nothing, so it must not read as a miss in the trend.
-            base = PromptResult.objects.filter(prompt_track__analysis_run=run).filter(answered_filter())
+            # Deleted prompts and Google search rows are left out, as in prompt_kpis (the
+            # Overview's visibility), so the trend and the KPI measure the same answers.
+            base = (
+                PromptResult.objects.filter(
+                    prompt_track__analysis_run=run, prompt_track__deleted_at__isnull=True
+                )
+                .filter(answered_filter())
+                .exclude(engine__in=NON_AI_ENGINES)
+            )
             if allowed is not None:
                 base = base.filter(engine__in=allowed)
             qs = (

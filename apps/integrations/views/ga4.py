@@ -23,7 +23,6 @@ from ..serializers import (
 from ._shared import (
     GA_SCOPES,
     _build_credentials,
-    _get_org_or_400,
     _org_id_param,
     _refresh_if_needed,
     _requested_days,
@@ -201,7 +200,7 @@ class GAPropertiesListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -255,7 +254,7 @@ class GASelectPropertyView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        org, err = _get_org_or_400(data["email"])
+        org, err = _resolve_org(data["email"], _org_id_param(request))
         if err:
             return err
 
@@ -300,7 +299,7 @@ class GASyncView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -330,7 +329,11 @@ class GASyncView(APIView):
 
 
 class GADataView(APIView):
-    """GET /api/integrations/google-analytics/data/?email="""
+    """GET /api/integrations/google-analytics/data/?email=&org_id=
+
+    Scoped to the selected brand (org_id). Without it, it fell back to the account's
+    first brand, so one brand's Trends tab showed another brand's GA4 traffic.
+    """
 
     permission_classes = [AllowAny]
 
@@ -346,7 +349,7 @@ class GADataView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -447,7 +450,7 @@ class ScoreTrafficCorrelationView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
