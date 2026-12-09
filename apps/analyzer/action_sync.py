@@ -18,7 +18,10 @@ from __future__ import annotations
 
 import logging
 
-from .models import UserAction
+from django.db import transaction
+from django.utils import timezone
+
+from .models import PlanDeliverable, PlanDeliverableAction, UserAction
 
 logger = logging.getLogger("apps")
 
@@ -106,6 +109,60 @@ def _open_identities_for_org(run) -> set[str]:
     return {_identity(code or "", title or "") for code, title in rows}
 
 
+# Site Audit finding codes (apps/analyzer/site_audit/mapping.py FINDING_PREFIX).
+SITE_AUDIT_PREFIX = "sa:"
+
+
+def _stale_site_audit_action_ids(run) -> list[int]:
+    """Untouched Site Audit tasks from the org's earlier runs that ``run`` no longer reports.
+
+    Only for a run that has Site Audit findings to compare against, only PENDING tasks
+    (anything started or done is the user's), and only from older runs.
+    """
+    current = {
+        _finding_identity(rec)
+        for rec in run.recommendations.all()
+        if (rec.finding_code or "").startswith(SITE_AUDIT_PREFIX)
+    }
+    if not current or not run.organization_id:
+        return []
+    rows = UserAction.objects.filter(
+        analysis_run__organization_id=run.organization_id,
+        analysis_run__created_at__lt=run.created_at,
+        status=UserAction.ActionStatus.PENDING,
+        recommendation__finding_code__startswith=SITE_AUDIT_PREFIX,
+    ).values_list("id", "recommendation__finding_code", "title")
+    return [pk for pk, code, title in rows if _identity(code, title) not in current]
+
+
+def retire_stale_site_audit_actions(run) -> int:
+    """Remove untouched Site Audit tasks the latest analysis no longer reports.
+
+    Every analysis re-checks the whole site, so a pending task whose finding is gone was
+    either fixed or a false positive of an earlier mapping; leaving it would show work
+    that is not there. Plan deliverables left with no task and never shared go with
+    them (soft-deleted). Returns how many tasks were removed.
+    """
+    stale = _stale_site_audit_action_ids(run)
+    if not stale:
+        return 0
+    deliverable_ids = set(
+        PlanDeliverableAction.objects.filter(user_action_id__in=stale).values_list(
+            "deliverable_id", flat=True
+        )
+    )
+    with transaction.atomic():
+        UserAction.objects.filter(id__in=stale).delete()
+        PlanDeliverable.objects.filter(
+            id__in=deliverable_ids,
+            status=PlanDeliverable.Status.READY_TO_SHARE,
+            deleted_at__isnull=True,
+            action_links__isnull=True,
+        ).update(deleted_at=timezone.now())
+    logger.info("Run %s: retired %d Site Audit task(s) no longer reported", run.id, len(stale))
+    return len(stale)
+
+
 def materialize_run_actions(run, owner_email: str) -> tuple[int, int]:
     """Create UserAction tasks for ``run``'s recommendations not yet materialized.
 
@@ -114,8 +171,13 @@ def materialize_run_actions(run, owner_email: str) -> tuple[int, int]:
       * across the org's other runs, by finding identity, so re-analysing a site
         does not re-raise a task the user already has open.
 
+    First retires untouched Site Audit tasks this run no longer reports
+    (retire_stale_site_audit_actions), so fixed issues and earlier false positives
+    leave the list.
+
     Returns ``(created, total)`` where ``total`` is the run's task count after sync.
     """
+    retire_stale_site_audit_actions(run)
     existing_rec_ids = set(
         UserAction.objects.filter(analysis_run=run)
         .exclude(recommendation__isnull=True)

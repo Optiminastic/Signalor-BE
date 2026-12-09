@@ -7,6 +7,7 @@ recommendation catalog so it stays in sync as findings are added.
 """
 
 from apps.analyzer.pipeline.recommendations import OFFPAGE_FINDINGS, RECOMMENDATION_RULES
+from apps.analyzer.site_audit.mapping import is_code_fixable as site_audit_code_fixable
 
 # Findings an in-repo agent fundamentally cannot fix by editing files:
 #  - off-page presence (Wikipedia, Reddit, social, brand-in-AI) — OFFPAGE_FINDINGS
@@ -89,4 +90,7 @@ def is_agent_fixable(finding_code: str) -> bool:
     Manual, with a reason) when it can't — e.g. it would need fabricated facts.
     Only the known not-code-fixable set (off-page presence + infra) is never offered.
     """
+    site_audit = site_audit_code_fixable(finding_code or "")
+    if site_audit is not None:
+        return site_audit  # the Site Audit rule catalogue decides for its own findings
     return bool(finding_code) and finding_code not in NOT_CODE_FIXABLE

@@ -46,7 +46,7 @@ LIBRECRAWL_STOP_POLLS = 15  # seconds to wait for a stopped crawl to wind down
 LIGHTHOUSE_BUDGET_SEC = 100  # then stop and keep the pages already tested
 GEO_BUDGET_SEC = 100  # GEO audits one page; slow sites (e.g. lenovo.com) take ~100 s
 # Statuses that mean "the server refused the crawler", not "the page is broken".
-REFUSED_STATUSES = {406, 429, 999}
+REFUSED_STATUSES = {401, 403, 406, 429, 999}
 
 
 def timed(runner):
@@ -457,14 +457,15 @@ def librecrawl(part: dict, url: str, folder: Path, opts: dict) -> None:
                 "pages": [],
                 "examples": [],
                 "refused": 0,
+                "refused_pages": [],
             },
         )
         g["pages"].append(i["url"])
-        # Reported as-is, but marked when the page itself was refused (rate limit / bot block).
-        if status_of.get(i["url"]) in REFUSED_STATUSES or any(
-            f"({c})" in str(i.get("details")) for c in REFUSED_STATUSES
-        ):
+        # Reported as-is, but marked when the server refused us (rate limit / bot block)
+        # rather than the URL being broken; signalor.ai drops those pages.
+        if _refused(i, status_of.get(i["url"])):
             g["refused"] += 1
+            g["refused_pages"].append(i["url"])
         if len(g["examples"]) < 4:
             g["examples"].append(f"{i['url']}: {str(i.get('details', ''))[:180]}")
     part.update(
@@ -474,6 +475,18 @@ def librecrawl(part: dict, url: str, folder: Path, opts: dict) -> None:
             issues.values(), key=lambda g: ({"error": 0, "warning": 1}.get(g["type"], 2), -len(g["pages"]))
         ),
     )
+
+
+def _refused(issue: dict, page_status: int | None) -> bool:
+    """The page itself was refused, or every status the issue cites is a refusal.
+
+    "2 links to broken external URLs: linkedin.com/... (429)" is LinkedIn rate-limiting the
+    crawler, not a broken link; one real 404 among them keeps the issue.
+    """
+    if page_status in REFUSED_STATUSES:
+        return True
+    cited = {int(code) for code in re.findall(r"\((\d{3})\)", str(issue.get("details") or ""))}
+    return bool(cited) and cited <= REFUSED_STATUSES
 
 
 def _librecrawl_after_stop(s: requests.Session, last: dict) -> dict:

@@ -43,6 +43,20 @@ Only the producer changes.
 Severity to priority: critical -> high, warning -> medium, notice -> low.
 `finding_code` is `<engine>:<check id>` so the same issue keeps one action across runs (action_sync's identity matching).
 
+## From engine issues to actions
+
+The engines name the same problem in different words and rate it with their own severity.
+`apps/analyzer/site_audit/rules.py` is the one catalogue that decides, per kind of issue, the customer-facing name, pillar, priority, effort, whether the code agent may fix it, why it matters, and the fix steps.
+`mapping.py` maps each engine's issues onto those kinds.
+
+- Codes are `sa:<kind>` for catalogued issues, so CodoSEO and LibreCrawl reporting the same issue make one action with the pages of both.
+- Uncatalogued issues keep the engine's wording under `sa:<engine>:<slug>`, with generic fix steps.
+- H1 and server response time come from CodoSEO only (its per-page H1 list and measured response time, the numbers the Website tab shows). LibreCrawl's H1 and speed checks are dropped when CodoSEO ran: they flagged a page with 13 H1s as missing one, and used a 3 s speed bar.
+- Speed uses Google's bands: under 800 ms is fine, over 1,800 ms is high priority.
+- A 401, 403, 406, 429 or 999 means the server refused our crawler, not a broken URL. Those pages are dropped from link issues, and refused images become one low-priority "Some files refuse automated requests" item that is never auto-fixable.
+- Server, speed and bot issues are Manual. Both auto-fix gates (`get_can_auto_fix`, `is_agent_fixable`) ask `mapping.is_code_fixable` first.
+- Engine names and `sa:` codes never reach customers: the frontend shows the ACTION number instead.
+
 ## Phases
 
 ### Phase 1: Site Audit service in a Linux container
