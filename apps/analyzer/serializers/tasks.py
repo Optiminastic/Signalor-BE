@@ -9,6 +9,7 @@ from ..models import (
     UserGamification,
 )
 from ..services.attribution import attribution_for
+from ..site_audit.mapping import is_code_fixable as site_audit_code_fixable
 
 
 class RecommendationSerializer(serializers.ModelSerializer):
@@ -123,6 +124,10 @@ class RecommendationSerializer(serializers.ModelSerializer):
         return code_fix.is_agent_fixable(obj.finding_code or "")
 
     def get_can_auto_fix(self, obj):
+        # Site Audit findings carry their own answer (server, speed and bot issues are manual).
+        site_audit = site_audit_code_fixable(obj.finding_code or "")
+        if site_audit is not None:
+            return site_audit
         title_lower = (obj.title or "").lower()
 
         # Always manual
@@ -240,9 +245,7 @@ class UserActionSerializer(serializers.ModelSerializer):
     # the list can answer "why is this worth doing?" without a second request —
     # previously only the recommendation's id crossed the wire.
     pillar = serializers.CharField(source="recommendation.pillar", read_only=True, default="")
-    finding_code = serializers.CharField(
-        source="recommendation.finding_code", read_only=True, default=""
-    )
+    finding_code = serializers.CharField(source="recommendation.finding_code", read_only=True, default="")
     priority = serializers.CharField(source="recommendation.priority", read_only=True, default="")
     # Provenance ("analyzer" | "ai_insight" | "geo_signal") so the tasks table
     # can show WHERE each task came from — a task tagged with its source system
@@ -357,4 +360,3 @@ class ActionStatsSerializer(serializers.Serializer):
     level_name = serializers.CharField()
     level_progress = serializers.FloatField()
     recent_achievements = AchievementSerializer(many=True)
-

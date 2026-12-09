@@ -123,7 +123,7 @@ class RunnerTests(TestCase):
         created, _total = materialize_run_actions(self.run, OWNER)
         self.assertEqual(created, 6)
         self.assertTrue(
-            UserAction.objects.filter(user_email=OWNER, title="Page returns a 4xx error").exists()
+            UserAction.objects.filter(user_email=OWNER, title="Pages return a 4xx error").exists()
         )
 
     def test_a_retry_replaces_rather_than_duplicates(self):

@@ -89,10 +89,10 @@ class RecommendationsTests(SimpleTestCase):
             sorted(self.recs),
             sorted(
                 [
-                    "sa:codoseo:h1_missing",
-                    "sa:codoseo:http4xx",
+                    "sa:h1_missing",
+                    "sa:http4xx",
                     "sa:siteone:skipped-skipped-urls-skipped-urls-found",
-                    "sa:librecrawl:missing-meta-description",
+                    "sa:description_missing",
                     "sa:lighthouse:image-alt",
                     "sa:geo:add-organization-schema",
                 ]
@@ -100,25 +100,23 @@ class RecommendationsTests(SimpleTestCase):
         )
 
     def test_severity_sets_priority_and_effort(self):
-        self.assertEqual(self.recs["sa:codoseo:http4xx"]["priority"], "high")
-        self.assertEqual(self.recs["sa:codoseo:h1_missing"]["priority"], "medium")
-        self.assertEqual(self.recs["sa:codoseo:h1_missing"]["estimated_minutes"], 15)
+        self.assertEqual(self.recs["sa:http4xx"]["priority"], "high")
+        self.assertEqual(self.recs["sa:h1_missing"]["priority"], "medium")
+        self.assertEqual(self.recs["sa:h1_missing"]["estimated_minutes"], 15)
 
     def test_pillars_follow_the_kind_of_issue(self):
-        self.assertEqual(self.recs["sa:codoseo:h1_missing"]["pillar"], "content")
-        self.assertEqual(self.recs["sa:codoseo:http4xx"]["pillar"], "technical")
-        self.assertEqual(self.recs["sa:librecrawl:missing-meta-description"]["pillar"], "content")
+        self.assertEqual(self.recs["sa:h1_missing"]["pillar"], "content")
+        self.assertEqual(self.recs["sa:http4xx"]["pillar"], "technical")
+        self.assertEqual(self.recs["sa:description_missing"]["pillar"], "content")
         self.assertEqual(self.recs["sa:geo:add-organization-schema"]["pillar"], "schema")
 
     def test_affected_pages_and_fix_text_are_kept(self):
-        self.assertEqual(
-            self.recs["sa:codoseo:h1_missing"]["affected_pages"], ["https://x.com/", "https://x.com/a"]
-        )
+        self.assertEqual(self.recs["sa:h1_missing"]["affected_pages"], ["https://x.com/", "https://x.com/a"])
         self.assertEqual(self.recs["sa:lighthouse:image-alt"]["action"], "Add alt.")
         self.assertEqual(self.recs["sa:geo:add-organization-schema"]["title"], "Add Organization schema")
 
     def test_issues_on_refused_pages_and_ok_findings_are_dropped(self):
-        self.assertNotIn("sa:librecrawl:slow-response-time", self.recs)
+        self.assertFalse(any("slow" in c for c in self.recs))
         self.assertFalse(any("ok-" in c for c in self.recs))
 
     def test_codes_are_stable_when_counts_change(self):

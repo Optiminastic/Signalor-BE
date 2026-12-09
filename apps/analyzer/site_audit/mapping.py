@@ -14,31 +14,48 @@ import hashlib
 import re
 from urllib.parse import urlparse
 
+from apps.analyzer.site_audit import rules
+
 FINDING_PREFIX = "sa:"  # keeps Site Audit findings apart from the analyzer's rule codes
 FINDING_CODE_MAX = 80  # Recommendation.finding_code max_length
 TITLE_MAX = 255
 DESCRIPTION_MAX = 600
 ACTION_MAX = 1200
 MAX_PAGES_KEPT = 25  # affected pages stored per finding
-REFUSED_STATUSES = {406, 429, 999}
+HTTP_OK = 200
+# Statuses that mean "the server refused our crawler", not "the URL is broken".
+BOT_REFUSED = {401, 403, 406, 429, 999}
 
-# Plan: critical -> high, warning -> medium, notice -> low.
+# Engine severity -> priority, for issues the rule catalogue does not know.
 PRIORITY = {"critical": "high", "error": "high", "warning": "medium", "notice": "low", "info": "low"}
 EFFORT = {
-    "high": {"difficulty": "medium", "minutes": 25, "xp": 60},
-    "medium": {"difficulty": "easy", "minutes": 15, "xp": 40},
-    "low": {"difficulty": "easy", "minutes": 10, "xp": 20},
+    "high": {"difficulty": "medium", "minutes": 30},
+    "medium": {"difficulty": "easy", "minutes": 20},
+    "low": {"difficulty": "easy", "minutes": 15},
 }
+PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2}
 RATIONALE = {
     "content": "Makes the page directly answerable, so AI engines can extract and quote it.",
     "schema": "Gives engines machine-readable facts about the page, which raises citation odds.",
     "eeat": "Strengthens the trust signals engines weigh before citing a source.",
-    "technical": "Removes crawl and rendering barriers that stop engines reading the page at all.",
+    "technical": "Removes crawl and rendering problems that make engines read less of the site.",
     "entity": "Helps engines recognise the brand as a known entity they can name.",
     "ai_visibility": "Raises the chance AI answers name and cite the brand.",
 }
-# CodoSEO check category -> pillar.
+GENERIC_FIX = (
+    "1. Open the affected pages listed below.\n"
+    "2. Find the issue named in the title on each page and correct it in your CMS or code.\n"
+    "3. Re-run the analysis to confirm it is gone."
+)
+# Engines whose unknown issues may still be code changes; SiteOne's are server and site-wide.
+CODE_ENGINES = {"codoseo", "librecrawl", "lighthouse", "geo"}
+
+# CodoSEO check category -> pillar (checks the rule catalogue does not cover).
 CODOSEO_PILLAR = {"OnPage": "content", "Content": "content", "Schema": "schema", "Social": "entity"}
+# CodoSEO checks that do not become actions: its 1 s speed check is replaced by Google's
+# bands on its measured response time, and a URL that redirects or names another canonical
+# is a normal setup, not a problem (links to redirects are their own check).
+CODOSEO_REPLACED = {"slow_response", "redirected", "canonicalised"}
 # GEO Optimizer recommendation category -> pillar.
 GEO_PILLAR = {
     "schema": "schema",
@@ -49,6 +66,35 @@ GEO_PILLAR = {
 }
 LIBRECRAWL_CONTENT_WORDS = ("title", "meta", "description", "h1", "heading", "content", "word", "duplicate")
 LIBRECRAWL_SCHEMA_WORDS = ("schema", "structured data", "json-ld")
+LIBRECRAWL_KIND = {
+    "Missing Title": "title_missing",
+    "Title Too Long": "title_too_long",
+    "Title Too Short": "title_too_short",
+    "Missing Meta Description": "description_missing",
+    "Meta Description Too Long": "description_too_long",
+    "Meta Description Too Short": "description_too_short",
+    "Duplicate H1": "h1_duplicate",
+    "Images Without Alt Text": "images_missing_alt",
+    "Broken Internal Links": "links_to_broken",
+    "Broken External Links": "external_links_broken",
+    "Internal Links to Redirects": "links_to_redirect",
+    "Redirect Chain": "redirect_chain",
+    "Indexable Page Not in Sitemap": "not_in_sitemap",
+    "Missing Canonical URL": "canonical_missing",
+    "Noindex Tag Present": "noindex",
+    "Thin Content": "thin_content",
+    "Duplicate Content Detected": "content_duplicate",
+    "Orphan Page (Sitemap Only)": "orphan",
+    "No Structured Data": "no_structured_data",
+    "Moderate Page Size": "heavy_page",
+    "Large Page Size": "heavy_page",
+}
+# CodoSEO measures these from each page (its H1 list, its response time). LibreCrawl's
+# versions were wrong (a first-H1-only check flagged a page with 13 H1s as missing one; a
+# 3 s speed bar) and contradicted the Website tab, so they are dropped when CodoSEO ran.
+LIBRECRAWL_REPLACED = {"Missing H1 Tag", "Multiple H1 Tags", "Slow Response Time", "Moderate Response Time"}
+BROKEN_IMAGE = re.compile(r"^Broken Image \((\d{3})\)$")
+STATUS_IN_TEXT = re.compile(r"\((\d{3})\)")
 ENGINE_LABEL = {
     "codoseo": "CodoSEO",
     "siteone": "SiteOne",
@@ -71,62 +117,160 @@ def _code(engine: str, key: str) -> str:
     return f"{FINDING_PREFIX}{engine}:{hashlib.sha1(key.encode()).hexdigest()[:16]}"
 
 
-def _rec(
-    *, engine: str, key: str, severity: str, pillar: str, title: str, detail: str, fix: str, pages: list[str]
+def _unique(items: list[str]) -> list[str]:
+    return list(dict.fromkeys(i for i in items if i))
+
+
+# ── A finding, before it becomes a Recommendation ─────────────────────────
+
+
+def _finding(
+    *,
+    engine: str,
+    key: str,
+    kind: str | None = None,
+    severity: str = "notice",
+    pillar: str = "technical",
+    title: str = "",
+    examples: list[str] | None = None,
+    fix: str = "",
+    pages: list[str] | None = None,
 ) -> dict:
-    """One Recommendation's fields, in the same shape the analyzer pipeline persists."""
-    priority = PRIORITY.get(severity, "low")
-    effort = EFFORT[priority]
-    label = ENGINE_LABEL[engine]
+    """One issue as an engine reported it. Known kinds take the catalogue's wording."""
+    rule = rules.RULES.get(kind or "")
     return {
-        "finding_code": _code(engine, key),
-        "pillar": pillar,
-        "category": pillar,
-        "priority": priority,
-        "title": title[:TITLE_MAX],
-        "description": (detail or f"{label} reported this on {len(pages) or 'the'} page(s).")[
-            :DESCRIPTION_MAX
-        ],
-        "action": (fix or f"Fix: {title}")[:ACTION_MAX],
-        "why": RATIONALE[pillar],
-        "difficulty": effort["difficulty"],
-        "estimated_minutes": effort["minutes"],
-        "xp_reward": effort["xp"],
+        "code": f"{FINDING_PREFIX}{kind}" if rule else _code(engine, key),
+        "rule": rule,
+        "engine": engine,
+        "priority": rule.priority if rule else PRIORITY.get(severity, "low"),
+        "pillar": rule.pillar if rule else pillar,
+        "title": rule.label if rule else title,
+        "fix": fix,
+        "pages": _unique(pages or []),
+        "examples": _unique(examples or []),
+    }
+
+
+def _merge(into: dict, other: dict) -> None:
+    """Two engines reporting the same kind of issue: one finding, pages and examples combined."""
+    into["pages"] = _unique(into["pages"] + other["pages"])
+    into["examples"] = _unique(into["examples"] + other["examples"])
+    if PRIORITY_RANK[other["priority"]] < PRIORITY_RANK[into["priority"]]:
+        into["priority"] = other["priority"]
+
+
+def _description(f: dict) -> str:
+    """'Found on N pages.' and then whole example lines, never cut mid-line."""
+    n = len(f["pages"])
+    lines = [f"Found on {n} page{'' if n == 1 else 's'}." if n else f["title"]]
+    for example in f["examples"]:
+        if len("\n".join([*lines, example])) > DESCRIPTION_MAX:
+            break
+        lines.append(example)
+    return "\n".join(lines)
+
+
+def is_code_fixable(finding_code: str) -> bool | None:
+    """Whether a Site Audit finding is a code change the agent may offer; None if not ours."""
+    if not finding_code.startswith(FINDING_PREFIX):
+        return None
+    name = finding_code[len(FINDING_PREFIX) :]
+    rule = rules.RULES.get(name)
+    if rule:
+        return rule.code_fixable
+    return name.split(":", 1)[0] in CODE_ENGINES
+
+
+def _render(f: dict) -> dict:
+    """One Recommendation's fields, in the same shape the analyzer pipeline persists."""
+    rule = f["rule"]
+    effort = EFFORT[f["priority"]]
+    return {
+        "finding_code": f["code"],
+        "pillar": f["pillar"],
+        "category": f["pillar"],
+        "priority": f["priority"],
+        "title": f["title"][:TITLE_MAX],
+        "description": _description(f)[:DESCRIPTION_MAX],
+        "action": (rule.guide() if rule else (f["fix"] or GENERIC_FIX))[:ACTION_MAX],
+        "why": rule.why if rule else RATIONALE[f["pillar"]],
+        "difficulty": rule.difficulty if rule else effort["difficulty"],
+        "estimated_minutes": rule.minutes if rule else effort["minutes"],
+        "xp_reward": rules.XP_BY_PRIORITY[f["priority"]],
         "source": "analyzer",
-        "affected_pages": pages[:MAX_PAGES_KEPT],
-        "evidence": {"engine": label, "severity": severity, "pages": len(pages)},
+        "affected_pages": f["pages"][:MAX_PAGES_KEPT],
+        "evidence": {"pages": len(f["pages"])},
     }
 
 
 # ── Findings per engine ────────────────────────────────────────────────────
 
 
-def _codoseo(part: dict) -> list[dict]:
+def _codoseo_issue_examples(check_id: str, page: dict) -> str:
+    """The measured detail behind a check, e.g. how many H1s a page really has."""
+    h1 = page.get("h1") or []
+    if check_id == "h1_multiple":
+        return f"{page['url']}: {len(h1)} H1 headings"
+    if check_id == "h1_missing":
+        return f"{page['url']}: no H1 in the page HTML"
+    return ""
+
+
+def _codoseo_checks(part: dict) -> list[dict]:
     checks = part.get("checks") or {}
-    pages_by_check: dict[str, list[str]] = {}
+    pages_by_check: dict[str, list[dict]] = {}
     for page in part.get("pages") or []:
         for check_id in page.get("issues") or []:
-            pages_by_check.setdefault(check_id, []).append(page["url"])
+            if check_id not in CODOSEO_REPLACED:
+                pages_by_check.setdefault(check_id, []).append(page)
     out = []
     for check_id, pages in pages_by_check.items():
         c = checks.get(check_id) or {}
-        title = c.get("title") or check_id
         out.append(
-            _rec(
+            _finding(
                 engine="codoseo",
                 key=check_id,
+                kind=check_id,
                 severity=c.get("severity", "notice"),
                 pillar=CODOSEO_PILLAR.get(c.get("category", ""), "technical"),
-                title=title,
-                detail=f"{title} on {len(pages)} page(s).",
-                fix="",
-                pages=pages,
+                title=c.get("title") or check_id,
+                examples=[_codoseo_issue_examples(check_id, p) for p in pages],
+                pages=[p["url"] for p in pages],
             )
         )
     return out
 
 
-def _siteone(part: dict) -> list[dict]:
+def _codoseo_speed(part: dict) -> list[dict]:
+    """Server response time from CodoSEO's measurement, the one the Website tab shows."""
+    slow = sorted(
+        (
+            p
+            for p in part.get("pages") or []
+            if p.get("status") == HTTP_OK and (p.get("response_ms") or 0) > rules.RESPONSE_GOOD_MS
+        ),
+        key=lambda p: -p["response_ms"],
+    )
+    if not slow:
+        return []
+    f = _finding(
+        engine="codoseo",
+        key="slow_response",
+        kind="slow_response",
+        examples=[
+            f"{p['url']}: {p['response_ms']:,.0f} ms (target under {rules.RESPONSE_GOOD_MS} ms)" for p in slow
+        ],
+        pages=[p["url"] for p in slow],
+    )
+    f["priority"] = rules.response_priority(slow[0]["response_ms"])
+    return [f]
+
+
+def _codoseo(part: dict, job: dict) -> list[dict]:
+    return _codoseo_checks(part) + _codoseo_speed(part)
+
+
+def _siteone(part: dict, job: dict) -> list[dict]:
     out = []
     for f in part.get("findings") or []:
         severity = str(f.get("status", "")).lower()
@@ -134,15 +278,12 @@ def _siteone(part: dict) -> list[dict]:
             continue  # OK / INFO are not problems
         text = f.get("text") or ""
         out.append(
-            _rec(
+            _finding(
                 engine="siteone",
                 key=f"{f.get('aplCode', '')}-{_slug(text)}",
                 severity=severity,
                 pillar="technical",
                 title=text,
-                detail=text,
-                fix="",
-                pages=[],
             )
         )
     return out
@@ -155,37 +296,61 @@ def _librecrawl_pillar(issue: str) -> str:
     return "content" if any(w in low for w in LIBRECRAWL_CONTENT_WORDS) else "technical"
 
 
-def _librecrawl(part: dict) -> list[dict]:
+def _librecrawl_kind(issue: str) -> str | None:
+    """Broken images split by status: refused requests (403/406/429) are not broken images."""
+    image = BROKEN_IMAGE.match(issue)
+    if image:
+        return "bot_blocked" if int(image.group(1)) in BOT_REFUSED else "broken_image"
+    return LIBRECRAWL_KIND.get(issue)
+
+
+def _librecrawl_pages(g: dict, kind: str | None) -> list[str]:
+    """The group's pages minus the ones where the server refused us, not a real problem."""
+    pages = g.get("pages") or []
+    if kind == "bot_blocked":
+        return pages
+    if "refused_pages" in g:
+        refused = set(g["refused_pages"])
+        return [p for p in pages if p not in refused]
+    # Snapshots from before refused_pages: all-or-nothing on the refused count.
+    return [] if pages and g.get("refused", 0) >= len(pages) else pages
+
+
+def _librecrawl(part: dict, job: dict) -> list[dict]:
+    codoseo_ran = (job.get("codoseo") or {}).get("status") == "done"
     out = []
     for g in part.get("issues") or []:
-        pages = g.get("pages") or []
-        if pages and g.get("refused", 0) >= len(pages):
-            continue  # every page was refused by the server (rate limit / bot block), not a real issue
         issue = g.get("issue") or ""
+        if codoseo_ran and issue in LIBRECRAWL_REPLACED:
+            continue
+        kind = _librecrawl_kind(issue)
+        pages = _librecrawl_pages(g, kind)
+        if g.get("pages") and not pages:
+            continue  # every page was refused by the server (rate limit / bot block)
         out.append(
-            _rec(
+            _finding(
                 engine="librecrawl",
                 key=_slug(issue),
+                kind=kind,
                 severity=g.get("type", "notice"),
                 pillar=_librecrawl_pillar(issue),
                 title=issue,
-                detail="; ".join(g.get("examples") or [])[:DESCRIPTION_MAX],
-                fix="",
+                examples=g.get("examples") or [],
                 pages=pages,
             )
         )
     return out
 
 
-def _lighthouse(part: dict) -> list[dict]:
+def _lighthouse(part: dict, job: dict) -> list[dict]:
     return [
-        _rec(
+        _finding(
             engine="lighthouse",
             key=a["id"],
             severity="warning",
             pillar="technical",
             title=a.get("title", a["id"]),
-            detail="; ".join(a.get("examples") or []),
+            examples=a.get("examples") or [],
             fix=a.get("fix", ""),
             pages=a.get("pages") or [],
         )
@@ -193,20 +358,19 @@ def _lighthouse(part: dict) -> list[dict]:
     ]
 
 
-def _geo(part: dict) -> list[dict]:
+def _geo(part: dict, job: dict) -> list[dict]:
     report = part.get("report") or {}
     out = []
     for category, items in (report.get("recommendations_by_category") or {}).items():
         for text in items or []:
             title = re.sub(r"\s+[-—–]\s+https?://\S+$", "", str(text)).strip()  # drop trailing doc link
             out.append(
-                _rec(
+                _finding(
                     engine="geo",
                     key=_slug(title),
                     severity="warning",
                     pillar=GEO_PILLAR.get(category, "content"),
                     title=title,
-                    detail=str(text),
                     fix=title,
                     pages=[report.get("url", "")] if report.get("url") else [],
                 )
@@ -224,18 +388,22 @@ ENGINE_FINDINGS = {
 
 
 def recommendations(job: dict) -> list[dict]:
-    """Every finding from every engine that finished, one Recommendation each, no duplicate codes."""
-    seen: set[str] = set()
-    out = []
+    """Every finding from every engine that finished, one Recommendation per kind of issue.
+
+    The same kind reported by two engines (missing alt text from CodoSEO and LibreCrawl)
+    becomes one Recommendation with the pages of both.
+    """
+    by_code: dict[str, dict] = {}
     for engine, findings in ENGINE_FINDINGS.items():
         part = job.get(engine) or {}
         if part.get("status") != "done":
             continue
-        for rec in findings(part):
-            if rec["finding_code"] not in seen:
-                seen.add(rec["finding_code"])
-                out.append(rec)
-    return out
+        for f in findings(part, job):
+            if f["code"] in by_code:
+                _merge(by_code[f["code"]], f)
+            else:
+                by_code[f["code"]] = f
+    return [_render(f) for f in by_code.values()]
 
 
 # ── Competitors, score, Overview ───────────────────────────────────────────
