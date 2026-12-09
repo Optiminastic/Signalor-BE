@@ -60,7 +60,7 @@ class FormulaTests(KpiCase):
         k = self.kpis()
         self.assertEqual(k["ai_visibility"]["value"], 25.0)  # 1 of 4 answers
         self.assertEqual(k["share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
-        self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 answer citing us / 4 cited sources
+        self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 cited source on our site / 4 cited sources
         self.assertEqual(k["sentiment"]["value"], 100.0)  # the one naming answer is positive
 
     def test_nothing_measured_is_null_not_zero(self):
@@ -172,3 +172,47 @@ class ScoreUsesTheSameKpisTests(KpiCase):
         self.assertEqual(
             RunScore.objects.filter(analysis_run=self.run).count(), 1
         )  # replaced, not duplicated
+
+
+class OneNumberTests(KpiCase):
+    """Every tab reads one visibility (pre-launch audit #04 / #06)."""
+
+    def test_google_search_rows_are_not_ai_answers(self):
+        self.answer(engine="chatgpt", text="Brand", named=True)
+        self.answer(engine="claude", text="nobody")
+        self.answer(engine="google", text="serp", named=True)
+        self.assertEqual(self.kpis()["ai_visibility"]["value"], 50.0)  # 1 of 2 AI answers
+
+    def test_an_engine_that_returned_nothing_is_not_a_miss(self):
+        self.answer(text="Brand", named=True)
+        self.answer(text="")  # outage / timeout
+        self.assertEqual(self.kpis()["ai_visibility"]["value"], 100.0)
+
+    def test_citation_share_counts_sources_on_both_sides(self):
+        self.answer(
+            text="Brand", named=True, cites=[("brand.in", True), ("brand.in", True), ("x.com", False)]
+        )
+        self.answer(text="other", cites=[("y.com", False)])
+        self.assertEqual(self.kpis()["citation_share"]["value"], 50.0)  # 2 brand sources of 4
+
+    def test_leaderboard_uses_the_same_answers_and_matches_the_kpi(self):
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        self.answer(text="Brand is great", named=True)
+        self.answer(text="Rival is fine")
+        self.answer(text="Rival again")
+        self.answer(text="nobody")
+        k = self.kpis()
+        board = {row["name"]: row for row in k["leaderboard"]}
+        self.assertEqual(board["Brand"]["visibility"], k["ai_visibility"]["value"])
+        self.assertTrue(board["Brand"]["is_you"])
+        self.assertEqual(board["Rival"]["visibility"], 50.0)
+        self.assertEqual(k["leaderboard"][0]["name"], "Rival")  # highest first
+
+    def test_deleted_prompts_do_not_count(self):
+        gone = PromptTrack.objects.create(analysis_run=self.run, prompt_text="old", deleted_at=timezone.now())
+        r = PromptResult.objects.create(
+            prompt_track=gone, engine="chatgpt", response_text="Brand", brand_mentioned=True
+        )
+        PromptResult.objects.filter(pk=r.pk).update(checked_at=timezone.now() - timedelta(days=1))
+        self.answer(text="nobody")
+        self.assertEqual(self.kpis()["ai_visibility"]["value"], 0.0)

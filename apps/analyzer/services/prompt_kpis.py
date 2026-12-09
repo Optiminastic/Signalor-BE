@@ -4,11 +4,16 @@ Every KPI is computed from the brand's tracked AI answers inside the active date
 range and AI-engine filter. The change on each KPI compares the SAME prompts over
 the previous period of equal length (e.g. last 30 days vs the 30 days before).
 
-Formulas (each AI answer = one tracked prompt run on one engine):
+Every tab that shows visibility, share of voice, citation share or the leaderboard
+reads it from here, so the same brand never sees two different numbers.
+
+Formulas (each AI answer = one tracked prompt run on one AI engine that answered;
+Google search rows are not AI answers, and an engine that returned nothing is skipped):
 - AI visibility = answers that mention the brand / answers run x 100
+- Leaderboard = the same visibility for the brand and for each tracked competitor
 - Share of voice = answers mentioning the brand / (answers mentioning the brand +
   answers mentioning each tracked competitor, summed) x 100
-- Citation share = answers citing the brand's site / all cited sources x 100
+- Citation share = cited sources on the brand's site / all cited sources x 100
 - Sentiment = mean polarity of the answers that mention the brand
   (positive 100, neutral 50, negative 0)
 - AI traffic = GA4 referral sessions from the AI answer engines; "connect" when
@@ -31,6 +36,9 @@ from .overview_kpis import ai_traffic
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
 SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": 0.0}
+# PromptResult engines that are not AI answers: the Site Audit stores a Google search
+# row per prompt (brand in the top 10), which would otherwise inflate visibility.
+NON_AI_ENGINES = ("google",)
 
 
 @dataclass(frozen=True)
@@ -61,29 +69,58 @@ def _answers(track_ids: list[int], window: Window, engines: list[str] | None):
     qs = PromptResult.objects.filter(
         prompt_track_id__in=track_ids, checked_at__gte=window.start, checked_at__lt=window.end
     )
+    qs = qs.exclude(response_text="").exclude(engine__in=NON_AI_ENGINES)
     if engines:
         qs = qs.filter(engine__in=engines)
     return list(qs.values("id", "brand_mentioned", "sentiment", "response_text"))
 
 
-def _competitor_aliases(run: AnalysisRun) -> list[list[str]]:
-    return [_build_brand_aliases(c.name or "", c.url or "") for c in run.competitors.all()]
+def _competitors(run: AnalysisRun) -> list[tuple[str, str, list[str]]]:
+    """Each tracked competitor as (name, url, aliases used to spot it in an answer)."""
+    return [
+        (c.name or "", c.url or "", _build_brand_aliases(c.name or "", c.url or ""))
+        for c in run.competitors.all()
+    ]
+
+
+def _naming(answers: list[dict], aliases: list[str]) -> int:
+    """Answers that mention one competitor."""
+    return sum(1 for a in answers if a["response_text"] and _match_brand(aliases, a["response_text"])[0])
 
 
 def _competitor_mentions(answers: list[dict], competitors: list[list[str]]) -> int:
     """Answers that mention each competitor, summed over competitors."""
-    return sum(
-        1
-        for aliases in competitors
-        for a in answers
-        if a["response_text"] and _match_brand(aliases, a["response_text"])[0]
-    )
+    return sum(_naming(answers, aliases) for aliases in competitors)
 
 
 def _citation_share(answer_ids: list[int]) -> float | None:
+    """Cited sources on the brand's site / all cited sources (the Citations tab's rule)."""
     cites = PromptCitation.objects.filter(prompt_result_id__in=answer_ids).exclude(domain="")
-    citing_brand = cites.filter(is_brand=True).values("prompt_result_id").distinct().count()
-    return _pct(citing_brand, cites.count())
+    return _pct(cites.filter(is_brand=True).count(), cites.count())
+
+
+def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list[dict]:
+    """The brand and each tracked competitor by AI visibility over the same answers."""
+    rivals = competitors if competitors is not None else _competitors(run)
+    you = sum(1 for a in answers if a["brand_mentioned"])
+    rows = [
+        {
+            "name": run.brand_name or run.url,
+            "url": run.url,
+            "is_you": True,
+            "visibility": _pct(you, len(answers)),
+        }
+    ]
+    rows += [
+        {
+            "name": name,
+            "url": url,
+            "is_you": False,
+            "visibility": _pct(_naming(answers, aliases), len(answers)),
+        }
+        for name, url, aliases in rivals
+    ]
+    return sorted(rows, key=lambda r: -(r["visibility"] or 0))
 
 
 def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
@@ -114,8 +151,10 @@ def _kpi(now: float | None, before: float | None, unit: str) -> dict:
 def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = None) -> dict:
     """The Overview KPIs for the brand's tracked prompts, with period-over-period change."""
     track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
-    competitors = _competitor_aliases(run)
-    now = kpis_for(_answers(track_ids, window, engines), competitors)
+    rivals = _competitors(run)
+    competitors = [aliases for _, _, aliases in rivals]
+    answers = _answers(track_ids, window, engines)
+    now = kpis_for(answers, competitors)
     prev_window = window.previous()
     before = kpis_for(_answers(track_ids, prev_window, engines), competitors)
     return {
@@ -133,4 +172,5 @@ def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = No
         "citation_share": _kpi(now["citation_share"], before["citation_share"], "%"),
         "sentiment": _kpi(now["sentiment"], before["sentiment"], "0-100"),
         "ai_traffic": ai_traffic(run),
+        "leaderboard": leaderboard(run, answers, rivals),
     }
