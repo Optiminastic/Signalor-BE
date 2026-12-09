@@ -509,6 +509,31 @@ CODOSEO_PAGE_FIELDS = (
 CODOSEO_REPORT_FIELDS = ("health_score", "checks_passed", "checks_total")
 
 
+# CodoSEO checks that are not actions of their own (a redirect or canonical is a state,
+# not a problem; slow pages are judged on the measured time by _codoseo_speed).
+CODOSEO_NOT_ACTIONS = {"redirected", "canonicalised"}
+
+
+def check_label(check_id: str, title: str | None = None) -> str:
+    """A CodoSEO check as people read it: the catalogue's label, CodoSEO's title, else
+    the id in words ("links_to_redirect" -> "Links to redirect"). Never the raw id."""
+    rule = rules.RULES.get(check_id)
+    if rule:
+        return rule.label
+    if title:
+        return title
+    words = check_id.replace("_", " ").replace("-", " ").strip()
+    return words[:1].upper() + words[1:]
+
+
+def check_finding_code(check_id: str) -> str | None:
+    """The finding code of the action raised for a CodoSEO check, so the Website tab can
+    open it; None for checks that never become an action."""
+    if check_id in CODOSEO_NOT_ACTIONS:
+        return None
+    return f"{FINDING_PREFIX}{check_id}" if check_id in rules.RULES else _code("codoseo", check_id)
+
+
 def codoseo_detail(job: dict) -> dict | None:
     """CodoSEO's crawl for the Website > Site audit tab: score, its checks and every page."""
     part = job.get("codoseo") or {}

@@ -10,13 +10,18 @@ from rest_framework.views import APIView
 from core.permissions.throttling import PollingThrottle
 
 from ..models import AnalysisRun
+from ..services.site_audit_links import link_codoseo_checks, site_errors_from_findings
 
 
-def _without_details(site_audit: dict | None) -> dict | None:
-    """The Overview alone: full engine results are served by their own endpoints."""
-    if site_audit is None:
+def _overview(run: AnalysisRun) -> dict | None:
+    """The Overview alone (full engine results are served by their own endpoints), with
+    Site errors listing the same findings as Actions."""
+    if run.site_audit is None:
         return None
-    return {k: v for k, v in site_audit.items() if k != "details"}
+    ov = {k: v for k, v in run.site_audit.items() if k != "details"}
+    if ov.get("errors"):
+        ov["errors"] = site_errors_from_findings(run, ov["errors"])
+    return ov
 
 
 class SiteAuditOverviewView(APIView):
@@ -34,7 +39,16 @@ class SiteAuditOverviewView(APIView):
         run = (
             AnalysisRun.objects.filter(slug=slug)
             .select_related("score")
-            .only("status", "progress", "phase", "site_audit", "error_message", "updated_at", "score__value")
+            .only(
+                "status",
+                "progress",
+                "phase",
+                "site_audit",
+                "error_message",
+                "updated_at",
+                "organization_id",
+                "score__value",
+            )
             .first()
         )
         if run is None:
@@ -47,7 +61,7 @@ class SiteAuditOverviewView(APIView):
                 "phase": run.phase,
                 "score": saved.value if saved is not None else None,
                 "error": run.error_message if run.status == AnalysisRun.Status.FAILED else "",
-                "overview": _without_details(run.site_audit),
+                "overview": _overview(run),
                 "updated_at": run.updated_at,
             }
         )
@@ -71,8 +85,11 @@ class SiteAuditDetailView(APIView):
     def get(self, request, slug: str, engine: str) -> Response:
         if engine not in DETAIL_ENGINES:
             return Response({"error": "Not found."}, status=status.HTTP_404_NOT_FOUND)
-        run = AnalysisRun.objects.filter(slug=slug).only("site_audit").first()
+        run = AnalysisRun.objects.filter(slug=slug).only("site_audit", "organization_id").first()
         if run is None:
             return Response({"error": "Project not found."}, status=status.HTTP_404_NOT_FOUND)
         details = (run.site_audit or {}).get("details") or {}
+        if engine == "codoseo":
+            # Readable issue labels and a link to each issue's action (audit #08).
+            return Response({engine: link_codoseo_checks(run, details.get(engine))})
         return Response({engine: details.get(engine)})
