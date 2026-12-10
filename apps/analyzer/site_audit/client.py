@@ -38,9 +38,22 @@ class SiteAuditClient:
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token}"} if self.token else {}
 
-    def start(self, url: str, *, max_pages: int = DEFAULT_MAX_PAGES, prompts: int = DEFAULT_PROMPTS) -> str:
-        """Start an audit; waits for a free slot when the service is busy (429). Returns the job id."""
-        body = {"url": url, "max_pages": max_pages, "prompts": prompts}
+    def start(
+        self,
+        url: str,
+        *,
+        max_pages: int = DEFAULT_MAX_PAGES,
+        prompts: int = DEFAULT_PROMPTS,
+        custom_prompts: list[str] | None = None,
+    ) -> str:
+        """Start an audit; waits for a free slot when the service is busy (429). Returns the job id.
+        ``custom_prompts`` (the user's own, from onboarding) are asked instead of generated ones."""
+        body = {
+            "url": url,
+            "max_pages": max_pages,
+            "prompts": prompts,
+            "custom_prompts": custom_prompts or [],
+        }
         for _ in range(BUSY_RETRY_LIMIT):
             resp = requests.post(
                 f"{self.base_url}/api/start", json=body, headers=self._headers(), timeout=REQUEST_TIMEOUT_SEC

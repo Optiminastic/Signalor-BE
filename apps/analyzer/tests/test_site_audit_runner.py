@@ -42,6 +42,7 @@ class FakeClient:
         self.snap, self.fail = snap, fail
 
     def start(self, url, **kw):
+        self.started_with = kw
         if self.fail:
             raise self.fail
         return "job1"
@@ -137,6 +138,20 @@ class RunnerTests(TestCase):
         self.assertEqual(self.run.status, AnalysisRun.Status.FAILED)
         self.assertIn("Site Audit stayed busy", self.run.error_message)
         self.assertEqual(self.run.recommendations.count(), 0)
+
+    def test_onboarding_prompts_are_sent_to_the_audit_to_ask(self):
+        self.run.onboarding_prompts = ["  best 3D printing store in India ", "", "cheap PLA filament"]
+        self.run.save(update_fields=["onboarding_prompts"])
+        client = FakeClient()
+        self._run(client)
+        self.assertEqual(
+            client.started_with["custom_prompts"], ["best 3D printing store in India", "cheap PLA filament"]
+        )
+
+    def test_without_onboarding_prompts_the_audit_writes_its_own(self):
+        client = FakeClient()
+        self._run(client)
+        self.assertEqual(client.started_with["custom_prompts"], [])
 
     @override_settings(SIGNALOR_ANALYSIS_ENGINE="site_audit")
     def test_engine_switch_routes_the_analysis_to_the_site_audit(self):

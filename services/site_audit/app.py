@@ -163,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
         opts = {
             "max_pages": max(10, min(int(body.get("max_pages") or DEFAULT_MAX_PAGES), MAX_PAGES_LIMIT)),
             "prompts": max(1, min(int(body.get("prompts") or DEFAULT_PROMPTS), 12)),
+            # The user's own prompts (onboarding); Prompt Rank asks these instead of writing new ones.
+            "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][:12],
         }
         self._send(200, json.dumps({"id": start(url, selected, opts)}).encode())
 

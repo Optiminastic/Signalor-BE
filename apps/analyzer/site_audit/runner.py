@@ -151,6 +151,11 @@ def save_score(run: AnalysisRun, overview: dict) -> RunScore:
     return score
 
 
+def _own_prompts(run: AnalysisRun) -> list[str]:
+    """The prompts the user wrote or edited in onboarding (none: the audit writes its own)."""
+    return [p.strip() for p in run.onboarding_prompts or [] if isinstance(p, str) and p.strip()]
+
+
 def run_site_audit_analysis(run_id: int) -> None:
     """The whole analysis for one run. Marks the run failed with the reason on any error."""
     run = AnalysisRun.objects.filter(pk=run_id).first()
@@ -162,7 +167,7 @@ def run_site_audit_analysis(run_id: int) -> None:
     )
     try:
         client = SiteAuditClient.from_settings()
-        job_id = client.start(run.url, prompts=PROMPTS_PER_RUN)
+        job_id = client.start(run.url, prompts=PROMPTS_PER_RUN, custom_prompts=_own_prompts(run))
         snap = client.wait(job_id, on_progress=_on_progress(run_id))
         run.refresh_from_db()
         save_results(run, snap)
