@@ -313,7 +313,12 @@ def backlinks(params) -> tuple[list[str], Iterable[list]]:
             "; ".join(r["niche_tags"]),
             r["cost_per_da"],
             *(
-                (r["strength"]["referring_domains"], r["strength"]["backlinks"], r["strength"]["rank"], r["strength"]["fetched_at"])
+                (
+                    r["strength"]["referring_domains"],
+                    r["strength"]["backlinks"],
+                    r["strength"]["rank"],
+                    r["strength"]["fetched_at"],
+                )
                 if r["strength"]
                 else ("", "", "", "")
             ),
@@ -332,7 +337,26 @@ def _window(params, key: str, allowed: tuple[int, ...], default: int) -> int:
     return value if value in allowed else default
 
 
+def _leads(kind: str, params) -> tuple[list[str], Iterable[list]]:
+    from ..selectors import leads as leads_selector
+
+    row = leads_selector.ROW[kind]
+    header = list(leads_selector.COLUMNS[kind])
+    rows = (row(lead) for lead in leads_selector.filtered(kind, params)[:MAX_ROWS])
+    return header, ([r[h] for h in header] for r in rows)
+
+
+def growth_leads(params) -> tuple[list[str], Iterable[list]]:
+    return _leads("growth", params)
+
+
+def enterprise_leads(params) -> tuple[list[str], Iterable[list]]:
+    return _leads("enterprise", params)
+
+
 DATASETS: dict[str, Callable] = {
+    "growth-leads": growth_leads,
+    "enterprise-leads": enterprise_leads,
     "users": users,
     "brands": brands,
     "payments": payments,

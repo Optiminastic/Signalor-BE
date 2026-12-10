@@ -32,6 +32,7 @@ from .views.console import (
     UserOverrideListView,
     UserUsageView,
 )
+from .views.leads import LeadListView, LeadStatusView
 from .views.operations import (
     AlertAcknowledgeView,
     AlertCheckView,
@@ -77,6 +78,8 @@ urlpatterns = [
         "users/<str:email>/overrides/<str:limit_key>/", UserOverrideDetailView.as_view(), name="user-override"
     ),
     path("brands/", BrandListView.as_view(), name="brands"),
+    path("leads/", LeadListView.as_view(), name="leads"),
+    path("leads/<str:kind>/<int:lead_id>/status/", LeadStatusView.as_view(), name="lead-status"),
     path("audit-log/", AuditLogView.as_view(), name="audit-log"),
     path("costs/", CostsView.as_view(), name="costs"),
     path("revenue/", RevenueView.as_view(), name="revenue"),
