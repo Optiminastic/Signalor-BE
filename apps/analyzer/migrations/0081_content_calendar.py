@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzer", "0079_content_gap"),
+        ("analyzer", "0080_content_gap"),
     ]
 
     operations = [

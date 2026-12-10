@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzer", "0080_content_calendar"),
+        ("analyzer", "0081_content_calendar"),
         ("organizations", "0009_corpus_hnsw_index"),
     ]
 
