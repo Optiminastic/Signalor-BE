@@ -32,6 +32,7 @@ from django.utils import timezone
 from ..models import AnalysisRun, PromptCitation, PromptResult
 from ..pipeline.ai_visibility import _build_brand_aliases, _match_brand
 from .overview_kpis import ai_traffic
+from .own_brand import is_own_brand
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
@@ -76,10 +77,13 @@ def _answers(track_ids: list[int], window: Window, engines: list[str] | None):
 
 
 def _competitors(run: AnalysisRun) -> list[tuple[str, str, list[str]]]:
-    """Each tracked competitor as (name, url, aliases used to spot it in an answer)."""
+    """Each tracked competitor as (name, url, aliases used to spot it in an answer).
+    A competitor that is the brand itself (its own site) is left out, so it is never
+    scored against itself."""
     return [
         (c.name or "", c.url or "", _build_brand_aliases(c.name or "", c.url or ""))
         for c in run.competitors.all()
+        if not is_own_brand(c.name or "", c.url or "", run.brand_name or "", run.url or "")
     ]
 
 

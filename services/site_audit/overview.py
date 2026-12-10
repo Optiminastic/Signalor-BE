@@ -100,28 +100,43 @@ def engines(prompts: dict) -> list[str]:
     return names
 
 
+def _own_keys(prompts: dict) -> set[str]:
+    """The brand's keys: its name and its site's name ("The 3D Printing Store India" and
+    the3dprintingstore.in), since AI may call it by either."""
+    domain = prompts.get("domain") or ""
+    return {k for k in (brand_key(prompts.get("brand") or ""), brand_key(domain.split(".")[0])) if k}
+
+
+def is_own_site(site: str, domain: str) -> bool:
+    """The brand's site or one of its subdomains."""
+    return bool(site and domain) and (site == domain or site.endswith(f".{domain}"))
+
+
 def competitors(prompts: dict, rows: list[dict]) -> list[dict]:
-    """The brands AI names most, other than the brand itself, with the spelling and domain used most."""
-    own = brand_key(prompts.get("brand") or "")
+    """The brands AI names most, other than the brand itself (by name or by site), with
+    the spelling and domain used most."""
+    own = _own_keys(prompts)
+    domain = prompts.get("domain") or ""
     counts: Counter[str] = Counter()
     spellings: dict[str, Counter[str]] = defaultdict(Counter)
     domains: dict[str, Counter[str]] = defaultdict(Counter)
     for r in rows:
         for key, spelled in {brand_key(b): b for b in r["brands"] if b}.items():
-            if key and key != own:
+            if key and key not in own:
                 counts[key] += 1
                 spellings[key][spelled] += 1
         for name, host in (r.get("domains") or {}).items():
             domains[brand_key(name)][host] += 1
     cited = _citation_counts(rows)
-    return [
+    rivals = (
         {
             "key": k,
             "name": spellings[k].most_common(1)[0][0],
             "domain": domains[k].most_common(1)[0][0] if domains[k] else _cited_site(k, cited),
         }
-        for k, _ in counts.most_common(TOP_COMPETITORS)
-    ]
+        for k, _ in counts.most_common()
+    )
+    return [c for c in rivals if not is_own_site(c["domain"], domain)][:TOP_COMPETITORS]
 
 
 def _cited_site(key: str, cited: Counter[str]) -> str:

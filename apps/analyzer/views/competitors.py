@@ -27,9 +27,14 @@ class CompetitorListCreateView(CheapReadsMixin, APIView):
         from django.shortcuts import get_object_or_404
 
         run = get_object_or_404(AnalysisRun, slug=slug)
-        competitors = run.competitors.all().order_by(F("relevance_score").desc(nulls_last=True), "id")
         from ..serializers import CompetitorSerializer
+        from ..services.own_brand import is_own_brand
 
+        competitors = [
+            c
+            for c in run.competitors.all().order_by(F("relevance_score").desc(nulls_last=True), "id")
+            if not is_own_brand(c.name or "", c.url or "", run.brand_name or "", run.url or "")
+        ]
         return Response(CompetitorSerializer(competitors, many=True).data)
 
     def post(self, request, slug):

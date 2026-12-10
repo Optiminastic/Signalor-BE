@@ -220,3 +220,28 @@ def test_competitor_domains_from_answers_then_cited_sites():
     assert by["profound"] == "profound.com"  # fallback: a cited site named like the brand
     board = overview.leaderboard(prompts, rows, overview.competitors(prompts, rows), None)
     assert next(p for p in board if p["is_you"])["domain"] == "signalor.ai"
+
+
+def _one_answer(brands: list[str], domains: dict | None = None) -> dict:
+    """A brand whose saved name is longer than what AI calls it."""
+    answer = {"position": 1, "brands": brands, "cited": False, "sources": [], "domains": domains or {}}
+    return {
+        "brand": "The 3D Printing Store India",
+        "domain": "the3dprintingstore.in",
+        "engines": ["ChatGPT"],
+        "prompts": [{"prompt": "p", "intent": "best", "answers": {"ChatGPT": answer}}],
+    }
+
+
+def test_the_brand_called_by_its_site_name_is_not_its_own_competitor():
+    prompts = _one_answer(["The 3D Printing Store", "PrintMe3D"])
+    keys = [c["key"] for c in overview.competitors(prompts, overview.answers(prompts))]
+    assert keys == ["printme3d"]
+
+
+def test_a_rival_on_the_brands_own_site_is_dropped():
+    prompts = _one_answer(["3DP Store", "PrintMe3D"], {"3DP Store": "shop.the3dprintingstore.in"})
+    rows = overview.answers(prompts)
+    assert [c["key"] for c in overview.competitors(prompts, rows)] == ["printme3d"]
+    board = overview.leaderboard(prompts, rows, overview.competitors(prompts, rows), None)
+    assert [p["is_you"] for p in board].count(True) == 1 and len(board) == 2
