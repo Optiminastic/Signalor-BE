@@ -74,6 +74,12 @@ class ListTests(_Base):
         self.assertEqual(emails(days=30), ["a@x.com", "b@x.com"])
         self.assertEqual(emails(q="zeta"), ["c@x.com"])
 
+    def test_me_counts_new_leads_for_the_sidebar(self):
+        growth()
+        growth(status="won")
+        EnterpriseLead.objects.create(brand_name="Big")
+        self.assertEqual(self.client.get(reverse("admin_console:me")).json()["new_leads"], 2)
+
     def test_enterprise_leads_and_unknown_kind(self):
         EnterpriseLead.objects.create(brand_name="Big", email="b@big.com", ai_engines=["chatgpt"])
         row = self.leads(kind="enterprise").json()["results"][0]

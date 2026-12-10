@@ -59,6 +59,7 @@ class MeView(ConsoleAPIView):
         from django.db.models import Count
 
         from ..models import AdminAlert
+        from ..selectors.leads import new_counts
 
         open_alerts = dict(
             AdminAlert.objects.filter(resolved_at__isnull=True)
@@ -66,5 +67,10 @@ class MeView(ConsoleAPIView):
             .annotate(n=Count("id"))
         )
         return Response(
-            {"username": request.user.get_username(), "email": request.user.email, "open_alerts": open_alerts}
+            {
+                "username": request.user.get_username(),
+                "email": request.user.email,
+                "open_alerts": open_alerts,
+                "new_leads": sum(new_counts().values()),
+            }
         )

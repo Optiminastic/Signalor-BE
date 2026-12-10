@@ -129,7 +129,7 @@ def list_leads(kind: str, params, *, page: int, page_size: int) -> dict:
     return {
         "kind": kind,
         "results": [ROW[kind](lead) for lead in qs[start : start + page_size]],
-        "total": total,
+        "count": total,
         "page": page,
         "page_size": page_size,
         "statuses": statuses(kind),
