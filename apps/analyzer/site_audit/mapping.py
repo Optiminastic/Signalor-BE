@@ -14,6 +14,7 @@ import hashlib
 import re
 from urllib.parse import urlparse
 
+from apps.analyzer.services.own_brand import brand_key, without_brand
 from apps.analyzer.site_audit import rules
 
 FINDING_PREFIX = "sa:"  # keeps Site Audit findings apart from the analyzer's rule codes
@@ -409,13 +410,8 @@ def recommendations(job: dict) -> list[dict]:
 # ── Competitors, score, Overview ───────────────────────────────────────────
 
 
-def _brand_key(name: str) -> str:
-    key = re.sub(r"[^a-z0-9]", "", name.lower())
-    return key[:-2] if key.endswith("ai") and len(key) > 4 else key
-
-
 def competitors(job: dict) -> list[dict]:
-    """The brands AI names most (the Overview leaderboard, minus the brand itself).
+    """The brands AI names most (the Overview leaderboard, minus the brand itself, by name or site).
 
     The URL is the brand's domain as the Site Audit reported it; for runs made before it
     reported domains, the cited site whose name matches the brand; else empty.
@@ -423,11 +419,11 @@ def competitors(job: dict) -> list[dict]:
     ov = job.get("overview") or {}
     sites = [s["domain"] for s in (ov.get("citations") or {}).get("sources") or []]
     out = []
-    for p in ov.get("leaderboard") or []:
+    for p in without_brand(ov.get("leaderboard") or []):
         if p.get("is_you"):
             continue
-        key = _brand_key(p["name"])
-        site = p.get("domain") or next((d for d in sites if _brand_key(d.split(".")[0]) == key), "")
+        key = brand_key(p["name"])
+        site = p.get("domain") or next((d for d in sites if brand_key(d.split(".")[0]) == key), "")
         out.append(
             {
                 "name": p["name"][:255],

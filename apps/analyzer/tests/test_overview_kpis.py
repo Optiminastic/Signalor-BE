@@ -216,3 +216,14 @@ class OneNumberTests(KpiCase):
         PromptResult.objects.filter(pk=r.pk).update(checked_at=timezone.now() - timedelta(days=1))
         self.answer(text="nobody")
         self.assertEqual(self.kpis()["ai_visibility"]["value"], 0.0)
+
+
+class BrandIsNotItsOwnRivalTests(KpiCase):
+    def test_a_competitor_on_the_brands_site_is_not_scored_or_listed(self):
+        Competitor.objects.create(analysis_run=self.run, name="Brand Store", url="https://www.brand.in")
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        self.answer(text="Brand and Rival", named=True)
+        names = [row["name"] for row in self.kpis()["leaderboard"]]
+        self.assertEqual(sorted(names), ["Brand", "Rival"])
+        listed = self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/competitors/").json()
+        self.assertEqual([c["name"] for c in listed], ["Rival"])
