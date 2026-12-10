@@ -74,6 +74,13 @@ DOCS = {
     "pypi.org",
     "developer.mozilla.org",
     "docs.python.org",
+    # Search engines and maps: tools that point elsewhere, never a rival or vendor.
+    "google.com",
+    "google.co.in",
+    "google.co.uk",
+    "bing.com",
+    "duckduckgo.com",
+    "yahoo.com",
 }
 SOCIAL = {
     "x.com",
@@ -248,7 +255,7 @@ def _model_prompt(domains: list[str]) -> str:
         "- encyclopedia: reference works and wikis\n"
         "- education: universities, courses, tutorials and learning sites\n"
         "- marketplaces: online marketplaces and shops, review and comparison sites\n"
-        "- docs: documentation, developer docs, code hosting and software utilities\n"
+        "- docs: documentation, developer docs, code hosting, search engines and software utilities\n"
         "- vendors: company, product and service sites (any business selling something)\n"
         "Every domain gets exactly one of these; a business's own site is vendors.\n"
         "Return ONLY a JSON object mapping each domain to its category.\n\n"

@@ -19,6 +19,7 @@ class RuleTests(SimpleTestCase):
         self.assertEqual(svc.rule_category("youtube.com"), "social")
         self.assertEqual(svc.rule_category("g2.com"), "marketplaces")
         self.assertEqual(svc.rule_category("github.com"), "docs")
+        self.assertEqual(svc.rule_category("maps.google.com"), "docs")
         self.assertEqual(svc.rule_category("techcrunch.com"), "news")
         self.assertEqual(svc.rule_category("someone.substack.com"), "blogs")
         self.assertEqual(svc.rule_category("cs.stanford.edu"), "education")
