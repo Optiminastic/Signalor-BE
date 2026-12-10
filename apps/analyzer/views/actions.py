@@ -72,8 +72,14 @@ class AchievementsView(APIView):
         return Response(achievements)
 
 
+def _org_id_param(request) -> int | None:
+    """The optional ?org_id= brand filter; None when absent or not a positive integer."""
+    raw = request.query_params.get("org_id", "")
+    return int(raw) if raw.isdigit() and int(raw) > 0 else None
+
+
 class UserActionListView(APIView):
-    """List user's actions"""
+    """List the caller's actions; ``?org_id=`` keeps one brand's (the dashboard's active brand)."""
 
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]  # used by sidebar/actions dashboard refreshes
@@ -103,6 +109,10 @@ class UserActionListView(APIView):
 
         if status_filter:
             actions = actions.filter(status=status_filter)
+        org_id = _org_id_param(request)
+        if org_id is not None:
+            # Narrows the caller's own visible set to one brand; it never widens it.
+            actions = actions.filter(analysis_run__organization_id=org_id)
 
         # Backstop against unbounded response growth — the agency-admin branch spans
         # every brand in the agency (see shared.pagination).
