@@ -53,7 +53,10 @@ class DomainCategory(models.Model):
         SOCIAL = "social", "Social media"
         ENCYCLOPEDIA = "encyclopedia", "Encyclopedia"
         EDUCATION = "education", "Education"
-        UNCLASSIFIED = "unclassified", "Unclassified"
+        FORUMS = "forums", "Forums & Q&A"
+        VENDORS = "vendors", "Competitors & vendors"
+        MARKETPLACES = "marketplaces", "Marketplaces & reviews"
+        DOCS = "docs", "Documentation & tools"
 
     class Source(models.TextChoices):
         RULES = "rules", "Rules"
