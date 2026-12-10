@@ -32,8 +32,57 @@ ENCYCLOPEDIA = {
     "fandom.com",
     "investopedia.com",
 }
-SOCIAL = {
+FORUMS = {
     "reddit.com",
+    "quora.com",
+    "stackoverflow.com",
+    "stackexchange.com",
+    "superuser.com",
+    "serverfault.com",
+    "askubuntu.com",
+    "news.ycombinator.com",
+    "discord.com",
+    "discourse.org",
+}
+MARKETPLACES = {
+    "amazon.com",
+    "amazon.in",
+    "amazon.co.uk",
+    "flipkart.com",
+    "ebay.com",
+    "etsy.com",
+    "walmart.com",
+    "alibaba.com",
+    "aliexpress.com",
+    "indiamart.com",
+    "g2.com",
+    "capterra.com",
+    "getapp.com",
+    "softwareadvice.com",
+    "trustradius.com",
+    "trustpilot.com",
+    "yelp.com",
+    "tripadvisor.com",
+    "producthunt.com",
+}
+DOCS = {
+    "github.com",
+    "gitlab.com",
+    "bitbucket.org",
+    "readthedocs.io",
+    "npmjs.com",
+    "pypi.org",
+    "developer.mozilla.org",
+    "docs.python.org",
+    # Search engines and maps: tools that point elsewhere, never a rival or vendor.
+    "google.com",
+    "google.co.in",
+    "google.co.uk",
+    "bing.com",
+    "duckduckgo.com",
+    "yahoo.com",
+}
+SOCIAL = {
     "x.com",
     "twitter.com",
     "youtube.com",
@@ -41,13 +90,8 @@ SOCIAL = {
     "facebook.com",
     "instagram.com",
     "tiktok.com",
-    "quora.com",
     "pinterest.com",
     "threads.net",
-    "news.ycombinator.com",
-    "discord.com",
-    "stackoverflow.com",
-    "stackexchange.com",
 }
 NEWS = {
     "nytimes.com",
@@ -108,10 +152,13 @@ def rule_category(domain: str, brand_domain: str = "") -> str | None:
         return C.BRAND
     for known, category in (
         (ENCYCLOPEDIA, C.ENCYCLOPEDIA),
+        (FORUMS, C.FORUMS),
         (SOCIAL, C.SOCIAL),
         (NEWS, C.NEWS),
         (BLOGS, C.BLOGS),
         (EDUCATION, C.EDUCATION),
+        (MARKETPLACES, C.MARKETPLACES),
+        (DOCS, C.DOCS),
     ):
         if _matches(domain, known):
             return category
@@ -120,23 +167,42 @@ def rule_category(domain: str, brand_domain: str = "") -> str | None:
     return None
 
 
-def cited_domains(run) -> tuple[Counter, set[str]]:
-    """Citations per domain in answers that name the brand, and domains marked as the brand's."""
+def _citations(run, *, naming_only: bool):
+    """The run's citations from live prompts' AI answers (Google search rows are not answers)."""
+    from .prompt_kpis import NON_AI_ENGINES
+
     rows = PromptCitation.objects.filter(
         prompt_result__prompt_track__analysis_run=run,
         prompt_result__prompt_track__deleted_at__isnull=True,
-        prompt_result__brand_mentioned=True,
-    ).values_list("url", "domain", "is_brand")
+    ).exclude(prompt_result__engine__in=NON_AI_ENGINES)
+    if naming_only:
+        rows = rows.filter(prompt_result__brand_mentioned=True)
+    return rows.values_list("url", "domain", "is_brand", "prompt_result__brand_mentioned")
+
+
+def cited_domains(run, *, naming_only: bool = True) -> tuple[Counter, set[str], Counter]:
+    """Citations per domain (in answers that name the brand, or in all answers), the domains
+    marked as the brand's, and per domain the citations in answers that name the brand."""
     counts: Counter = Counter()
+    naming: Counter = Counter()
     brand: set[str] = set()
-    for url, domain, is_brand in rows:
+    for url, domain, is_brand, named in _citations(run, naming_only=naming_only):
         d = normalize(domain or url)
         if not d:
             continue
         counts[d] += 1
+        naming[d] += 1 if named else 0
         if is_brand:
             brand.add(d)
-    return counts, brand
+    return counts, brand, naming
+
+
+def rival_domains(run) -> frozenset[str]:
+    """The brand's tracked competitors' sites (the brand's own site excluded)."""
+    from .own_brand import is_own_site
+
+    sites = {normalize(c.url or "") for c in run.competitors.all()}
+    return frozenset(s for s in sites if s and not is_own_site(s, run.url or ""))
 
 
 def _known_categories(domains: list[str]) -> dict[str, str]:
@@ -150,9 +216,12 @@ def _save(labels: dict[str, str], source: str) -> None:
     )
 
 
-def categorise(domains: list[str], brand_domains: set[str]) -> tuple[dict[str, str | None], list[str]]:
+def categorise(
+    domains: list[str], brand_domains: set[str], rival_domains: frozenset[str] = frozenset()
+) -> tuple[dict[str, str | None], list[str]]:
     """Category per domain (None while unknown) and the domains still needing the model.
-    Brand domains are always "brand" for this brand, and never stored globally as such."""
+    Brand domains are always "brand" and the brand's tracked competitors "vendors", for this
+    brand only: neither is stored globally as such."""
     known = _known_categories(domains)
     out: dict[str, str | None] = {}
     by_rules: dict[str, str] = {}
@@ -160,6 +229,8 @@ def categorise(domains: list[str], brand_domains: set[str]) -> tuple[dict[str, s
     for d in domains:
         if any(d == b or d.endswith(f".{b}") for b in brand_domains):
             out[d] = C.BRAND
+        elif _matches(d, set(rival_domains)):
+            out[d] = C.VENDORS
         elif d in known:
             out[d] = known[d]
         elif (rule := rule_category(d)) is not None:
@@ -179,9 +250,14 @@ def _model_prompt(domains: list[str]) -> str:
         "Classify each website domain into exactly one category by what kind of site it is.\n"
         f"Allowed categories: {allowed}.\n"
         "- news: news outlets and media publications\n- blogs: blogs, personal sites, company blogs, newsletters\n"
-        "- social: social networks, forums, Q&A and community sites\n- encyclopedia: reference works and wikis\n"
+        "- social: social networks and video platforms\n"
+        "- forums: forums, Q&A sites, discussion boards and community threads\n"
+        "- encyclopedia: reference works and wikis\n"
         "- education: universities, courses, tutorials and learning sites\n"
-        "- unclassified: anything else (vendors, product sites, documentation, marketplaces, tools)\n"
+        "- marketplaces: online marketplaces and shops, review and comparison sites\n"
+        "- docs: documentation, developer docs, code hosting, search engines and software utilities\n"
+        "- vendors: company, product and service sites (any business selling something)\n"
+        "Every domain gets exactly one of these; a business's own site is vendors.\n"
         "Return ONLY a JSON object mapping each domain to its category.\n\n"
         f"Domains:\n{listing}"
     )
@@ -223,17 +299,39 @@ def _classify_in_background(domains: list[str], lock_key: str) -> None:
     threading.Thread(target=work, daemon=True).start()
 
 
-def domain_analysis(run, *, background: bool = True) -> dict:
-    """Cited domains with counts and categories; unknown ones start classifying."""
-    counts, brand = cited_domains(run)
+def _categorised(run, counts: Counter, brand: set[str], background: bool) -> tuple[list[str], dict, list]:
+    """The cited domains (most cited first), their categories, and those still classifying
+    (which start classifying in the background)."""
     brand_domain = normalize(run.url or "")
     brands = brand | ({brand_domain} if brand_domain else set())
     domains = [d for d, _n in counts.most_common()]
-    categories, pending = categorise(domains, brands)
+    categories, pending = categorise(domains, brands, rival_domains(run))
     lock_key = f"domains:classify:{run.pk}"
     if pending and background and cache.add(lock_key, 1, CLASSIFY_LOCK_SECONDS):
         _classify_in_background(pending, lock_key)
+    return domains, categories, pending
+
+
+def domain_analysis(run, *, background: bool = True) -> dict:
+    """Domains cited in answers that name the brand, with counts and categories."""
+    counts, brand, _ = cited_domains(run)
+    domains, categories, pending = _categorised(run, counts, brand, background)
     return {
         "domains": [{"domain": d, "citations": counts[d], "category": categories[d]} for d in domains],
+        "pending": len(pending),
+    }
+
+
+def market_citations(run, *, background: bool = True) -> dict:
+    """Every domain cited in the AI answers to the brand's prompts (Market Intel), with its
+    citations, those in answers that name the brand, and its category."""
+    counts, brand, naming = cited_domains(run, naming_only=False)
+    domains, categories, pending = _categorised(run, counts, brand, background)
+    return {
+        "domains": [
+            {"domain": d, "citations": counts[d], "naming": naming[d], "category": categories[d]}
+            for d in domains
+        ],
+        "total": sum(counts.values()),
         "pending": len(pending),
     }

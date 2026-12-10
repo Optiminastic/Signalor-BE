@@ -47,6 +47,7 @@ from .views import (
     CitationGapsView,
     CitationSourcesView,
     CitationTrendView,
+    CitedDomainsView,
     CompetitorDetailView,
     CompetitorListCreateView,
     CompetitorPromptGenerateView,
@@ -226,6 +227,7 @@ urlpatterns = [
         name="competitor-visibility-matrix",
     ),
     path("runs/s/<str:slug>/domains/", DomainAnalysisView.as_view(), name="domain-analysis"),
+    path("runs/s/<str:slug>/cited-domains/", CitedDomainsView.as_view(), name="cited-domains"),
     path(
         "runs/s/<str:slug>/answer-gap-faq/",
         AnswerGapFaqView.as_view(),

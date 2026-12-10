@@ -145,7 +145,7 @@ from .content import (  # noqa: F401
     ContentSuggestionDismissView,
     ContentSuggestionsView,
 )
-from .domains import DomainAnalysisView  # noqa: E402
+from .domains import CitedDomainsView, DomainAnalysisView  # noqa: E402
 from .health import (  # noqa: F401
     HealthCheckView,
     WorkerHealthView,
@@ -264,6 +264,7 @@ __all__ = [
     "CompetitorPromptGenerateView",
     "CompetitorPromptListView",
     "CompetitorVisibilityMatrixView",
+    "CitedDomainsView",
     "DomainAnalysisView",
     "ContentApplyElementView",
     "ContentPageFieldsView",

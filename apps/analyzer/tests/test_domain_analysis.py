@@ -14,7 +14,12 @@ OWNER = "o@acme.com"
 class RuleTests(SimpleTestCase):
     def test_well_known_sites_and_subdomains(self):
         self.assertEqual(svc.rule_category("en.wikipedia.org"), "encyclopedia")
-        self.assertEqual(svc.rule_category("old.reddit.com"), "social")
+        self.assertEqual(svc.rule_category("old.reddit.com"), "forums")
+        self.assertEqual(svc.rule_category("www.quora.com"), "forums")
+        self.assertEqual(svc.rule_category("youtube.com"), "social")
+        self.assertEqual(svc.rule_category("g2.com"), "marketplaces")
+        self.assertEqual(svc.rule_category("github.com"), "docs")
+        self.assertEqual(svc.rule_category("maps.google.com"), "docs")
         self.assertEqual(svc.rule_category("techcrunch.com"), "news")
         self.assertEqual(svc.rule_category("someone.substack.com"), "blogs")
         self.assertEqual(svc.rule_category("cs.stanford.edu"), "education")
@@ -62,9 +67,9 @@ class AnalysisTests(_Base):
         self.cite("https://vercel.com/docs")
         out = svc.domain_analysis(self.run, background=False)
         self.assertEqual((out["domains"][0]["category"], out["pending"]), (None, 1))
-        DomainCategory.objects.create(domain="vercel.com", category="unclassified", source="model")
+        DomainCategory.objects.create(domain="vercel.com", category="vendors", source="model")
         out = svc.domain_analysis(self.run, background=False)
-        self.assertEqual((out["domains"][0]["category"], out["pending"]), ("unclassified", 0))
+        self.assertEqual((out["domains"][0]["category"], out["pending"]), ("vendors", 0))
 
     def test_rule_hits_are_cached_for_every_brand(self):
         self.cite("https://medium.com/@a/post")
@@ -75,13 +80,14 @@ class AnalysisTests(_Base):
 class ModelTests(SimpleTestCase):
     def test_only_allowed_categories_for_asked_domains_are_kept(self):
         reply = (
-            '{"vercel.com": "unclassified", "smallblog.io": "blogs", "x.io": "brand", "other.com": "news"}'
+            '{"vercel.com": "vendors", "smallblog.io": "blogs", "x.io": "brand", "other.com": "news",'
+            ' "old.io": "unclassified"}'
         )
         with mock.patch("core.llm.client.ask_llm", return_value=reply):
-            labels = svc.classify_with_model(["vercel.com", "smallblog.io", "x.io"])
+            labels = svc.classify_with_model(["vercel.com", "smallblog.io", "x.io", "old.io"])
         self.assertEqual(
-            labels, {"vercel.com": "unclassified", "smallblog.io": "blogs"}
-        )  # no brand, no extras
+            labels, {"vercel.com": "vendors", "smallblog.io": "blogs"}
+        )  # no brand, no extras, and Unclassified is gone (old.io stays pending)
 
     def test_model_failure_returns_nothing(self):
         with mock.patch("core.llm.client.ask_llm", return_value="not json"):
@@ -108,3 +114,51 @@ class ApiTests(_Base):
     def test_out_of_scope_caller_gets_404(self):
         res, _bg = self.call(email="x@evil.com")
         self.assertEqual(res.status_code, 404)
+
+
+class CompetitorTests(_Base):
+    def test_a_tracked_competitors_site_is_a_competitor_for_this_brand_only(self):
+        from apps.analyzer.models import Competitor
+
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://www.rival.io")
+        Competitor.objects.create(analysis_run=self.run, name="Self", url="https://acme.com")
+        self.cite("https://blog.rival.io/post")
+        out = svc.domain_analysis(self.run, background=False)
+        self.assertEqual(out["domains"][0]["category"], "vendors")
+        self.assertFalse(DomainCategory.objects.filter(domain="blog.rival.io").exists())  # not global
+
+
+class MarketCitationsTests(_Base):
+    def test_counts_every_ai_answer_and_the_ones_naming_the_brand(self):
+        self.cite("https://www.reddit.com/r/a")
+        self.cite("https://www.reddit.com/r/b", named=False)
+        self.cite("https://news.example.com/a", deleted=True)  # deleted prompt
+        track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="serp")
+        serp = PromptResult.objects.create(prompt_track=track, engine="google", brand_mentioned=True)
+        PromptCitation.objects.create(
+            prompt_result=serp, url="https://g.com/x", domain=""
+        )  # not an AI answer
+        out = svc.market_citations(self.run, background=False)
+        self.assertEqual(
+            out["domains"], [{"domain": "reddit.com", "citations": 2, "naming": 1, "category": "forums"}]
+        )
+        self.assertEqual((out["total"], out["pending"]), (2, 0))
+
+
+@override_settings(REQUIRE_VERIFIED_IDENTITY=False)
+class MarketCitationsApiTests(_Base):
+    def call(self, email=OWNER):
+        with (
+            mock.patch("core.auth.identity.verified_email", return_value=email),
+            mock.patch.object(svc, "_classify_in_background"),
+        ):
+            return self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/cited-domains/")
+
+    def test_endpoint_lists_every_cited_domain(self):
+        self.cite("https://www.reddit.com/r/a", named=False)
+        res = self.call()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["domains"][0]["domain"], "reddit.com")
+
+    def test_another_brands_caller_gets_404(self):
+        self.assertEqual(self.call(email="x@evil.com").status_code, 404)
