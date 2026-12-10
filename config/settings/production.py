@@ -18,6 +18,10 @@ if not SECRET_KEY:
 
 ALLOWED_HOSTS = os.getenv("ALLOWED_HOSTS", "").split(",")
 
+# Invite links for the staff console. Defaults to the live console so a deploy
+# that doesn't pass ADMIN_CONSOLE_URL through still sends working links.
+ADMIN_CONSOLE_URL = os.getenv("ADMIN_CONSOLE_URL", "https://admin.signalor.ai").rstrip("/")
+
 # Server-side query ceilings (milliseconds), set per-connection via libpq's
 # `options`. Without these a slow query keeps running on Postgres even after
 # gunicorn kills the request at --timeout, and a blocked write can wait on a lock

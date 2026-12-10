@@ -575,9 +575,10 @@ ADMIN_CONSOLE_ALERT_EMAILS = [
     e.strip() for e in os.getenv("ADMIN_CONSOLE_ALERT_EMAILS", "").split(",") if e.strip()
 ]
 # Slack incoming webhook for the same alerts (a secret; empty = no Slack).
-# Where invite links point: the admin console's public URL.
-# Production: https://admin.signalor.ai
-ADMIN_CONSOLE_URL = os.getenv("ADMIN_CONSOLE_URL", "http://localhost:3002").rstrip("/")
+# Where invite links point: the admin console's public URL. It's part of the
+# website's Next app, served on the admin host (admin.localhost in development).
+# production.py defaults it to https://admin.signalor.ai.
+ADMIN_CONSOLE_URL = os.getenv("ADMIN_CONSOLE_URL", "http://admin.localhost:3000").rstrip("/")
 ADMIN_CONSOLE_INVITE_TTL_DAYS = int(os.getenv("ADMIN_CONSOLE_INVITE_TTL_DAYS", "7"))
 ADMIN_CONSOLE_SLACK_WEBHOOK_URL = os.getenv("ADMIN_CONSOLE_SLACK_WEBHOOK_URL", "").strip()
 ADMIN_CONSOLE_FX_TO_GBP = {
