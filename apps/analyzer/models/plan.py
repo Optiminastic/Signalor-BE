@@ -72,3 +72,24 @@ class PlanDeliverableAction(models.Model):
 
     def __str__(self):
         return f"PlanDeliverableAction {self.deliverable_id}->{self.user_action_id}"
+
+
+class BrandSow(models.Model):
+    """The brand's Master SOW sheet settings: its size tier and the agency's edits to
+    the template's editable cells (quantity, SLA). One per brand, shared by its team."""
+
+    class Tier(models.TextChoices):
+        STARTER = "starter", "Starter"
+        GROWTH = "growth", "Growth"
+        ENTERPRISE = "enterprise", "Enterprise"
+
+    organization = models.OneToOneField(Organization, on_delete=models.CASCADE, related_name="master_sow")
+    tier = models.CharField(max_length=20, choices=Tier.choices, default=Tier.GROWTH)
+    # {activity_id: {"qty": str, "sla": str}}; template ids live in the website.
+    edits = models.JSONField(default=dict, blank=True)
+    updated_by = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self) -> str:
+        return f"Master SOW for org {self.organization_id} ({self.tier})"

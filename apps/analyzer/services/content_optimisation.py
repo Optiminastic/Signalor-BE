@@ -305,6 +305,44 @@ _COLLECT_ELEMENTS_JS = """
 """
 
 
+_SCROLL_THROUGH_JS = """async () => {
+  const step = Math.round(window.innerHeight * 0.6);
+  for (let y = 0; y < document.documentElement.scrollHeight; y += step) {
+    window.scrollTo(0, y);
+    await new Promise(r => setTimeout(r, 180));
+  }
+  window.scrollTo(0, 0);
+  await new Promise(r => setTimeout(r, 2000));
+}"""
+
+# When the document is only one screen tall but an inner element scrolls far more, scroll
+# that element through (to trigger lazy content), then let it grow to full height and
+# release the html/body lock so a full-page screenshot shows the whole site.
+_UNLOCK_INNER_SCROLL_JS = """async () => {
+  const doc = document.documentElement;
+  if (doc.scrollHeight > window.innerHeight + 50) return false;
+  const box = [...document.querySelectorAll('body *')]
+    .filter(el => {
+      const oy = getComputedStyle(el).overflowY;
+      return (oy === 'auto' || oy === 'scroll') && el.scrollHeight > el.clientHeight + 200;
+    })
+    .sort((a, b) => b.scrollHeight - a.scrollHeight)[0];
+  if (!box) return false;
+  for (let y = 0; y < box.scrollHeight; y += box.clientHeight) {
+    box.scrollTop = y;
+    await new Promise(r => setTimeout(r, 120));
+  }
+  box.scrollTop = 0;
+  for (let el = box; el; el = el.parentElement) {
+    el.style.setProperty('height', 'auto', 'important');
+    el.style.setProperty('max-height', 'none', 'important');
+    el.style.setProperty('overflow', 'visible', 'important');
+  }
+  await new Promise(r => setTimeout(r, 400));
+  return true;
+}"""
+
+
 def _capture_page_render(url: str, storefront_password: str = "") -> dict:
     """Render the page in headless Chromium. Returns:
         {
@@ -385,6 +423,16 @@ def _capture_page_render(url: str, storefront_password: str = "") -> dict:
                             await new Promise(r => setTimeout(r, 250));
                         }"""
                     )
+                except Exception:
+                    pass
+
+                # Sites that scroll an inner box (body locked to the window height) would
+                # otherwise be captured as their first screen only.
+                try:
+                    page.evaluate(_UNLOCK_INNER_SCROLL_JS)
+                    # Now the page itself scrolls: pass through it so sections that animate in
+                    # when seen are shown, then return to the top.
+                    page.evaluate(_SCROLL_THROUGH_JS)
                 except Exception:
                     pass
 
