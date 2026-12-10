@@ -506,7 +506,9 @@ def _librecrawl_after_stop(s: requests.Session, last: dict) -> dict:
 @timed
 def prompts(part: dict, url: str, folder: Path, opts: dict) -> None:
     job = requests.post(
-        PROMPT_RANK + "/api/start", json={"url": url, "prompts": opts["prompts"]}, timeout=30
+        PROMPT_RANK + "/api/start",
+        json={"url": url, "prompts": opts["prompts"], "custom_prompts": opts.get("custom_prompts") or []},
+        timeout=30,
     ).json()
     if "id" not in job:
         raise RuntimeError(job.get("error") or "Prompt Rank refused to start")

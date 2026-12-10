@@ -177,7 +177,60 @@ def read_site(url: str) -> dict:
     }
 
 
-def write_prompts(site: dict, count: int, ledger: Ledger) -> dict:
+PROMPT_MAX_CHARS = 300
+
+
+def clean_prompts(raw: object) -> list[str]:
+    """The user's own prompts from a request body: strings only, trimmed, no repeats, capped."""
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for p in raw:
+        text = p.strip()[:PROMPT_MAX_CHARS] if isinstance(p, str) else ""
+        if text and text.lower() not in {o.lower() for o in out}:
+            out.append(text)
+    return out[:MAX_PROMPTS]
+
+
+def _given_instruction(site: dict, given: list[str]) -> str:
+    return (
+        "You help measure how visible a business is in AI answers. From the website below, work out the "
+        "brand name, what it sells, its category and its main market (country). Then, for EACH buyer "
+        "question listed below, in the same order, give its intent (best/top, comparison, budget, use "
+        f"case, local) and the {FANOUT_PER_PROMPT} Google searches an AI engine would run to answer it "
+        "(query fan-out): short, specific, the way a search engine is queried. Do not change the questions.\n"
+        'Return JSON only: {"brand": str, "category": str, "market": str, "prompts": '
+        '[{"prompt": str, "intent": str, "fanout": [str, ...]}]}\n\n'
+        f"QUESTIONS: {json.dumps(given)}\n\nWEBSITE: {json.dumps(site)[:4000]}"
+    )
+
+
+def _keep_given(out: dict, given: list[str]) -> dict:
+    """The user's questions word for word, each with the fan-out the model wrote for it (if any)."""
+    written = [p for p in out.get("prompts", []) if isinstance(p, dict)]
+    out["prompts"] = [
+        {
+            "prompt": text,
+            "intent": (written[i].get("intent") if i < len(written) else "") or "",
+            "fanout": (written[i].get("fanout") if i < len(written) else []) or [],
+        }
+        for i, text in enumerate(given)
+    ]
+    return out
+
+
+def write_prompts(site: dict, count: int, ledger: Ledger, given: list[str] | None = None) -> dict:
+    """Brand, category, market and the buyer prompts: the user's own when ``given``, else written."""
+    if given:
+        data, _ = _openrouter(
+            WORKER_MODEL,
+            [{"role": "user", "content": _given_instruction(site, given)}],
+            ledger,
+            "Fan-out for your prompts",
+            WORKER_MODEL,
+            json_mode=True,
+        )
+        return _keep_given(_json(_text_and_citations(data)[0]), given)
     instruction = (
         "You help measure how visible a business is in AI answers. From the website below, work out the "
         "brand name, what it sells, its category and its main market (country). Then write "
@@ -292,7 +345,7 @@ def google_position(query: str, domain: str, market: str, ledger: Ledger, index:
 # ── job runner ─────────────────────────────────────────────────────────────
 
 
-def run_job(job: dict, url: str, count: int, engines: list[str]) -> None:
+def run_job(job: dict, url: str, count: int, engines: list[str], given: list[str] | None = None) -> None:
     ledger = Ledger()
     job["ledger"] = ledger.rows  # shown live while the run goes
     try:
@@ -300,7 +353,7 @@ def run_job(job: dict, url: str, count: int, engines: list[str]) -> None:
         site = read_site(url)
         domain = _host(site["url"])
         job["step"] = "Writing buyer prompts and fan-out searches"
-        plan = write_prompts(site, count, ledger)
+        plan = write_prompts(site, count, ledger, given)
         brand = plan.get("brand") or domain
         job.update(brand=brand, domain=domain, category=plan.get("category"), market=plan.get("market"))
         job["prompts"] = [{**p, "answers": {}, "google": []} for p in plan["prompts"]]
@@ -453,7 +506,8 @@ class Handler(BaseHTTPRequestHandler):
             "total": 0,
             "engines": engines,
         }
-        threading.Thread(target=run_job, args=(JOBS[job_id], url, count, engines), daemon=True).start()
+        given = clean_prompts(body.get("custom_prompts"))
+        threading.Thread(target=run_job, args=(JOBS[job_id], url, count, engines, given), daemon=True).start()
         self._send(200, json.dumps({"id": job_id}).encode())
 
     def log_message(self, *args) -> None:  # keep the console quiet
