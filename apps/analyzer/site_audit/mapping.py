@@ -15,7 +15,8 @@ import re
 from urllib.parse import urlparse
 
 from apps.analyzer.services.own_brand import brand_key, without_brand
-from apps.analyzer.site_audit import rules
+from apps.analyzer.site_audit import rules, tool_kinds
+from apps.analyzer.site_audit.rule import TECHNICAL_DETAIL
 
 FINDING_PREFIX = "sa:"  # keeps Site Audit findings apart from the analyzer's rule codes
 FINDING_CODE_MAX = 80  # Recommendation.finding_code max_length
@@ -137,7 +138,15 @@ def _finding(
     fix: str = "",
     pages: list[str] | None = None,
 ) -> dict:
-    """One issue as an engine reported it. Known kinds take the catalogue's wording."""
+    """One issue as an engine reported it. Known kinds take the catalogue's wording.
+
+    A tool finding with no kind given is matched onto the catalogue by its id or wording
+    (tool_kinds); its original text is kept as a technical detail for the developer.
+    """
+    if kind is None and engine in tool_kinds.TOOL_ENGINES:
+        kind = tool_kinds.kind_for(engine, key, title)
+        if kind and title:
+            examples = [f"{TECHNICAL_DETAIL}{title}", *(examples or [])]
     rule = rules.RULES.get(kind or "")
     return {
         "code": f"{FINDING_PREFIX}{kind}" if rule else _code(engine, key),
@@ -146,6 +155,7 @@ def _finding(
         "priority": rule.priority if rule else PRIORITY.get(severity, "low"),
         "pillar": rule.pillar if rule else pillar,
         "title": rule.label if rule else title,
+        "source_title": title,
         "fix": fix,
         "pages": _unique(pages or []),
         "examples": _unique(examples or []),
@@ -400,6 +410,8 @@ def recommendations(job: dict) -> list[dict]:
         if part.get("status") != "done":
             continue
         for f in findings(part, job):
+            if tool_kinds.is_noise(engine, f["source_title"]):
+                continue  # only reports a fact; nothing to fix
             if f["code"] in by_code:
                 _merge(by_code[f["code"]], f)
             else:
@@ -585,6 +597,19 @@ def _geo_llms(report: dict) -> dict:
     }
 
 
+def _plain_geo_fixes(texts: list) -> list[str]:
+    """GEO Optimizer's fixes in the catalogue's plain words: noise dropped, one line per kind."""
+    out: list[str] = []
+    for text in map(str, texts):
+        if tool_kinds.is_noise("geo", text):
+            continue
+        kind = tool_kinds.kind_for("geo", "", text)
+        line = rules.RULES[kind].label if kind else text
+        if line not in out:
+            out.append(line)
+    return out[:GEO_MAX_RECOMMENDATIONS]
+
+
 def geo_detail(job: dict) -> dict | None:
     """GEO Optimizer's AI readiness for Website > Crawlers: score, parts, AI crawlers, llms.txt, fixes."""
     part = job.get("geo") or {}
@@ -606,7 +631,7 @@ def geo_detail(job: dict) -> dict | None:
         "robots": {k: list(robots.get(k) or []) for k in ROBOTS_BOT_LISTS}
         | {"found": bool(robots.get("found"))},
         "llms_txt": _geo_llms(report),
-        "recommendations": [str(r) for r in (report.get("recommendations") or [])[:GEO_MAX_RECOMMENDATIONS]],
+        "recommendations": _plain_geo_fixes(report.get("recommendations") or []),
     }
 
 
