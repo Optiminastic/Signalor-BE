@@ -8,7 +8,7 @@ swaps its ad-hoc regex+json.loads for the shared ``extract_json`` helper and
 keeps the normalizers as the source of truth.
 """
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, RootModel
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, RootModel, field_validator
 
 
 class MetaFix(BaseModel):
@@ -27,7 +27,20 @@ class MetaFix(BaseModel):
 
 
 class PromptList(RootModel[list[str]]):
-    """A bare JSON array of prompt strings (brand-prompt generation)."""
+    """A bare JSON array of prompt strings (brand-prompt generation).
+
+    Blank entries are dropped and at least one prompt is required. An empty list
+    is not a usable answer: accepting it let the response cache store ``[]`` for a
+    domain and serve it to every later onboarding of that site for a week.
+    """
+
+    @field_validator("root")
+    @classmethod
+    def _at_least_one_prompt(cls, prompts: list[str]) -> list[str]:
+        cleaned = [p.strip() for p in prompts if p and p.strip()]
+        if not cleaned:
+            raise ValueError("expected at least one non-empty prompt")
+        return cleaned
 
 
 # ── Task enrichment (drafted, page-specific fix content) ──────────────────────
