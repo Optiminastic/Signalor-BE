@@ -91,10 +91,9 @@ class RecommendationsTests(SimpleTestCase):
                 [
                     "sa:h1_missing",
                     "sa:http4xx",
-                    "sa:siteone:skipped-skipped-urls-skipped-urls-found",
                     "sa:description_missing",
-                    "sa:lighthouse:image-alt",
-                    "sa:geo:add-organization-schema",
+                    "sa:images_missing_alt",
+                    "sa:organization_markup_missing",
                 ]
             ),
         )
@@ -108,12 +107,13 @@ class RecommendationsTests(SimpleTestCase):
         self.assertEqual(self.recs["sa:h1_missing"]["pillar"], "content")
         self.assertEqual(self.recs["sa:http4xx"]["pillar"], "technical")
         self.assertEqual(self.recs["sa:description_missing"]["pillar"], "content")
-        self.assertEqual(self.recs["sa:geo:add-organization-schema"]["pillar"], "schema")
+        self.assertEqual(self.recs["sa:organization_markup_missing"]["pillar"], "schema")
 
     def test_affected_pages_and_fix_text_are_kept(self):
         self.assertEqual(self.recs["sa:h1_missing"]["affected_pages"], ["https://x.com/", "https://x.com/a"])
-        self.assertEqual(self.recs["sa:lighthouse:image-alt"]["action"], "Add alt.")
-        self.assertEqual(self.recs["sa:geo:add-organization-schema"]["title"], "Add Organization schema")
+        org = self.recs["sa:organization_markup_missing"]
+        self.assertEqual(org["title"], "Your site doesn't describe your business in a form machines can read")
+        self.assertIn("Technical detail: Add Organization schema", org["description"])
 
     def test_issues_on_refused_pages_and_ok_findings_are_dropped(self):
         self.assertFalse(any("slow" in c for c in self.recs))
@@ -126,15 +126,15 @@ class RecommendationsTests(SimpleTestCase):
                 "status": "done",
                 "findings": [
                     {
-                        "aplCode": "skipped",
+                        "aplCode": "pages-with-x",
                         "status": "CRITICAL",
-                        "text": "Skipped URLs - 12 skipped URLs found",
+                        "text": "12 page(s) with a widget problem",
                     }
                 ],
             },
         }
         codes = [r["finding_code"] for r in mapping.recommendations(job)]
-        self.assertIn("sa:siteone:skipped-skipped-urls-skipped-urls-found", codes)
+        self.assertIn("sa:siteone:pages-with-x-page-s-with-a-widget-problem", codes)
 
     def test_failed_engines_add_nothing(self):
         job = {**JOB, "lighthouse": {"status": "error", "failed": [{"id": "x", "title": "x"}]}}
@@ -298,7 +298,9 @@ class GeoDetailTests(SimpleTestCase):
         self.assertEqual(d["robots"]["bots_blocked"], ["ClaudeBot"])
         self.assertEqual(d["robots"]["bots_missing"], [])
         self.assertEqual(d["llms_txt"]["sections_count"], 11)
-        self.assertEqual(d["recommendations"], ["Add Organization schema"])
+        self.assertEqual(
+            d["recommendations"], ["Your site doesn't describe your business in a form machines can read"]
+        )
 
     def test_none_when_geo_did_not_finish(self):
         self.assertIsNone(mapping.geo_detail({"geo": {"status": "error"}}))

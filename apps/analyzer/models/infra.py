@@ -75,3 +75,21 @@ class LLMResponseCache(models.Model):
     def __str__(self):
         return f"LLMResponseCache<{self.purpose}:{self.prompt_hash[:8]}>"
 
+
+class PlainWording(models.Model):
+    """Plain-language wording for one Site Audit finding the catalogue does not cover.
+
+    Written once by AI (apps/analyzer/site_audit/wording.py) and reused for every brand
+    that gets the same finding. Generic by construction: the prompt forbids site names,
+    URLs and page details, and wording that contains a URL or domain is never saved.
+    """
+
+    finding_code = models.CharField(max_length=80, unique=True)
+    label = models.CharField(max_length=255)
+    why = models.TextField()
+    steps = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"PlainWording<{self.finding_code}>"
