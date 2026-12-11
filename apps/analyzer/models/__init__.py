@@ -44,13 +44,14 @@ from .crawl import (  # noqa: F401
     SitemapAuditPage,
     TechnicalCheck,
 )
+from .drafts import ContentDraft, ContentGap  # noqa: F401
 from .infra import (  # noqa: F401
     ChatMessage,
     LLMResponseCache,
     PlainWording,
 )
 from .pipeline import PipelineJob  # noqa: F401
-from .plan import PlanDeliverable, PlanDeliverableAction  # noqa: F401
+from .plan import BrandSow, PlanDeliverable, PlanDeliverableAction  # noqa: F401
 from .prompts import (  # noqa: F401
     PromptCitation,
     PromptEvalLog,
@@ -108,6 +109,8 @@ __all__ = [
     "CitationOutreach",
     "DomainCategory",
     "Competitor",
+    "ContentDraft",
+    "ContentGap",
     "ContentSuggestion",
     "CrawlerHit",
     "DomainAnalyticsSnapshot",
@@ -119,6 +122,7 @@ __all__ = [
     "PipelineJob",
     "PlanDeliverable",
     "PlanDeliverableAction",
+    "BrandSow",
     "RunScore",
     "PromptCitation",
     "PromptEvalLog",

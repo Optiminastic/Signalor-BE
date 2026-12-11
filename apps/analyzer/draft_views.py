@@ -1,0 +1,524 @@
+"""Content page drafts: write a new page for a brand action, then review and edit it.
+
+Ownership-checked like ``agent_views``: the caller must be able to see the run's
+brand to read drafts, and must be its owner or an agency admin to create or edit.
+"""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.organizations.models import BrandProfile
+from core.auth.identity import resolve_request_email
+from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
+
+from .access import accessible_org_ids, writable_org_ids
+from .agent_plan import sow_action_ids
+from .models import AnalysisRun, ContentDraft, ContentGap, UserAction
+from .services import content_calendar, content_drafts, content_gaps, content_page, llms_txt, page_enhancer
+
+TITLE_MAX = 300
+MARKDOWN_MAX = 60_000
+
+_NOT_FOUND = Response({"detail": "Brand not found for this account.", "code": "not_found"}, status=404)
+
+
+def _brand_run(request, slug: str, *, write: bool):
+    """(run, email, None) when the caller may use the run's brand, else (None, None, error)."""
+    email, err = resolve_request_email(request)
+    if err:
+        return None, None, err
+    run = get_object_or_404(AnalysisRun.objects.select_related("organization"), slug=slug)
+    allowed = writable_org_ids(email) if write else accessible_org_ids(email)
+    if not (run.organization_id and run.organization_id in allowed):
+        return None, None, Response(_NOT_FOUND.data, status=status.HTTP_404_NOT_FOUND)
+    return run, email, None
+
+
+def _parse_day(raw, *, allow_empty: bool = False):
+    """(date or None, error response or None) for a YYYY-MM-DD calendar day."""
+    if raw in (None, "") and allow_empty:
+        return None, None
+    try:
+        day = date.fromisoformat(str(raw))
+    except ValueError:
+        return None, Response({"detail": "Give the day as YYYY-MM-DD."}, status=400)
+    try:
+        content_calendar.check_day(day)
+    except content_calendar.CalendarError as exc:
+        return None, Response({"detail": str(exc)}, status=400)
+    return day, None
+
+
+def _summary(d: ContentDraft, sow_ids: frozenset[int] = frozenset()) -> dict:
+    return {
+        "id": d.id,
+        "topic": d.topic,
+        "title": d.title,
+        "status": d.status,
+        "check_passed": d.check_passed,
+        "action_id": d.action_id,
+        "in_sow": d.action_id in sow_ids,
+        "prompt_count": len(d.prompts or []),
+        "prompts_answered": d.prompts_answered,
+        "scheduled_for": d.scheduled_for.isoformat() if d.scheduled_for else None,
+        "keyword": d.keyword,
+        "search_volume": d.search_volume,
+        "keyword_difficulty": d.keyword_difficulty,
+        "funnel": d.funnel or {},
+        "published_url": d.published_url,
+        "created_at": d.created_at.isoformat(),
+        "updated_at": d.updated_at.isoformat(),
+    }
+
+
+def _detail(d: ContentDraft) -> dict:
+    return {
+        **_summary(d),
+        "meta_description": d.meta_description,
+        "markdown": d.markdown,
+        "check_issues": d.check_issues,
+        "prompts": content_drafts.prompt_list(d.prompts),
+        "include_faq": d.include_faq,
+        "funnel": d.funnel or {},
+        "has_faq": bool(d.faq),
+        "published_at": d.published_at.isoformat() if d.published_at else None,
+        "author": _author(d),
+        "error": d.error,
+    }
+
+
+def _author(d: ContentDraft) -> dict | None:
+    """The brand's byline from its Brand Profile; None until a person sets one."""
+    profile = BrandProfile.objects.filter(organization_id=d.organization_id).only("author").first()
+    author = (profile.author if profile else None) or {}
+    return {"name": author["name"], "bio": author.get("bio", "")} if author.get("name") else None
+
+
+class ContentDraftListView(APIView):
+    """GET  runs/s/<slug>/content/drafts/  → the brand's drafts, newest first.
+    POST runs/s/<slug>/content/drafts/ {action_id} | {topic} → start writing a draft.
+
+    For an action that already has a draft being written or ready, POST returns
+    that draft (200) instead of writing a second one; a failed one is retried.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        return [ExpensiveThrottle()] if self.request.method == "POST" else [PollingThrottle()]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        drafts = ContentDraft.objects.filter(organization_id=run.organization_id)[:100]
+        sow_ids = sow_action_ids(run)
+        return Response({"drafts": [_summary(d, sow_ids) for d in drafts]})
+
+    def post(self, request, slug):
+        run, email, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        action = None
+        action_id = request.data.get("action_id")
+        if action_id not in (None, ""):
+            try:
+                action_pk = int(action_id)
+            except (TypeError, ValueError):
+                return Response({"detail": "action_id must be a number."}, status=400)
+            action = UserAction.objects.filter(
+                pk=action_pk, analysis_run__organization_id=run.organization_id
+            ).first()
+            if action is None:
+                return Response({"detail": "Action not found for this brand."}, status=404)
+            existing = (
+                ContentDraft.objects.filter(action=action).exclude(status=ContentDraft.Status.FAILED).first()
+            )
+            if existing:
+                return Response(_detail(existing), status=200)
+            topic = content_drafts.topic_for_action(action)
+        else:
+            topic = str(request.data.get("topic") or "").strip()[: content_drafts.TOPIC_MAX_CHARS]
+            if not topic:
+                return Response({"detail": "Give an action_id or a topic."}, status=400)
+
+        draft = ContentDraft.objects.create(
+            organization_id=run.organization_id,
+            analysis_run=run,
+            action=action,
+            topic=topic,
+            created_by=email,
+        )
+        content_drafts.start_generation(draft.id)
+        return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
+
+
+class ContentDraftDetailView(APIView):
+    """GET   runs/s/<slug>/content/drafts/<id>/ → one draft (poll while generating).
+    PATCH runs/s/<slug>/content/drafts/<id>/ {title?, markdown?} → save edits.
+    DELETE runs/s/<slug>/content/drafts/<id>/ → remove it (not while it's being written).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def _draft(self, run, draft_id):
+        return ContentDraft.objects.filter(pk=draft_id, organization_id=run.organization_id).first()
+
+    def get(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        draft = self._draft(run, draft_id)
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        return Response(_detail(draft))
+
+    def delete(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        draft = self._draft(run, draft_id)
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        if draft.status == ContentDraft.Status.GENERATING:
+            return Response({"detail": "Wait until the agent finishes writing it."}, status=409)
+        # A gap that this draft answered goes back to the open ideas.
+        ContentGap.objects.filter(draft=draft, status=ContentGap.Status.DRAFTED).update(
+            status=ContentGap.Status.OPEN, draft=None
+        )
+        draft.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def patch(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        draft = self._draft(run, draft_id)
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        fields = []
+        if "scheduled_for" in request.data:
+            day, bad = _parse_day(request.data.get("scheduled_for"), allow_empty=True)
+            if bad:
+                return bad
+            draft.scheduled_for = day
+            fields.append("scheduled_for")
+        text_edit = "title" in request.data or "markdown" in request.data
+        if text_edit and draft.status not in (ContentDraft.Status.READY, ContentDraft.Status.PUBLISHED):
+            return Response({"detail": "Only a finished draft can be edited."}, status=409)
+        if "title" in request.data:
+            title = str(request.data.get("title") or "").strip()
+            if not title or len(title) > TITLE_MAX:
+                return Response({"detail": f"Title must be 1 to {TITLE_MAX} characters."}, status=400)
+            draft.title = title
+            fields.append("title")
+        if "markdown" in request.data:
+            markdown = str(request.data.get("markdown") or "")
+            if len(markdown) > MARKDOWN_MAX:
+                return Response({"detail": "The draft is too long."}, status=400)
+            draft.markdown = markdown
+            fields.append("markdown")
+        if "include_faq" in request.data:
+            if draft.status not in (ContentDraft.Status.READY, ContentDraft.Status.PUBLISHED):
+                draft.include_faq = bool(request.data.get("include_faq"))  # applies when it's written
+                fields.append("include_faq")
+            else:
+                draft.include_faq = bool(request.data.get("include_faq"))
+                draft.markdown = content_page.set_faq(draft.markdown, draft.faq, include=draft.include_faq)
+                fields += ["include_faq", "markdown"]
+        elif "markdown" in fields:
+            draft.markdown = content_page.rebuild_contents(draft.markdown)
+        if not fields:
+            return Response({"detail": "Nothing to save."}, status=400)
+        draft.save(update_fields=[*dict.fromkeys(fields), "updated_at"])
+        return Response(_detail(draft))
+
+
+class PageEnhanceView(APIView):
+    """POST runs/s/<slug>/content/enhance/ {url} → copy suggestions for one of the brand's pages.
+
+    Owners and agency admins only (it costs an LLM call and leads to live-site edits).
+    Nothing is applied here; the editor applies the ones the person picks.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        url = str(request.data.get("url") or "").strip()
+        if not url:
+            return Response({"detail": "url is required."}, status=400)
+        try:
+            return Response(page_enhancer.enhance_page(run, url))
+        except page_enhancer.PageEnhancerError as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+
+class LlmsTxtDraftView(APIView):
+    """POST runs/s/<slug>/content/llms-txt/ -> an agent-drafted llms.txt for the brand's site.
+
+    Owners and agency admins only (it costs an LLM call). Nothing is published: the
+    person reviews it and copies or downloads it.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        try:
+            return Response(llms_txt.draft_llms_txt(run))
+        except llms_txt.LlmsTxtError as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+
+def _gap(g: ContentGap) -> dict:
+    return {
+        "id": g.id,
+        "topic": g.topic,
+        "prompts": content_drafts.prompt_list(g.prompts),
+        "status": g.status,
+        "draft_id": g.draft_id,
+        "created_at": g.created_at.isoformat(),
+    }
+
+
+class ContentGapListView(APIView):
+    """GET runs/s/<slug>/content/gaps/ → the brand's open gaps (topics with uncovered prompts)."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        gaps = ContentGap.objects.filter(organization_id=run.organization_id, status=ContentGap.Status.OPEN)
+        latest = (
+            ContentGap.objects.filter(organization_id=run.organization_id).order_by("-created_at").first()
+        )
+        return Response(
+            {
+                "gaps": [_gap(g) for g in gaps],
+                "refreshed_at": latest.created_at.isoformat() if latest else None,
+            }
+        )
+
+
+class ContentGapRefreshView(APIView):
+    """POST runs/s/<slug>/content/gaps/refresh/ → rebuild open gaps from recent prompt results."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        try:
+            gaps = content_gaps.refresh_gaps(run)
+        except content_gaps.GapError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"gaps": [_gap(g) for g in gaps]})
+
+
+def _owned_gap(run, gap_id):
+    return ContentGap.objects.filter(pk=gap_id, organization_id=run.organization_id).first()
+
+
+class ContentGapDismissView(APIView):
+    """POST runs/s/<slug>/content/gaps/<id>/dismiss/ → hide a gap; its prompts stay out of later refreshes."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug, gap_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        gap = _owned_gap(run, gap_id)
+        if gap is None:
+            return Response({"detail": "Gap not found."}, status=404)
+        if gap.status == ContentGap.Status.OPEN:
+            gap.status = ContentGap.Status.DISMISSED
+            gap.save(update_fields=["status", "updated_at"])
+        return Response(_gap(gap))
+
+
+class ContentGapDraftView(APIView):
+    """POST runs/s/<slug>/content/gaps/<id>/draft/ → write a page for the gap's topic and prompts.
+
+    A gap that already has a draft being written or ready returns it (200).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug, gap_id):
+        run, email, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        gap = _owned_gap(run, gap_id)
+        if gap is None:
+            return Response({"detail": "Gap not found."}, status=404)
+        if gap.draft and gap.draft.status != ContentDraft.Status.FAILED:
+            return Response(_detail(gap.draft), status=200)
+        draft = ContentDraft.objects.create(
+            organization_id=run.organization_id,
+            analysis_run=run,
+            topic=gap.topic,
+            prompts=content_drafts.prompt_list(gap.prompts)[: content_drafts.MAX_DRAFT_PROMPTS],
+            created_by=email,
+        )
+        gap.draft = draft
+        gap.status = ContentGap.Status.DRAFTED
+        gap.save(update_fields=["draft", "status", "updated_at"])
+        content_drafts.start_generation(draft.id)
+        return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
+
+
+KEYWORD_MAX = 200
+UNSCHEDULED_MAX = 30
+PROMPT_MAX = 300
+
+
+class ContentCalendarView(APIView):
+    """GET  runs/s/<slug>/content/calendar/?start=YYYY-MM-DD → the 7 days from ``start`` (default: this Monday).
+    POST runs/s/<slug>/content/calendar/ {keyword, scheduled_for} → plan a page for that day.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        return [ExpensiveThrottle()] if self.request.method == "POST" else [PollingThrottle()]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        today = timezone.localdate()
+        try:
+            start = date.fromisoformat(request.query_params.get("start") or "")
+        except ValueError:
+            start = today - timedelta(days=today.weekday())
+        try:
+            days = int(request.query_params.get("days") or 7)
+        except ValueError:
+            days = 7
+        days = max(1, min(days, content_calendar.MAX_RANGE_DAYS))
+        entries = content_calendar.week_entries(run.organization_id, start, days)
+        sow_ids = sow_action_ids(run)
+        drafts = ContentDraft.objects.filter(organization_id=run.organization_id)
+        return Response(
+            {
+                "start": start.isoformat(),
+                "days": days,
+                "today": today.isoformat(),
+                "entries": [_summary(d, sow_ids) for d in entries],
+                # Planned pages taken off the calendar: waiting for a day.
+                "unscheduled": [
+                    _summary(d, sow_ids)
+                    for d in drafts.filter(
+                        status=ContentDraft.Status.QUEUED, scheduled_for__isnull=True
+                    ).order_by("-updated_at")[:UNSCHEDULED_MAX]
+                ],
+                "published": drafts.filter(status=ContentDraft.Status.PUBLISHED).count(),
+                "queued": drafts.filter(status=ContentDraft.Status.QUEUED).count(),
+            }
+        )
+
+    def post(self, request, slug):
+        run, email, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        prompt = " ".join(str(request.data.get("prompt") or "").split())
+        keyword = " ".join(str(request.data.get("keyword") or "").split())
+        if prompt and len(prompt) > PROMPT_MAX:
+            return Response({"detail": f"Keep the prompt under {PROMPT_MAX} characters."}, status=400)
+        if not prompt and (not keyword or len(keyword) > KEYWORD_MAX):
+            return Response(
+                {"detail": "Give the prompt (the question buyers ask) for this page."}, status=400
+            )
+        day, bad = _parse_day(request.data.get("scheduled_for"))
+        if bad:
+            return bad
+        gap = None
+        if request.data.get("gap_id") is not None:
+            gap = ContentGap.objects.filter(
+                pk=request.data.get("gap_id"),
+                organization_id=run.organization_id,
+                status=ContentGap.Status.OPEN,
+            ).first()
+            if gap is None:
+                return Response({"detail": "That idea is already planned or was removed."}, status=409)
+        draft = content_calendar.add_entry(run, day, email, prompt=prompt, keyword=keyword)
+        if gap is not None:
+            # The idea now has a page: it leaves "Ideas to schedule" (and comes back if the page is deleted).
+            gap.status, gap.draft = ContentGap.Status.DRAFTED, draft
+            gap.save(update_fields=["status", "draft", "updated_at"])
+        return Response(_detail(draft), status=status.HTTP_201_CREATED)
+
+
+class ContentDraftWriteView(APIView):
+    """POST runs/s/<slug>/content/drafts/<id>/write/ → write a queued (or failed) entry now.
+
+    {rewrite: true} also rewrites a finished draft in the current page format (replaces edits).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        draft = ContentDraft.objects.filter(pk=draft_id, organization_id=run.organization_id).first()
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        rewritable = (ContentDraft.Status.READY, ContentDraft.Status.PUBLISHED)
+        allowed = draft.status in (ContentDraft.Status.QUEUED, ContentDraft.Status.FAILED) or (
+            bool(request.data.get("rewrite")) and draft.status in rewritable
+        )
+        if not allowed:
+            return Response({"detail": "This page is already written or being written."}, status=409)
+        content_calendar.start_writing(draft)
+        return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
+
+
+class ContentDraftPublishView(APIView):
+    """POST runs/s/<slug>/content/drafts/<id>/publish/ {url?} → mark a finished page as live."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        draft = ContentDraft.objects.filter(pk=draft_id, organization_id=run.organization_id).first()
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        if draft.status not in (ContentDraft.Status.READY, ContentDraft.Status.PUBLISHED):
+            return Response({"detail": "Only a finished draft can be marked published."}, status=409)
+        url = str(request.data.get("url") or "").strip()
+        if url and not page_enhancer.is_brand_page(run, url):
+            return Response({"detail": "The live address should be on this brand's own site."}, status=400)
+        draft.status = ContentDraft.Status.PUBLISHED
+        draft.published_url = url[:500]
+        draft.published_at = timezone.now()
+        draft.save(update_fields=["status", "published_url", "published_at", "updated_at"])
+        return Response(_detail(draft))

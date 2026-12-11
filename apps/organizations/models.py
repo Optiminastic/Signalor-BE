@@ -105,6 +105,8 @@ class BrandProfile(models.Model):
     canonical_facts = models.JSONField(default=dict, blank=True)  # deterministic anchors
     competitors = models.JSONField(default=list, blank=True)  # deterministic
     sources = models.JSONField(default=dict, blank=True)  # provenance
+    # Byline for pages the agent writes: {"name": str, "bio": str}. Set by a person, never generated.
+    author = models.JSONField(default=dict, blank=True)
 
     class Meta:
         indexes = [models.Index(fields=["status"])]

@@ -1,6 +1,20 @@
 from django.urls import path
 
 from .agent_views import AgentPlanRefreshView, AgentPlanView
+from .draft_views import (
+    ContentCalendarView,
+    ContentDraftDetailView,
+    ContentDraftListView,
+    ContentDraftPublishView,
+    ContentDraftWriteView,
+    ContentGapDismissView,
+    ContentGapDraftView,
+    ContentGapListView,
+    ContentGapRefreshView,
+    LlmsTxtDraftView,
+    PageEnhanceView,
+)
+from .sow_views import MasterSowView
 from .views import (
     AchievementsView,
     ActionStatsView,
@@ -206,6 +220,7 @@ urlpatterns = [
     path("runs/s/<str:slug>/rankings/", RankingsView.as_view(), name="rankings"),
     path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
     path("runs/s/<str:slug>/plan/", PlanView.as_view(), name="plan"),
+    path("runs/s/<str:slug>/plan/sow/", MasterSowView.as_view(), name="plan-master-sow"),
     path("runs/s/<str:slug>/plan/deliverables/", PlanDeliverablesView.as_view(), name="plan-deliverables"),
     path("runs/s/<str:slug>/plan/deliverables/<int:pk>/share/", PlanShareView.as_view(), name="plan-share"),
     path(
@@ -424,6 +439,41 @@ urlpatterns = [
     ),
     # Content optimisation
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
+    path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
+    path("runs/s/<str:slug>/content/llms-txt/", LlmsTxtDraftView.as_view(), name="content-llms-txt"),
+    path("runs/s/<str:slug>/content/calendar/", ContentCalendarView.as_view(), name="content-calendar"),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/write/",
+        ContentDraftWriteView.as_view(),
+        name="content-draft-write",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/publish/",
+        ContentDraftPublishView.as_view(),
+        name="content-draft-publish",
+    ),
+    path("runs/s/<str:slug>/content/gaps/", ContentGapListView.as_view(), name="content-gaps"),
+    path(
+        "runs/s/<str:slug>/content/gaps/refresh/",
+        ContentGapRefreshView.as_view(),
+        name="content-gaps-refresh",
+    ),
+    path(
+        "runs/s/<str:slug>/content/gaps/<int:gap_id>/dismiss/",
+        ContentGapDismissView.as_view(),
+        name="content-gap-dismiss",
+    ),
+    path(
+        "runs/s/<str:slug>/content/gaps/<int:gap_id>/draft/",
+        ContentGapDraftView.as_view(),
+        name="content-gap-draft",
+    ),
+    path("runs/s/<str:slug>/content/drafts/", ContentDraftListView.as_view(), name="content-drafts"),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/",
+        ContentDraftDetailView.as_view(),
+        name="content-draft-detail",
+    ),
     path("runs/s/<str:slug>/content/page/", ContentPageFieldsView.as_view(), name="content-page-fields"),
     path(
         "runs/s/<str:slug>/content/suggestions/", ContentSuggestionsView.as_view(), name="content-suggestions"

@@ -61,12 +61,17 @@ _RULES = (
 )
 
 
-def build_prompt(task: GrowthTask, brand_name: str, knowledge: str) -> str:
-    brief = _TACTIC_BRIEFS.get(task.tactic, _TACTIC_BRIEFS["answer_content"])
+def build_topic_prompt(topic: str, brand_name: str, knowledge: str, tactic: str = "answer_content") -> str:
+    """The writer prompt for any topic; also used by the Content page's drafts."""
+    brief = _TACTIC_BRIEFS.get(tactic, _TACTIC_BRIEFS["answer_content"])
     return (
-        f"Brand: {brand_name}\n{brief}\n\nTOPIC / QUESTION: {task.target}\n\n"
+        f"Brand: {brand_name}\n{brief}\n\nTOPIC / QUESTION: {topic}\n\n"
         f"KNOWLEDGE (from the brand's own site):\n{knowledge or '(none available)'}\n\n{_RULES}"
     )
+
+
+def build_prompt(task: GrowthTask, brand_name: str, knowledge: str) -> str:
+    return build_topic_prompt(task.target, brand_name, knowledge, task.tactic)
 
 
 def gather_knowledge(task: GrowthTask) -> str:

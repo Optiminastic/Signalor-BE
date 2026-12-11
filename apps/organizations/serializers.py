@@ -44,6 +44,7 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "canonical_facts",
             "competitors",
             "sources",
+            "author",
             "created_at",
             "updated_at",
         ]
@@ -56,6 +57,22 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         ]
+
+    def validate_author(self, value):
+        """{"name", "bio"}: plain text, both optional (an empty name means no author)."""
+        if not isinstance(value, dict) or set(value) - {"name", "bio"}:
+            raise serializers.ValidationError("Give the author as a name and a short bio.")
+        name = " ".join(str(value.get("name") or "").split())
+        bio = " ".join(str(value.get("bio") or "").split())
+        if len(name) > AUTHOR_NAME_MAX or len(bio) > AUTHOR_BIO_MAX:
+            raise serializers.ValidationError(
+                f"Keep the name under {AUTHOR_NAME_MAX} and the bio under {AUTHOR_BIO_MAX} characters."
+            )
+        return {"name": name, "bio": bio} if name else {}
+
+
+AUTHOR_NAME_MAX = 120
+AUTHOR_BIO_MAX = 400
 
 
 class OnboardSerializer(serializers.Serializer):
