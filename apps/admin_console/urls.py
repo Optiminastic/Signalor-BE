@@ -55,6 +55,15 @@ from .views.team import (
     MemberRemoveView,
     TeamView,
 )
+from .views.vendor_requests import (
+    VendorActivityView,
+    VendorContactView,
+    VendorItemReviewView,
+    VendorRequestCancelView,
+    VendorRequestDetailView,
+    VendorRequestNewLinkView,
+    VendorRequestsView,
+)
 
 app_name = "admin_console"
 
@@ -112,6 +121,29 @@ urlpatterns = [
         BacklinkImportPreviewView.as_view(),
         name="backlink-import-preview",
     ),
+    path("backlinks/vendors/<slug:slug>/requests/", VendorRequestsView.as_view(), name="vendor-requests"),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/",
+        VendorRequestDetailView.as_view(),
+        name="vendor-request",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/new-link/",
+        VendorRequestNewLinkView.as_view(),
+        name="vendor-request-new-link",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/cancel/",
+        VendorRequestCancelView.as_view(),
+        name="vendor-request-cancel",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/items/<int:item_id>/review/",
+        VendorItemReviewView.as_view(),
+        name="vendor-item-review",
+    ),
+    path("backlinks/vendors/<slug:slug>/contact/", VendorContactView.as_view(), name="vendor-contact"),
+    path("backlinks/vendors/<slug:slug>/activity/", VendorActivityView.as_view(), name="vendor-activity"),
     path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),
     path("referrals/", ReferralsView.as_view(), name="referrals"),

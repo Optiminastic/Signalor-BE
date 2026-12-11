@@ -265,6 +265,8 @@ REST_FRAMEWORK = {
         "admin_console_export": "30/hour",
         "admin_console_action": "30/minute",
         "admin_login": "10/minute",
+        # Vendors filling in a work request through its private link (per IP).
+        "vendor_request": "60/minute",
     },
     "EXCEPTION_HANDLER": "shared.exceptions.custom_exception_handler",
 }
@@ -542,7 +544,7 @@ CORS_ALLOWED_ORIGINS = [
 # the preflight (OPTIONS 200) but blocks the actual request — the FE then shows
 # "Cannot reach the server." Extend the defaults rather than replace them.
 # X-Outreach-Key is the same story for the public benchmark page (views/outreach).
-CORS_ALLOW_HEADERS = (*default_cors_headers, "x-onboarding-token", "x-outreach-key")
+CORS_ALLOW_HEADERS = (*default_cors_headers, "x-onboarding-token", "x-outreach-key", "x-vendor-token")
 
 # ── Satellite blog network (shared Neon DB) ───────────────────────────────────
 # Domains of our 5 external Next.js blog sites (category == site). Used to build

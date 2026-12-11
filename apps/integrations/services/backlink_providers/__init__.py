@@ -85,6 +85,12 @@ def get_client(slug: str) -> BacklinkProviderClient:
     return _REGISTRY[slug]()
 
 
+def has_api_client(slug: str) -> bool:
+    """True when the vendor takes orders through an API client; False for vendors staff
+    added by hand, whose orders wait for a work request (admin_console vendor requests)."""
+    return slug in all_provider_slugs()
+
+
 def all_provider_slugs() -> list[str]:
     from . import budget_links, fatjoe  # noqa: F401
     return sorted(_REGISTRY.keys())
