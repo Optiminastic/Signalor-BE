@@ -17,6 +17,7 @@ applied here: the person applies a section through the editor's existing route.
 from __future__ import annotations
 
 import re
+from html import escape
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
@@ -26,8 +27,9 @@ from apps.growth_agent.services.execution.safety import fact_check_text
 from apps.growth_agent.services.execution.writer import KNOWLEDGE_CHARS, WRITER_TIER
 from core.llm.structured import ask_structured
 
+from ..integration_resolve import resolve_store_integration_for_run
 from ..models import AnalysisRun, ContentPageAudit
-from . import page_enhancer
+from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
 from .page_sections import Section, parse_sections
 
@@ -204,11 +206,23 @@ def _check(results: list[dict], context: dict, sections: list[Section]) -> tuple
     return verdict.passed, list(verdict.issues)
 
 
+def page_html(run: AnalysisRun, url: str) -> bytes | str:
+    """The page's HTML: through the brand's connected WordPress/Shopify plugin when
+    there is one (it works even when a firewall blocks public readers), else the
+    public page."""
+    integration = resolve_store_integration_for_run(run.organization, url) if run.organization_id else None
+    if integration:
+        body, title, _ = content_optimisation._fetch_via_plugin(integration, url)
+        if body:
+            return f"<html><head><title>{escape(title)}</title></head><body><main>{body}</main></body></html>"
+    return page_enhancer._fetch_html(url)
+
+
 def audit_page(run: AnalysisRun, url: str) -> dict:
     """Scan one of the brand's pages and save the result. Raises PageEnhancerError."""
     if not page_enhancer.is_brand_page(run, url):
         raise page_enhancer.PageEnhancerError("Pick a page on this brand's own site.")
-    title, sections = parse_sections(page_enhancer._fetch_html(url))
+    title, sections = parse_sections(page_html(run, url))
     if not sections:
         raise page_enhancer.PageEnhancerError("Couldn't find any readable content on this page.")
     context = _context(run, url, title)

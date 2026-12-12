@@ -87,6 +87,13 @@ def parse_blocks(html: str | bytes) -> tuple[str, list[dict]]:
     return title, blocks
 
 
+BLOCKED_STATUSES = (401, 403)
+BLOCKED_MESSAGE = (
+    "Your site's firewall blocked our page reader. Allow SignalorBot in your firewall or "
+    "Cloudflare bot settings, or connect WordPress or Shopify so we can read the page through it."
+)
+
+
 def _fetch_html(url: str) -> bytes:
     try:
         validate_public_url(url)
@@ -102,6 +109,8 @@ def _fetch_html(url: str) -> bytes:
     except (requests.RequestException, SSRFValidationError) as exc:
         logger.info("page enhancer could not fetch %s: %s", url, exc)
         raise PageEnhancerError("Couldn't open that page. Check it loads publicly and try again.") from exc
+    if resp.status_code in BLOCKED_STATUSES:
+        raise PageEnhancerError(BLOCKED_MESSAGE)
     if resp.status_code >= 400:
         raise PageEnhancerError(f"The page answered with an error ({resp.status_code}).")
     # Raw bytes: BeautifulSoup reads the page's own charset; requests often guesses wrong.

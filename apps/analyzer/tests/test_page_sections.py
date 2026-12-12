@@ -9,6 +9,7 @@ from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.analyzer.models import AnalysisRun, ContentPageAudit
+from apps.analyzer.services import page_enhancer, page_section_audit
 from apps.analyzer.services.page_section_audit import (
     BlockEdit,
     SectionPlan,
@@ -186,3 +187,51 @@ class SectionsApiTests(TestCase):
         ):
             res = self.client.get(f"{self.endpoint}pages/", {"email": OWNER})
         self.assertEqual([p["score"] for p in res.json()["pages"]], [0, None])
+
+
+class PageHtmlSourceTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Bandra House", url="https://bandra.example/", owner_email=OWNER
+        )
+        self.run = AnalysisRun.objects.create(
+            organization=self.org, url="https://bandra.example/", email=OWNER, status="complete"
+        )
+
+    def test_reads_through_the_connected_plugin_without_the_public_site(self):
+        with (
+            mock.patch(f"{SVC}.resolve_store_integration_for_run", return_value=object()),
+            mock.patch(
+                f"{SVC}.content_optimisation._fetch_via_plugin",
+                return_value=("<h2>Rooms</h2><p>Sea-facing rooms on Turner Road.</p>", "Rooms & <Suites>", 7),
+            ),
+            mock.patch("apps.analyzer.services.page_enhancer._fetch_html") as public,
+        ):
+            title, sections = parse_sections(
+                page_section_audit.page_html(self.run, "https://bandra.example/rooms")
+            )
+        public.assert_not_called()
+        self.assertEqual(title, "Rooms & <Suites>")
+        self.assertEqual(sections[0].heading, "Rooms")
+
+    def test_falls_back_to_the_public_page_when_no_plugin(self):
+        with (
+            mock.patch(f"{SVC}.resolve_store_integration_for_run", return_value=None),
+            mock.patch("apps.analyzer.services.page_enhancer._fetch_html", return_value=PAGE) as public,
+        ):
+            page_section_audit.page_html(self.run, "https://bandra.example/")
+        public.assert_called_once()
+
+
+class BlockedPageTests(SimpleTestCase):
+    def test_firewall_block_explains_what_to_do(self):
+        response = mock.Mock(status_code=403, content=b"")
+        session = mock.Mock()
+        session.get.return_value = response
+        with (
+            mock.patch("apps.analyzer.services.page_enhancer.validate_public_url"),
+            mock.patch("apps.analyzer.services.page_enhancer.guarded_session", return_value=session),
+            self.assertRaises(page_enhancer.PageEnhancerError) as ctx,
+        ):
+            page_enhancer._fetch_html("https://bandra.example/")
+        self.assertIn("Allow SignalorBot", str(ctx.exception))
