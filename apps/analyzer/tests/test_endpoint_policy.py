@@ -27,6 +27,8 @@ POLICY = [
     (views.IndexNowView, ExpensiveThrottle, {"get", "post"}),
     (views.BacklinkProfileView, ExpensiveThrottle, {"get"}),
     (views.BacklinkProfileTableView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkScheduleView, PollingThrottle, {"get", "post"}),
+    (views.OurBacklinksView, PollingThrottle, {"get"}),
 ]
 
 
