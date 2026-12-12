@@ -56,7 +56,7 @@ class H1Tests(SimpleTestCase):
 
     def test_multiple_h1s_with_the_count_as_evidence(self):
         rec = self.recs["sa:h1_multiple"]
-        self.assertEqual(rec["title"], "Pages have more than one H1")
+        self.assertEqual(rec["title"], "Some pages have more than one main heading")
         self.assertIn(f"{PAGE}: 13 H1 headings", rec["description"])
         self.assertIn("<h2>", rec["action"])
 

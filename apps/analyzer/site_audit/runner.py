@@ -23,7 +23,7 @@ from ..models import (
 )
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services.score_engine import ScoreInputs, compute_score
-from . import mapping
+from . import mapping, wording
 from .client import SiteAuditClient, SiteAuditError
 
 logger = logging.getLogger("apps")
@@ -52,18 +52,23 @@ def _prompts_cost(snap: dict) -> float:
     return float(costs.get("total_usd") or 0.0)
 
 
-@transaction.atomic
 def save_results(run: AnalysisRun, snap: dict) -> None:
-    """Replace this run's competitors, prompts and recommendations with the audit's, in one transaction.
+    """Replace this run's competitors, prompts and recommendations with the audit's.
 
-    Replacing (not adding) keeps a retried task from writing everything twice.
+    Findings the catalogue does not cover get plain wording first (wording.py, which may
+    ask the model), so that call happens before the transaction opens.
     """
+    recs = wording.reword(mapping.recommendations(snap))
+    _write_results(run, snap, recs)
+
+
+@transaction.atomic
+def _write_results(run: AnalysisRun, snap: dict, recs: list[dict]) -> None:
+    """All of it in one transaction; replacing (not adding) keeps a retried task from writing twice."""
     run.recommendations.all().delete()
     run.competitors.all().delete()
     run.prompt_tracks.filter(is_custom=False).delete()  # the user's own prompts stay
-    Recommendation.objects.bulk_create(
-        [Recommendation(analysis_run=run, **rec) for rec in mapping.recommendations(snap)]
-    )
+    Recommendation.objects.bulk_create([Recommendation(analysis_run=run, **rec) for rec in recs])
     Competitor.objects.bulk_create(
         [
             Competitor(

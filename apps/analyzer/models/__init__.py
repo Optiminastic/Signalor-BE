@@ -48,6 +48,7 @@ from .drafts import ContentDraft, ContentGap  # noqa: F401
 from .infra import (  # noqa: F401
     ChatMessage,
     LLMResponseCache,
+    PlainWording,
 )
 from .pipeline import PipelineJob  # noqa: F401
 from .plan import BrandSow, PlanDeliverable, PlanDeliverableAction  # noqa: F401
@@ -115,6 +116,7 @@ __all__ = [
     "DomainAnalyticsSnapshot",
     "GeoImprovement",
     "LLMResponseCache",
+    "PlainWording",
     "OverviewInsightReport",
     "PageScore",
     "PipelineJob",

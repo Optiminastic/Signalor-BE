@@ -4,7 +4,11 @@ The engines (CodoSEO, LibreCrawl, ...) name the same problem in different words 
 rate it with their own severity. This catalogue is the one place that decides, per kind
 of issue: the customer-facing name, pillar, priority, effort, whether the code agent
 can fix it, why it matters, and the steps to fix it. Engines map their issues onto these
-kinds in mapping.py; an issue with no kind here keeps the engine's wording.
+kinds in mapping.py (and tool_rules.py for GEO Optimizer, Lighthouse and SiteOne); an
+issue with no kind is reworded once by AI (wording.py).
+
+Everything here is plain language for a business owner (see rule.py); technical detail
+is only in the closing "For your web developer" step.
 
 Finding codes for these kinds are `sa:<kind>`, so two engines reporting the same issue
 become one action.
@@ -12,468 +16,447 @@ become one action.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from .rule import EASY_MAX_MINUTES, XP_BY_PRIORITY, Rule, rule
+from .tool_rules import TOOL_RULES
+
+__all__ = ["EASY_MAX_MINUTES", "RESPONSE_GOOD_MS", "RESPONSE_POOR_MS", "RULES", "XP_BY_PRIORITY", "Rule"]
 
 # Google's server response (TTFB) bands: good < 800 ms, poor > 1800 ms.
 RESPONSE_GOOD_MS = 800
 RESPONSE_POOR_MS = 1800
 
-XP_BY_PRIORITY = {"high": 60, "medium": 40, "low": 20}
-EASY_MAX_MINUTES = 20  # up to this much work counts as "easy"
-
-
-@dataclass(frozen=True)
-class Rule:
-    label: str
-    pillar: str
-    priority: str  # high | medium | low
-    minutes: int  # realistic effort for the whole fix
-    code_fixable: bool  # can an in-repo code change fix it (the GitHub agent)?
-    why: str
-    steps: tuple[str, ...]
-
-    @property
-    def difficulty(self) -> str:
-        return "easy" if self.minutes <= EASY_MAX_MINUTES else "medium"
-
-    @property
-    def xp(self) -> int:
-        return XP_BY_PRIORITY[self.priority]
-
-    def guide(self) -> str:
-        """The fix steps as the numbered markdown list the action page renders."""
-        return "\n".join(f"{n}. {step}" for n, step in enumerate(self.steps, start=1))
-
-
-def _rule(label, pillar, priority, minutes, code_fixable, why, *steps) -> Rule:
-    return Rule(label, pillar, priority, minutes, code_fixable, why, tuple(steps))
-
-
-RULES: dict[str, Rule] = {
+_CORE: dict[str, Rule] = {
     # ── Pages that fail ────────────────────────────────────────────────────
-    "http4xx": _rule(
-        "Pages return a 4xx error",
+    "http4xx": rule(
+        'Some pages show a "page not found" error',
         "technical",
         "high",
         30,
         False,
-        "Search engines and AI crawlers drop pages that answer with an error, and every link to them is wasted.",
-        "Open each affected URL and confirm it really returns an error.",
-        "If the page moved, add a 301 redirect to its new address.",
-        "If it is gone for good, remove the links that point to it (menus, sitemap, internal links).",
+        "Google and AI tools drop pages that show an error, and every link pointing to them is wasted.",
+        "Open each page listed below and check whether it really shows an error.",
+        "If the page moved, send visitors to its new address. If it is gone for good, remove links to it.",
+        dev="add a 301 redirect for moved pages, and remove dead URLs from menus, the sitemap and internal links.",
     ),
-    "http5xx": _rule(
-        "Pages return a server error (5xx)",
+    "http5xx": rule(
+        "Some pages fail to load because of a server problem",
         "technical",
         "high",
         60,
         False,
-        "A server error tells crawlers the site is unreliable; repeated errors get pages dropped from the index.",
-        "Check your server or hosting logs for the affected URLs at the time of the crawl.",
-        "Fix the failing code path or resource limit behind the error.",
-        "Re-run the analysis to confirm the pages answer with 200.",
+        "When pages keep failing, Google and AI tools see the site as unreliable and stop showing those pages.",
+        "Tell whoever runs your website or hosting which pages failed, and when.",
+        "Re-run the analysis once they have fixed it.",
+        dev="check the server logs for 5xx errors on these URLs at the crawl time and fix the failing code or limit.",
     ),
-    "redirect_chain": _rule(
-        "Redirect chains (2 or more hops)",
+    "redirect_chain": rule(
+        "Some links bounce through several addresses before reaching the page",
         "technical",
         "medium",
         30,
         True,
-        "Each extra hop slows crawlers down and some AI crawlers stop following after one or two.",
-        "For each affected URL, find the final destination of the chain.",
-        "Point the first redirect straight at that final URL.",
-        "Update internal links to use the final URL directly.",
+        "Every extra bounce slows down Google and AI tools, and some give up after one or two.",
+        "Ask your web developer to send these links straight to the final page.",
+        dev="point the first redirect directly at the final URL and update internal links to use it.",
     ),
-    "redirect_loop": _rule(
-        "Redirect loops",
+    "redirect_loop": rule(
+        "Some links send visitors round in a circle and never reach a page",
         "technical",
         "high",
         30,
         False,
-        "A loop never reaches a page, so the URL cannot be crawled or cited at all.",
-        "Trace the redirects of each affected URL until the loop repeats.",
-        "Remove or correct the rule that sends the request back to an earlier URL.",
+        "A page that can never be reached cannot be read, shown or recommended by anyone.",
+        "Ask your web developer to fix the redirect settings for the pages listed below.",
+        dev="trace each URL's redirects until it repeats and remove or correct the rule that loops back.",
     ),
-    # ── Indexing ───────────────────────────────────────────────────────────
-    "robots_blocks_site": _rule(
-        "robots.txt blocks the whole site",
+    # ── Being found ────────────────────────────────────────────────────────
+    "robots_blocks_site": rule(
+        "Your website tells Google and AI tools not to read any page",
         "technical",
         "high",
         10,
         True,
-        "Crawlers that obey robots.txt cannot read any page, so nothing can rank or be cited.",
-        "Open /robots.txt and find the `Disallow: /` rule.",
-        "Remove it, or limit it to the paths that really must stay private.",
+        "While this setting is on, none of your pages can appear in search results or AI answers.",
+        "Ask your web developer to remove the setting that blocks the whole site.",
+        dev="remove the `Disallow: /` rule from /robots.txt, or limit it to paths that must stay private.",
     ),
-    "noindex": _rule(
-        "Pages are set to noindex",
+    "noindex": rule(
+        "Some pages are hidden from search results on purpose",
         "technical",
         "medium",
         15,
         True,
-        "A noindex page is left out of search results and AI answers on purpose; make sure that is intended.",
-        "Review each affected page: should it appear in search?",
-        "If yes, remove `noindex` from its robots meta tag or X-Robots-Tag header.",
+        "Hidden pages never appear in Google or AI answers. Check this is what you want.",
+        "Look at the pages listed below. Should people be able to find them in search?",
+        "If yes, ask your web developer to stop hiding them.",
+        dev="remove `noindex` from the robots meta tag or X-Robots-Tag header of these pages.",
     ),
-    "canonical_missing": _rule(
-        "Canonical URL is missing",
+    "canonical_missing": rule(
+        "Some pages don't say which address is the main one",
         "technical",
         "low",
         15,
         True,
-        "Without a canonical, engines guess which version of a page to index and can split its signals.",
-        'Add `<link rel="canonical" href="...">` to the <head> of each affected page.',
-        "Use the page's own preferred, absolute URL.",
+        "When a page can be reached at several addresses, Google may split its strength between them.",
+        "Ask your web developer to mark the main address of each page listed below.",
+        dev='add `<link rel="canonical" href="...">` with the page\'s own absolute URL to each page\'s <head>.',
     ),
-    "blocked_by_robots": _rule(
-        "Pages are blocked by robots.txt",
+    "blocked_by_robots": rule(
+        "Some pages are blocked from Google and AI tools",
         "technical",
         "medium",
         15,
         True,
-        "Crawlers that obey robots.txt skip these pages, so they cannot rank or be cited.",
-        "Check whether each affected page should be public.",
-        "If yes, remove or narrow the `Disallow` rule in /robots.txt that matches it.",
+        "Blocked pages are skipped, so they can't appear in search results or AI answers.",
+        "Check whether each page listed below should be public.",
+        "If yes, ask your web developer to unblock it.",
+        dev="remove or narrow the `Disallow` rule in /robots.txt that matches these URLs.",
     ),
-    "fetch_failed": _rule(
-        "Pages could not be fetched",
+    "fetch_failed": rule(
+        "Some pages could not be opened by our checker",
         "technical",
         "medium",
         30,
         False,
-        "If our crawler could not load these pages, some search and AI crawlers may fail the same way.",
-        "Open each affected URL in a browser; if it loads, your server or firewall refused automated requests.",
-        "Check server logs and firewall or CDN bot rules for those requests.",
+        "If our checker couldn't open them, Google and AI tools may fail the same way.",
+        "Open each page listed below in your browser. If it loads, your site is turning away automated visitors.",
+        dev="check server logs and firewall or CDN bot rules for these requests.",
     ),
-    "sitemap_noindex": _rule(
-        "Sitemap lists pages set to noindex",
+    "sitemap_noindex": rule(
+        "Your page list includes pages that are hidden from search",
         "technical",
         "medium",
         15,
         True,
-        "The sitemap asks engines to index pages that tell them not to, which sends mixed signals.",
-        "Remove the listed pages from the sitemap, or remove their noindex if they should be indexed.",
+        "Your site asks Google to show these pages and also tells it not to, which is confusing.",
+        "Decide whether each page listed below should be found in search.",
+        dev="either remove these URLs from the XML sitemap or remove their noindex.",
     ),
-    "deep_page": _rule(
-        "Pages are more than 3 clicks from the homepage",
+    "deep_page": rule(
+        "Some pages are hard to reach from your homepage",
         "technical",
         "low",
         30,
         True,
-        "Deeply buried pages are crawled less often and look less important.",
-        "Link to each affected page from a menu, hub page or related page nearer the homepage.",
+        "Pages buried more than 3 clicks deep are visited less by Google and look less important.",
+        "Link to each page listed below from your menu, a category page or a related page.",
     ),
-    "nofollow_internal_links": _rule(
-        "Pages have nofollow internal links",
+    "nofollow_internal_links": rule(
+        "Some of your links tell Google not to follow them",
         "technical",
         "low",
         15,
         True,
-        "Nofollow on your own links tells crawlers not to follow them to your other pages.",
-        'Remove `rel="nofollow"` from internal links on the affected pages.',
+        "Google then doesn't follow those links to your other pages.",
+        'Ask your web developer to remove the "don\'t follow" setting from links to your own pages.',
+        dev='remove `rel="nofollow"` from internal links on these pages.',
     ),
-    "canonical_to_non200": _rule(
-        "Canonical points to a broken URL",
+    "canonical_to_non200": rule(
+        "Some pages point Google to a broken main address",
         "technical",
         "medium",
         15,
         True,
-        "Engines are told to index a URL that does not load, so the page itself may be dropped.",
-        "Update each canonical to a URL that returns 200, usually the page's own URL.",
+        "Google is told to show an address that doesn't work, so the real page may be dropped.",
+        "Ask your web developer to fix the main address set on the pages listed below.",
+        dev="update each canonical to a URL that returns 200, usually the page's own URL.",
     ),
-    # ── On-page ────────────────────────────────────────────────────────────
-    "title_missing": _rule(
-        "Pages have no title",
+    # ── Titles, summaries and headings ─────────────────────────────────────
+    "title_missing": rule(
+        "Some pages have no title",
         "content",
         "high",
         15,
         True,
-        "The title is the first thing search and AI engines read to understand and label a page.",
-        "Add a unique `<title>` of 30 to 60 characters to each affected page.",
-        "Lead with what the page is about, then the brand.",
+        "The page title is the first thing Google and AI tools read to understand and label a page.",
+        "Write a title of 30 to 60 characters for each page listed below.",
+        "Start with what the page is about, then your brand name.",
+        dev="add a unique `<title>` to each page.",
     ),
-    "title_too_long": _rule(
-        "Titles are over 60 characters",
+    "title_too_long": rule(
+        "Some page titles are too long",
         "content",
         "low",
         15,
         True,
-        "Long titles get cut off in results, so the part that names the page may not show.",
-        "Shorten each affected title to 60 characters or fewer.",
-        "Keep the main topic at the start.",
+        "Long titles get cut off in search results, so the important part may not show.",
+        "Shorten each title listed below to 60 characters or fewer, with the main topic first.",
     ),
-    "title_too_short": _rule(
-        "Titles are under 30 characters",
+    "title_too_short": rule(
+        "Some page titles are too short",
         "content",
         "low",
         15,
         True,
-        "A very short title gives engines too little to tell what the page offers.",
-        "Expand each affected title to 30 to 60 characters with the page's main topic.",
+        "A very short title doesn't tell people or Google what the page offers.",
+        "Expand each title listed below to 30 to 60 characters that describe the page.",
     ),
-    "title_duplicate": _rule(
-        "Titles are used on more than one page",
+    "title_duplicate": rule(
+        "Several pages share the same title",
         "content",
         "medium",
         20,
         True,
-        "Duplicate titles make pages compete with each other and blur what each one is for.",
-        "Give every affected page its own title that names what is unique about it.",
+        "Pages with the same title compete with each other and it's unclear which one to show.",
+        "Give every page listed below its own title that says what is special about it.",
     ),
-    "description_missing": _rule(
-        "Meta descriptions are missing",
+    "description_missing": rule(
+        "Some pages have no summary for search results",
         "content",
         "medium",
         15,
         True,
-        "Engines then write their own summary, often from the wrong part of the page.",
-        'Add `<meta name="description" content="...">` of 120 to 160 characters to each affected page.',
-        "Summarise what the visitor gets on that page.",
+        "Without one, Google writes its own summary, often from the wrong part of the page.",
+        "Write a one or two sentence summary (120 to 160 characters) of what visitors get on each page listed below.",
+        dev='add it as `<meta name="description" content="...">` on each page.',
     ),
-    "description_too_long": _rule(
-        "Meta descriptions are over 160 characters",
+    "description_too_long": rule(
+        "Some page summaries are too long",
         "content",
         "low",
         10,
         True,
-        "Long descriptions are cut off in results.",
-        "Shorten each affected description to 160 characters or fewer.",
+        "Long summaries are cut off in search results.",
+        "Shorten each summary listed below to 160 characters or fewer.",
     ),
-    "description_too_short": _rule(
-        "Meta descriptions are too short",
+    "description_too_short": rule(
+        "Some page summaries are too short",
         "content",
         "low",
         10,
         True,
-        "A short description wastes the space engines show under the title.",
-        "Expand each affected description to 120 to 160 characters.",
+        "A short summary wastes the space Google shows under your title.",
+        "Expand each summary listed below to 120 to 160 characters.",
     ),
-    "description_duplicate": _rule(
-        "Meta descriptions are used on more than one page",
+    "description_duplicate": rule(
+        "Several pages share the same summary",
         "content",
         "low",
         20,
         True,
-        "Identical descriptions make different pages look the same to engines.",
-        "Write a description for each affected page that matches its own content.",
+        "Identical summaries make different pages look the same.",
+        "Write a summary for each page listed below that matches its own content.",
     ),
-    "h1_missing": _rule(
-        "Pages have no H1 heading",
+    "h1_missing": rule(
+        "Some pages have no main heading",
         "content",
         "medium",
         15,
         True,
-        "The H1 tells search and AI engines what the page is about; without it they rely on weaker signals.",
-        "Add one `<h1>` near the top of each affected page that names its main topic.",
-        "Check it is in the page HTML itself, not only added later by JavaScript.",
+        "The main heading tells Google and AI tools what the page is about.",
+        "Add one clear heading at the top of each page listed below that names its topic.",
+        dev="add one `<h1>` in the page HTML itself, not only added later by JavaScript.",
     ),
-    "h1_multiple": _rule(
-        "Pages have more than one H1",
+    "h1_multiple": rule(
+        "Some pages have more than one main heading",
         "content",
         "low",
         15,
         True,
-        "Several H1s blur which topic the page is about; empty H1s add noise for engines.",
-        "Keep one `<h1>` per page for its main topic.",
-        "Change the other H1s to `<h2>` or `<h3>`, and remove empty ones.",
+        "Several main headings make it unclear what the page is mainly about.",
+        "Keep one main heading per page and make the others smaller sub-headings.",
+        dev="keep one `<h1>` per page; change the others to `<h2>`/`<h3>` and remove empty ones.",
     ),
-    "h1_duplicate": _rule(
-        "H1 headings are used on more than one page",
+    "h1_duplicate": rule(
+        "Several pages share the same main heading",
         "content",
         "low",
         20,
         True,
-        "Pages with the same H1 look interchangeable to engines.",
-        "Rewrite each affected H1 so it names what is unique about that page.",
+        "Pages with the same heading look interchangeable.",
+        "Rewrite each heading listed below so it names what is special about that page.",
     ),
-    "thin_content": _rule(
-        "Pages have very little text",
+    "thin_content": rule(
+        "Some pages have very little text",
         "content",
         "medium",
         60,
         False,
-        "Engines rarely cite a page that has too little text to answer a question.",
-        "Add useful, specific text to each affected page: what it is, who it is for, key facts.",
-        "Answer the questions a buyer would ask about it.",
+        "AI tools rarely recommend a page that doesn't have enough text to answer a question.",
+        "Add useful, specific text to each page listed below: what it is, who it's for and the key facts.",
+        "Answer the questions a buyer would ask.",
     ),
-    "content_duplicate": _rule(
-        "Pages duplicate other pages",
+    "content_duplicate": rule(
+        "Some pages repeat the content of other pages",
         "content",
         "medium",
         30,
         True,
-        "Duplicate pages split signals and engines pick one version, not always yours.",
-        "Merge the duplicates into one page, or point the copies at it with a canonical tag.",
+        "Google picks one copy to show, and it isn't always the one you want.",
+        "Combine the copies into one page, or make each page different.",
+        dev="merge duplicates, or point the copies at the main page with a canonical tag.",
     ),
-    "images_missing_alt": _rule(
-        "Images are missing alt text",
+    "images_missing_alt": rule(
+        "Some images have no description",
         "content",
         "low",
         20,
         True,
-        "AI and search engines cannot see images; alt text is how they learn what an image shows.",
-        "Add a short `alt` description to each meaningful image on the affected pages.",
-        'Use `alt=""` only for purely decorative images.',
+        "Google and AI tools can't see pictures; a short description is how they learn what an image shows.",
+        "Add a short description to each meaningful image on the pages listed below.",
+        dev='fill in the `alt` attribute; use `alt=""` only for purely decorative images.',
     ),
     # ── Links ──────────────────────────────────────────────────────────────
-    "links_to_broken": _rule(
-        "Pages link to broken URLs",
+    "links_to_broken": rule(
+        "Some links on your site go to pages that don't work",
         "technical",
         "medium",
         20,
         True,
-        "Broken links waste crawl time and make the site look unmaintained.",
-        "Open each affected page and find the links listed below.",
-        "Point them at a working URL, or remove them.",
+        "Broken links frustrate visitors and make the site look neglected.",
+        "Open each page listed below, find the broken links, and fix or remove them.",
     ),
-    "external_links_broken": _rule(
-        "Pages link to broken external sites",
+    "external_links_broken": rule(
+        "Some links to other websites don't work any more",
         "technical",
         "low",
         20,
         True,
-        "Links to dead pages make your content look out of date to readers and engines.",
-        "Update each broken external link to a working source, or remove it.",
+        "Links to dead pages make your content look out of date.",
+        "Replace each broken link with a working source, or remove it.",
     ),
-    "links_to_redirect": _rule(
-        "Internal links point to redirects",
+    "links_to_redirect": rule(
+        "Some of your links go to an old address that forwards elsewhere",
         "technical",
         "low",
         20,
         True,
-        "Each redirect adds a hop for crawlers; linking to the final URL is faster.",
-        "Replace each listed link with the URL it finally redirects to.",
+        "Every forward adds a delay for visitors and Google.",
+        "Update each link listed below to the page's current address.",
     ),
-    "orphan": _rule(
-        "Pages with no internal links to them",
+    "orphan": rule(
+        "Some pages have no links pointing to them",
         "technical",
         "medium",
         20,
         True,
-        "Crawlers find pages through links; an orphan page is easy to miss and looks unimportant.",
-        "Link to each affected page from at least one related page or menu.",
+        "Google finds pages by following links, so a page nobody links to is easy to miss.",
+        "Link to each page listed below from at least one related page or your menu.",
     ),
-    # ── Sitemap and technical ──────────────────────────────────────────────
-    "not_in_sitemap": _rule(
-        "Indexable pages are missing from the sitemap",
+    # ── Page list and security ─────────────────────────────────────────────
+    "not_in_sitemap": rule(
+        "Some pages are missing from your page list for Google",
         "technical",
         "low",
         15,
         True,
-        "The sitemap is how crawlers learn which pages matter; missing pages are found later or not at all.",
-        "Add each affected URL to your XML sitemap.",
-        "Make sure the sitemap is listed in robots.txt.",
+        "Your sitemap is how Google learns which pages matter; missing pages are found late or not at all.",
+        "Ask your web developer to add the pages listed below to your sitemap.",
+        dev="add these URLs to the XML sitemap and make sure it is listed in robots.txt.",
     ),
-    "sitemap_non200": _rule(
-        "Sitemap lists pages that do not load",
+    "sitemap_non200": rule(
+        "Your page list for Google includes pages that don't work",
         "technical",
         "medium",
         15,
         True,
-        "Listing broken URLs in the sitemap wastes crawl budget and lowers trust in it.",
-        "Remove the listed URLs from the sitemap, or fix them so they return 200.",
+        "Listing broken pages wastes Google's time and makes it trust your list less.",
+        "Remove the pages listed below from your sitemap, or fix them.",
+        dev="remove these URLs from the XML sitemap or make them return 200.",
     ),
-    "sitemap_missing": _rule(
-        "The site has no XML sitemap",
+    "sitemap_missing": rule(
+        "Your site has no page list for Google",
         "technical",
         "medium",
         30,
         True,
-        "Without a sitemap, crawlers rely on links alone to find your pages.",
-        "Generate an XML sitemap of every indexable page (most CMSs have a setting or plugin).",
-        "Reference it in robots.txt with a `Sitemap:` line.",
+        "Without a sitemap, Google has to find every page by following links.",
+        "Turn on the sitemap option in your website builder, or ask your web developer to add one.",
+        dev="generate an XML sitemap of every indexable page and add a `Sitemap:` line to robots.txt.",
     ),
-    "mixed_content": _rule(
-        "HTTPS pages load HTTP resources",
+    "mixed_content": rule(
+        "Some secure pages load files over an insecure connection",
         "technical",
         "medium",
         30,
         True,
-        "Browsers block insecure resources, so parts of the page may not load for visitors or crawlers.",
-        "Change the listed resource URLs from `http://` to `https://`.",
+        "Browsers block insecure files, so parts of the page may not show.",
+        "Ask your web developer to load every file securely.",
+        dev="change the listed resource URLs from `http://` to `https://`.",
     ),
-    "not_https": _rule(
-        "Pages are served over HTTP",
+    "not_https": rule(
+        "Some pages are not secure (no padlock)",
         "technical",
         "high",
         60,
         False,
-        "Insecure pages are marked as not secure and rank lower.",
-        "Install a TLS certificate and redirect every HTTP URL to its HTTPS version.",
+        "Browsers warn visitors that the page is not secure, and Google ranks it lower.",
+        "Ask your hosting provider or web developer to turn on HTTPS for the whole site.",
+        dev="install a TLS certificate and 301-redirect every HTTP URL to HTTPS.",
     ),
-    "slow_response": _rule(
-        "Slow server response time",
+    "slow_response": rule(
+        "Your server is slow to respond",
         "technical",
         "medium",
         120,
         False,
-        "Slow servers make crawlers fetch fewer pages, and AI engines that fetch pages live time out and skip them.",
-        "Measure the server response time (TTFB) of the listed pages.",
-        "Cache pages at a CDN or the edge so the server is not hit on every request.",
-        "Profile slow database queries and server-side code on those pages.",
-        "Turn on compression (gzip or Brotli).",
+        "When the server is slow, Google reads fewer pages and AI tools that look pages up live give up.",
+        "Ask your hosting provider or web developer to speed up the pages listed below.",
+        dev="measure TTFB, cache pages at a CDN, profile slow queries and server code, and enable gzip or Brotli.",
     ),
-    "heavy_page": _rule(
-        "Pages are very large",
+    "heavy_page": rule(
+        "Some pages are very large and slow to download",
         "technical",
         "low",
         60,
         False,
-        "Heavy pages load slowly and some crawlers stop reading before the end.",
-        "Compress and resize the biggest images on each affected page.",
-        "Remove unused scripts and styles.",
+        "Heavy pages load slowly, especially on phones, and some tools stop reading before the end.",
+        "Shrink the biggest images on the pages listed below.",
+        dev="compress and resize images, and remove unused scripts and styles.",
     ),
-    "og_missing": _rule(
-        "Open Graph tags are missing",
+    "og_missing": rule(
+        "Links to your pages show no picture or title when shared",
         "entity",
         "low",
         15,
         True,
-        "Without Open Graph tags, shared links show no proper title or image.",
-        "Add `og:title`, `og:description` and `og:image` meta tags to each affected page.",
+        "Shared links on social media and chat apps look bare and get fewer clicks.",
+        "Ask your web developer to add a sharing title, summary and picture to the pages listed below.",
+        dev="add `og:title`, `og:description` and `og:image` meta tags.",
     ),
-    "no_structured_data": _rule(
-        "Pages have no structured data",
+    "no_structured_data": rule(
+        "Your pages don't describe your business in a way machines can read",
         "schema",
         "medium",
         30,
         True,
-        "Structured data (JSON-LD) gives engines machine-readable facts about the page.",
-        "Add a JSON-LD block that fits each page type (Organization, Product, Article, FAQPage).",
-        "Validate it with Google's Rich Results Test.",
+        "This hidden labelling gives Google and AI tools exact facts: your name, products, prices and FAQs.",
+        "Ask your web developer to add structured data that fits each page.",
+        dev="add JSON-LD (Organization, Product, Article or FAQPage) and validate it with Google's Rich Results Test.",
     ),
-    "jsonld_invalid": _rule(
-        "Structured data does not parse",
+    "jsonld_invalid": rule(
+        "The hidden business details on some pages are broken",
         "schema",
         "medium",
         20,
         True,
-        "Broken JSON-LD is ignored, so engines get none of its facts.",
-        "Paste each affected page's JSON-LD into a validator and fix the syntax errors.",
+        "Broken details are ignored, so Google and AI tools learn none of the facts in them.",
+        "Ask your web developer to fix the structured data on the pages listed below.",
+        dev="paste each page's JSON-LD into a validator and fix the syntax errors.",
     ),
-    # ── Images ─────────────────────────────────────────────────────────────
-    "broken_image": _rule(
-        "Broken images",
+    # ── Images and files ───────────────────────────────────────────────────
+    "broken_image": rule(
+        "Some images don't load",
         "technical",
         "medium",
         20,
         True,
-        "A broken image leaves a hole on the page for visitors and gives engines nothing to read.",
-        "Open each image URL listed below and confirm it fails to load.",
-        "Re-upload the image or point the page at the right file, or remove it.",
+        "A broken image leaves a gap on the page and looks unprofessional.",
+        "Re-upload each image listed below, or remove it from the page.",
     ),
-    "bot_blocked": _rule(
-        "Some files refuse automated requests",
+    "bot_blocked": rule(
+        "Some files turn away automated visitors",
         "technical",
         "low",
         30,
         False,
-        "Your server or firewall refused our crawler for these files while browsers load them; "
-        "some AI crawlers may be refused the same way.",
-        "Check the listed URLs load normally in a browser (they usually do).",
-        "If you want AI crawlers to read them, review your firewall or CDN bot rules for these paths.",
+        "Your site refused our checker for these files though browsers load them; some AI tools may be refused too.",
+        "Check the files listed below open normally in your browser (they usually do).",
+        dev="if AI crawlers should read them, review the firewall or CDN bot rules for these paths.",
     ),
 }
+
+RULES: dict[str, Rule] = {**_CORE, **TOOL_RULES}
 
 
 def response_priority(max_ms: float) -> str:

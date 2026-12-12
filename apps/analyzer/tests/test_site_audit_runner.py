@@ -86,7 +86,7 @@ class RunnerTests(TestCase):
         self.assertEqual(
             list(self.run.competitors.values_list("name", flat=True)), ["Otterly.AI", "Profound"]
         )
-        self.assertEqual(self.run.recommendations.count(), 6)
+        self.assertEqual(self.run.recommendations.count(), 5)
 
     def test_prompts_answers_and_citations_fill_the_prompt_tracker_tables(self):
         PromptTrack.objects.create(analysis_run=self.run, prompt_text="my own prompt", is_custom=True)
@@ -122,15 +122,17 @@ class RunnerTests(TestCase):
     def test_issues_become_actions_through_action_sync(self):
         self._run(FakeClient())
         created, _total = materialize_run_actions(self.run, OWNER)
-        self.assertEqual(created, 6)
+        self.assertEqual(created, 5)
         self.assertTrue(
-            UserAction.objects.filter(user_email=OWNER, title="Pages return a 4xx error").exists()
+            UserAction.objects.filter(
+                user_email=OWNER, title='Some pages show a "page not found" error'
+            ).exists()
         )
 
     def test_a_retry_replaces_rather_than_duplicates(self):
         self._run(FakeClient())
         self._run(FakeClient())
-        self.assertEqual(Recommendation.objects.filter(analysis_run=self.run).count(), 6)
+        self.assertEqual(Recommendation.objects.filter(analysis_run=self.run).count(), 5)
         self.assertEqual(Competitor.objects.filter(analysis_run=self.run).count(), 2)
 
     def test_service_failure_marks_the_run_failed_with_the_reason(self):
