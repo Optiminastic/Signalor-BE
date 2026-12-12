@@ -31,6 +31,7 @@ from ._shared import (
     _norm_domain,
     _scoped_run,
     _sentiment_case,
+    logger,
 )
 
 
@@ -635,6 +636,25 @@ class ShareOfVoiceCompetitorsView(APIView):
         )
 
 
+def _marketplace_context(run, targets: list[dict]) -> dict:
+    """Similar sites we can place the brand on, and its credit balance. Never raises."""
+    from apps.accounts import credits
+
+    from ..services import marketplace
+
+    try:
+        exclude = {t["domain"] for t in targets if t.get("offer")}
+        similar, basis = marketplace.similar_offers(run, exclude=exclude)
+        return {
+            "similar_offers": similar,
+            "similar_basis": basis,
+            "balance": credits.balance(marketplace.wallet_email_for(run)),
+        }
+    except Exception:
+        logger.warning("citation gaps: marketplace context unavailable", exc_info=True)
+        return {"similar_offers": [], "similar_basis": "popular", "balance": None}
+
+
 class CitationGapsView(APIView):
     """GET/PATCH /runs/s/<slug>/citation-gaps/ — the domains cited instead of you.
 
@@ -657,7 +677,9 @@ class CitationGapsView(APIView):
         # Verification costs one search per domain; let a caller skip it when
         # only the ranking is needed.
         verify = request.query_params.get("verify", "1") not in {"0", "false", "no"}
-        return Response(report_for_run(run, verify=verify))
+        report = report_for_run(run, verify=verify)
+        report.update(_marketplace_context(run, report.get("targets", [])))
+        return Response(report)
 
     def patch(self, request, slug):
         from ..services.citation_gaps import set_status

@@ -60,6 +60,10 @@ class CitationGap:
     status: str = IDENTIFIED
     brand_present: bool | None = None
     note: str = ""
+    # Tracked competitors AI named in the answers that cited this domain.
+    competitors_named: list[str] = field(default_factory=list)
+    # Our marketplace listing for this exact domain, when we sell one.
+    offer: dict | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -132,6 +136,25 @@ def is_reachable_target(domain: str) -> bool:
     )
 
 
+def _rival_aliases(run) -> list[tuple[str, list[str]]]:
+    """(display name, aliases) for each tracked competitor. Never raises."""
+    try:
+        from apps.analyzer.services.prompt_kpis import _competitors
+
+        return [(name or url, aliases) for name, url, aliases in _competitors(run) if aliases]
+    except Exception:
+        logger.warning("citation_gaps: competitor aliases unavailable", exc_info=True)
+        return []
+
+
+def _rivals_named(rivals: list[tuple[str, list[str]]], text: str) -> set[str]:
+    if not text or not rivals:
+        return set()
+    from apps.analyzer.pipeline.ai_visibility import _match_brand
+
+    return {name for name, aliases in rivals if _match_brand(aliases, text)[0]}
+
+
 def collect_gaps(run) -> list[CitationGap]:
     """Domains cited when the brand was not, ranked by how many prompts they win."""
     return _scan(run)[0]
@@ -167,6 +190,8 @@ def _scan(run) -> tuple[list[CitationGap], int]:
     tracks = PromptTrack.objects.filter(analysis_run=run, deleted_at__isnull=True).prefetch_related(
         "results__citations"
     )
+    rivals = _rival_aliases(run)
+    named_by_domain: dict[str, set[str]] = {}
     prompt_text: dict[int, str] = {}
 
     for track in tracks:
@@ -178,6 +203,7 @@ def _scan(run) -> tuple[list[CitationGap], int]:
         prompt_text[track.id] = track.prompt_text or ""
 
         for result in results:
+            named = _rivals_named(rivals, result.response_text or "")
             for citation in result.citations.all():
                 domain = (citation.domain or "").lower().removeprefix("www.")
                 if not domain or citation.is_brand:
@@ -185,6 +211,7 @@ def _scan(run) -> tuple[list[CitationGap], int]:
                 if domain == own_domain or not is_reachable_target(domain):
                     continue
                 prompts_by_domain.setdefault(domain, set()).add(track.id)
+                named_by_domain.setdefault(domain, set()).update(named)
                 citations_by_domain[domain] = citations_by_domain.get(domain, 0) + 1
                 example_url.setdefault(domain, citation.url or "")
 
@@ -195,6 +222,7 @@ def _scan(run) -> tuple[list[CitationGap], int]:
             citations=citations_by_domain.get(domain, 0),
             example_prompts=[prompt_text.get(t, "") for t in sorted(track_ids)][:3],
             example_url=example_url.get(domain, ""),
+            competitors_named=sorted(named_by_domain.get(domain, set()), key=str.lower),
         )
         for domain, track_ids in prompts_by_domain.items()
         if len(track_ids) >= MIN_PROMPTS
@@ -243,6 +271,19 @@ def _verify_all(brand: str, gaps: list) -> None:
             gap.status = LIVE
 
 
+def _attach_offers(gaps: list) -> None:
+    """Mark gaps we can sell a placement on. Never raises: offers are a bonus."""
+    try:
+        from apps.analyzer.services.marketplace import offers_for
+
+        offers = offers_for([g.domain for g in gaps])
+    except Exception:
+        logger.warning("citation_gaps: marketplace offers unavailable", exc_info=True)
+        return
+    for gap in gaps:
+        gap.offer = offers.get(gap.domain)
+
+
 def report_for_run(run, *, verify: bool = True) -> dict:
     """Ranked citation-gap outreach list for a run. Never raises.
 
@@ -270,6 +311,7 @@ def report_for_run(run, *, verify: bool = True) -> dict:
             pending.append(gap)
 
     _verify_all(brand, pending)
+    _attach_offers(gaps)
 
     return {
         "targets": [g.as_dict() for g in gaps],
@@ -304,9 +346,7 @@ def set_status(org, domain: str, status: str, note: str = "") -> dict:
     if not clean:
         raise ValueError("domain is required")
     if status not in USER_SETTABLE:
-        raise ValueError(
-            f"status must be one of {sorted(USER_SETTABLE)}; 'live' is verified, not set"
-        )
+        raise ValueError(f"status must be one of {sorted(USER_SETTABLE)}; 'live' is verified, not set")
 
     row, _created = CitationOutreach.objects.update_or_create(
         organization=org,

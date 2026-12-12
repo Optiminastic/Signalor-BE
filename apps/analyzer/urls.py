@@ -140,6 +140,7 @@ from .views import (
     WeeklyTestEmailView,
     WorkerHealthView,
 )
+from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 
 app_name = "analyzer"
@@ -403,6 +404,17 @@ urlpatterns = [
         name="blog-publish-network",
     ),
     path("runs/s/<str:slug>/backlinks/catalog/", BacklinkCatalogView.as_view(), name="backlink-catalog"),
+    path("runs/s/<str:slug>/backlinks/marketplace/", MarketplaceView.as_view(), name="backlink-marketplace"),
+    path(
+        "runs/s/<str:slug>/backlinks/marketplace/orders/",
+        MarketplaceOrdersView.as_view(),
+        name="backlink-marketplace-orders",
+    ),
+    path(
+        "runs/s/<str:slug>/backlinks/marketplace/orders/<int:order_id>/cancel/",
+        MarketplaceOrderCancelView.as_view(),
+        name="backlink-marketplace-order-cancel",
+    ),
     path("runs/s/<str:slug>/backlinks/profile/", BacklinkProfileView.as_view(), name="backlink-profile"),
     path(
         "runs/s/<str:slug>/backlinks/profile/table/",

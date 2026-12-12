@@ -401,6 +401,9 @@ class BacklinkOrder(models.Model):
     error_message = models.TextField(blank=True, default="")
 
     payment_intent_id = models.CharField(max_length=120, blank=True, default="")
+    # Credits held from the brand owner's wallet for a marketplace order (0 for
+    # orders paid any other way). Returned automatically if the order is not delivered.
+    credits_charged = models.IntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)
     ordered_at = models.DateTimeField(null=True, blank=True)
