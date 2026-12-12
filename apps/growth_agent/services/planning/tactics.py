@@ -1,8 +1,9 @@
 """
 Tactic catalogue: every task the planner can create.
 
-Only tactics the agent can carry out end to end with no human step are listed:
-the monthly plan runs fully autonomously. Tactics that need a person (G2 or
+Only tactics the agent can carry out end to end with no human step are listed,
+plus ``entity_schema``, an on-site change planned as a to-do for the owner
+(channel ``owner_todo``). Tactics that need a person (G2 or
 Capterra vendor verification, Wikipedia, journalist platforms without APIs) or
 that get accounts banned (automated Reddit/Quora posting) are deliberately
 absent.
@@ -126,7 +127,7 @@ TACTICS: dict[str, Tactic] = {
         ),
         Tactic(
             key="entity_schema",
-            channel="entity",
+            channel="owner_todo",  # a site change only the owner can make
             weight=0.7,
             effort=1,
             confidence=0.9,

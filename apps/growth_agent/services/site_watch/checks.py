@@ -18,6 +18,8 @@ AI_BOTS = ("GPTBot", "ClaudeBot", "PerplexityBot", "Google-Extended")
 CLICK_DROP_SHARE = 0.4
 CLICK_DROP_MIN_BEFORE = 20
 DAYS_COMPARED = 7
+# Homepage links kept for the sitemap comparison (never stored in the log).
+MAX_LINKS = 300
 
 
 class _Head(HTMLParser):
@@ -26,6 +28,7 @@ class _Head(HTMLParser):
         self.title = ""
         self.noindex = False
         self.canonical = ""
+        self.links: list[str] = []
         self._in_title = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
@@ -36,6 +39,8 @@ class _Head(HTMLParser):
             self.noindex = self.noindex or "noindex" in values.get("content", "").lower()
         elif tag == "link" and "canonical" in values.get("rel", "").lower():
             self.canonical = values.get("href", "")
+        elif tag == "a" and values.get("href") and len(self.links) < MAX_LINKS:
+            self.links.append(values["href"])
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "title":
@@ -50,7 +55,7 @@ def read_homepage(html: str, robots_header: str = "") -> dict:
     head = _Head()
     head.feed(html or "")
     noindex = head.noindex or "noindex" in (robots_header or "").lower()
-    return {"title": head.title, "noindex": noindex, "canonical": head.canonical}
+    return {"title": head.title, "noindex": noindex, "canonical": head.canonical, "links": head.links}
 
 
 def blocked_bots(robots_txt: str) -> list[str]:

@@ -150,6 +150,8 @@ GROWTH_TIME_LIMITS = {
     "growth_agent.find_guest_sites": (15 * 60, 14 * 60),
     # Up to 15 prompts x 4 Google searches.
     "growth_agent.check_prompt_presence": (15 * 60, 14 * 60),
+    # An agent run: its own time budget is 10 minutes (services/runs/routines.py).
+    "growth_agent.run_agent": (12 * 60, 11 * 60),
 }
 # Other growth checks (ranks, social, keywords, site, indexing, guest sites): 10 minutes.
 GROWTH_DEFAULT_TIME_LIMIT = (600, 570)

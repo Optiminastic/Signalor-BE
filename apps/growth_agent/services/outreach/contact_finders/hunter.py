@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import requests
 
-from .base import TIMEOUT_SECONDS, Candidate, FinderError
+from .base import TIMEOUT_SECONDS, Candidate, FinderError, linkedin_or_empty
 
 PROVIDER = "hunter"
 DOMAIN_SEARCH_URL = "https://api.hunter.io/v2/domain-search"
@@ -31,6 +31,7 @@ def _candidate(item: dict) -> Candidate | None:
         title=item.get("position") or "",
         email=email,
         confidence=f"{confidence}%" if confidence is not None else "",
+        linkedin_url=linkedin_or_empty(item.get("linkedin")),
     )
 
 

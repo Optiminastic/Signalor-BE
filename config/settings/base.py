@@ -412,6 +412,12 @@ GROWTH_OPS_ALERT_EMAILS = [
 ]
 # Parallel prompt re-checks per weekly snapshot (each one calls every AI engine).
 GROWTH_RECHECK_WORKERS = int(os.getenv("GROWTH_RECHECK_WORKERS", 4))
+# Autonomous Growth Agent features, off until switched on per deployment:
+# - routines: the agent's scheduled runs (the weekly content review). The owner's own
+#   "Run now" works either way.
+# - findings: site and setup problems become "Website fix" to-dos on the Calendar.
+GROWTH_AGENT_ROUTINES_ENABLED = os.getenv("GROWTH_AGENT_ROUTINES_ENABLED", "false").lower() == "true"
+GROWTH_FINDINGS_ENABLED = os.getenv("GROWTH_FINDINGS_ENABLED", "false").lower() == "true"
 # Gmail outreach (server-side OAuth callback on this backend; add it to the Google
 # Cloud OAuth client's redirect URIs). The app URL is where the browser returns.
 GROWTH_GMAIL_REDIRECT_URI = os.getenv(

@@ -53,8 +53,10 @@ from .views_indexing import (
 from .views_keyword_tools import KeywordToolConnectView, KeywordToolDisconnectView, KeywordToolListView
 from .views_keywords import KeywordsRefreshView, KeywordsView
 from .views_prompt_presence import PromptPresenceCheckView, PromptPresenceView
+from .views_runs import AgentStatusView, RoutineDetailView, RoutineListView, RunDetailView, RunListView
 from .views_safety import SafetyChallengeView, SafetyChangeListView, SafetyConfirmView
 from .views_social import BufferDisconnectView, BufferSignInView, SocialCheckView, SocialView
+from .views_task_flow import TaskFlowView
 from .views_tracking import (
     RankTrackingCheckView,
     RankTrackingView,
@@ -154,6 +156,11 @@ urlpatterns = [
     ),
     path("programs/<str:org_slug>/tracking/", TrackingView.as_view(), name="tracking"),
     path("programs/<str:org_slug>/plan/", PlanView.as_view(), name="plan"),
+    path("programs/<str:org_slug>/runs/", RunListView.as_view(), name="runs"),
+    path("programs/<str:org_slug>/agent-status/", AgentStatusView.as_view(), name="agent-status"),
+    path("programs/<str:org_slug>/runs/<int:run_id>/", RunDetailView.as_view(), name="run"),
+    path("programs/<str:org_slug>/routines/", RoutineListView.as_view(), name="routines"),
+    path("programs/<str:org_slug>/routines/<str:key>/", RoutineDetailView.as_view(), name="routine"),
     path(
         "programs/<str:org_slug>/tasks/<int:task_id>/find-contacts/",
         FindContactsView.as_view(),
@@ -175,6 +182,7 @@ urlpatterns = [
         name="task-run",
     ),
     path("programs/<str:org_slug>/tasks/<int:task_id>/", TaskUpdateView.as_view(), name="task"),
+    path("programs/<str:org_slug>/tasks/<int:task_id>/flow/", TaskFlowView.as_view(), name="task-flow"),
     path("programs/<str:org_slug>/guest-posts/", GuestPostsView.as_view(), name="guest-posts"),
     path("programs/<str:org_slug>/guest-posts/find/", GuestPostsFindView.as_view(), name="guest-posts-find"),
     path("programs/<str:org_slug>/keywords/", KeywordsView.as_view(), name="keywords"),

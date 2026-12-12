@@ -21,6 +21,7 @@ from ...models import GrowthProgram
 from ..control.expiry import expire_due
 from ..control.recovery import recover_stuck
 from ..execution.executor import release_stale_executions
+from ..runs.recovery import recover as recover_runs
 
 logger = logging.getLogger("apps")
 
@@ -36,6 +37,7 @@ class RoundResult:
     released: int = 0
     recovered: int = 0
     expired: int = 0
+    runs_recovered: int = 0  # agent runs failed as stale or queued again
     ticks: int = 0  # ticks queued (a brand whose last tick is still waiting is skipped)
 
 
@@ -85,6 +87,7 @@ def run_round() -> RoundResult:
         result.released = release_stale_executions()
         result.recovered = recover_stuck()
         result.expired = expire_due()
+        result.runs_recovered = sum(recover_runs(timezone.now()))
         ids = list(active_programs().values_list("id", flat=True))
         result.ticks = _queue_ticks(ids)
         cache.set(HEARTBEAT_KEY, timezone.now().isoformat(), HEARTBEAT_TTL_SECONDS)

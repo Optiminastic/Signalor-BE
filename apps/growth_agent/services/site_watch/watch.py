@@ -23,6 +23,7 @@ from apps.integrations.models import GSCDataSnapshot, Integration
 
 from ...models import AgentActionLog, GrowthProgram
 from ..execution import audit
+from ..findings import collect as findings
 from . import checks
 
 logger = logging.getLogger("apps")
@@ -111,6 +112,7 @@ def run_check(program: GrowthProgram) -> int:
         return 0
     previous = _previous(program)
     state = read_state(url)
+    links = state.pop("links", [])  # for the sitemap comparison only; not part of the logged state
     found = checks.compare(previous, state)
     clicks = _clicks_anomaly(program)
     if clicks:
@@ -131,6 +133,7 @@ def run_check(program: GrowthProgram) -> int:
             AgentActionLog.Outcome.SUCCEEDED,
             {"state": state, "anomalies": len(found)},
         )
+    findings.after_site_check(program, state, links)
     return len(found)
 
 

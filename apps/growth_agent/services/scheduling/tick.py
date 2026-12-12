@@ -77,10 +77,15 @@ def queued_key(program_id: int) -> str:
     return f"growth:tick-queued:{program_id}"
 
 
+def prepare_queued_key(task_id: int) -> str:
+    """Set while a task waits on the queue to be drafted; the Calendar shows it as in progress."""
+    return f"growth:prepare-queued:{task_id}"
+
+
 def _queue_prepare(task_id: int) -> bool:
     from ...analysis_tasks import queue_prepare  # noqa: PLC0415  (avoids an import cycle)
 
-    if not cache.add(f"growth:prepare-queued:{task_id}", 1, PREPARE_QUEUED_SECONDS):
+    if not cache.add(prepare_queued_key(task_id), 1, PREPARE_QUEUED_SECONDS):
         return False
     queue_prepare(task_id)
     return True
@@ -99,20 +104,30 @@ def _periodic_steps(program: GrowthProgram) -> list[tuple[str, object]]:
     """The brand's daily and weekly checks, in order. Imported here: they pull in
     heavy modules the scheduler process doesn't need."""
     from .. import weekly_summary  # noqa: PLC0415
+    from ..findings import collect as findings  # noqa: PLC0415
     from ..guest_posts import finder as guest_finder  # noqa: PLC0415
     from ..indexing.weekly import weekly_round  # noqa: PLC0415
     from ..keywords import refresh as keyword_refresh  # noqa: PLC0415
     from ..outreach.follow_up_actions import prepare_due_follow_ups  # noqa: PLC0415
     from ..outreach.followups import process_open_threads  # noqa: PLC0415
+    from ..planning import rollover  # noqa: PLC0415
     from ..planning.plan import add_satellite_topics  # noqa: PLC0415
     from ..prompt_presence import check as prompt_presence  # noqa: PLC0415
     from ..rank_tracking import check as rank_check  # noqa: PLC0415
+    from ..runs import scheduler as runs  # noqa: PLC0415
     from ..site_watch import watch as site_watch  # noqa: PLC0415
     from ..social import check as social_check  # noqa: PLC0415
     from ..social import posts as social_posts  # noqa: PLC0415
+    from ..tracking.tracker import start_due_snapshot  # noqa: PLC0415
 
     today = timezone.now().date()
     return [
+        # Tracking first: the final week's snapshot is what lets the plan close,
+        # and the rollover then starts next month's plan.
+        ("tracking", lambda: start_due_snapshot(program, today)),
+        ("plan_rollover", lambda: rollover.advance(program, today)),
+        # After the rollover, so a routine due today works on the new month's plan.
+        ("agent_routines", lambda: runs.enqueue_due(program, today)),
         ("replies", lambda: process_open_threads(program)),
         ("follow_ups", lambda: prepare_due_follow_ups(today, program)),
         ("satellite_topics", lambda: add_satellite_topics(program)),
@@ -124,6 +139,8 @@ def _periodic_steps(program: GrowthProgram) -> list[tuple[str, object]]:
         ("ranks", lambda: rank_check.weekly(program)),
         ("social_posts", lambda: social_posts.queue_weekly(program)),
         ("prompt_presence", lambda: prompt_presence.weekly(program)),
+        # Site and setup problems become to-dos on the Calendar, and close when fixed.
+        ("findings", lambda: findings.from_stored(program)),
         ("weekly_summary", lambda: weekly_summary.post(program)),
     ]
 

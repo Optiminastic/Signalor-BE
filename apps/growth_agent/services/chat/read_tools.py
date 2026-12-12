@@ -9,6 +9,7 @@ from __future__ import annotations
 from apps.organizations.services.retrieval import build_knowledge_block
 
 from ...models import GrowthProgram
+from ..execution.brand import brand_block
 from ..indexing import bing, satellite_rank
 from ..indexing import report as indexing_report
 from ..planning.plan import active_cycle
@@ -133,7 +134,14 @@ def search_brand_knowledge(program: GrowthProgram, args: dict) -> dict:
     if not query:
         return {"error": "query is required"}
     text = build_knowledge_block(program.organization, query, max_chars=KNOWLEDGE_CHARS)
-    return {"results": text or "Nothing relevant found in the brand's site content."}
+    if text:
+        return {"results": text, "source": "the brand's site content"}
+    # Nothing retrieved (no knowledge base yet, or the search failed): give the brand
+    # profile instead of an empty answer, and say plainly that the site content had nothing.
+    return {
+        "results": brand_block(program.organization, KNOWLEDGE_CHARS),
+        "source": "the brand profile (nothing matched in the site content)",
+    }
 
 
 def _indexing_summary(program: GrowthProgram) -> dict:

@@ -99,10 +99,19 @@ class GrowthTaskSerializer(serializers.ModelSerializer):
     # Additive: the task's draft action, when it has one. ``status`` keeps its
     # existing values; the precise approval state lives here.
     action = serializers.SerializerMethodField()
+    # True while the agent is busy on it right now (drafting, queued to draft, or sending).
+    working = serializers.SerializerMethodField()
 
     def get_action(self, task: GrowthTask) -> dict | None:
         action = actions.latest_action(task)
         return TaskActionSummarySerializer(action).data if action else None
+
+    def get_working(self, task: GrowthTask) -> bool:
+        from .services.execution.task_flow import is_working  # noqa: PLC0415  (avoids an import cycle)
+
+        action = actions.latest_action(task)
+        queued = task.id in self.context.get("queued", set())
+        return is_working(task.status, action.state if action else "", queued)
 
     class Meta:
         model = GrowthTask
@@ -118,6 +127,7 @@ class GrowthTaskSerializer(serializers.ModelSerializer):
             "target_url",
             "impact_score",
             "effort",
+            "working",
             "status",
             "evidence_url",
             "attempts",
@@ -132,8 +142,11 @@ class GrowthCycleSerializer(serializers.ModelSerializer):
 
     def get_tasks(self, cycle: GrowthCycle) -> list:
         # One query for every task's actions, instead of one per task.
-        tasks = cycle.tasks.prefetch_related("actions__current_version")
-        return GrowthTaskSerializer(tasks, many=True).data
+        from .services.execution.task_flow import queued_ids  # noqa: PLC0415  (avoids an import cycle)
+
+        tasks = list(cycle.tasks.prefetch_related("actions__current_version"))
+        queued = queued_ids([t.id for t in tasks])
+        return GrowthTaskSerializer(tasks, many=True, context={"queued": queued}).data
 
     class Meta:
         model = GrowthCycle
@@ -150,7 +163,10 @@ class GrowthCycleSerializer(serializers.ModelSerializer):
 
 
 class UpdateTaskSerializer(serializers.Serializer):
-    status = serializers.ChoiceField(choices=[GrowthTask.Status.PLANNED, GrowthTask.Status.SKIPPED])
+    # ``done`` is accepted only for the owner's own to-dos (checked in ``set_task_status``).
+    status = serializers.ChoiceField(
+        choices=[GrowthTask.Status.PLANNED, GrowthTask.Status.SKIPPED, GrowthTask.Status.DONE]
+    )
 
 
 class WeeklySnapshotSerializer(serializers.ModelSerializer):
@@ -190,9 +206,18 @@ class AgentActionLogSerializer(serializers.ModelSerializer):
 
 
 class AgentMessageSerializer(serializers.ModelSerializer):
+    # How long a finished reply took ("Thought for 14s"); null while pending and for the owner's messages.
+    duration_ms = serializers.SerializerMethodField()
+
+    def get_duration_ms(self, message: AgentMessage) -> int | None:
+        finished = message.status != AgentMessage.Status.PENDING
+        if message.role != AgentMessage.Role.ASSISTANT or not finished:
+            return None
+        return max(0, int((message.updated_at - message.created_at).total_seconds() * 1000))
+
     class Meta:
         model = AgentMessage
-        fields = ["id", "role", "status", "content", "tool_trace", "created_at"]
+        fields = ["id", "role", "status", "content", "tool_trace", "duration_ms", "created_at"]
         read_only_fields = fields
 
 
@@ -207,3 +232,6 @@ class AgentConversationSerializer(serializers.ModelSerializer):
 
 class PostMessageSerializer(serializers.Serializer):
     message = serializers.CharField(max_length=4000, trim_whitespace=True)
+    # The composer's toggles: a stronger model ("Think") and web search ("Search").
+    think = serializers.BooleanField(required=False, default=False)
+    search = serializers.BooleanField(required=False, default=False)
