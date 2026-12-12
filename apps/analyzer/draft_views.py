@@ -30,6 +30,7 @@ from .services import (
     llms_txt,
     page_enhancer,
     page_section_audit,
+    referring_domains,
 )
 
 TITLE_MAX = 300
@@ -580,3 +581,41 @@ class ContentDraftPublishView(APIView):
         draft.published_at = timezone.now()
         draft.save(update_fields=["status", "published_url", "published_at", "updated_at"])
         return Response(_detail(draft))
+
+
+class ReferringDomainsView(APIView):
+    """GET/POST runs/s/<slug>/backlinks/referring-domains/
+
+    The sites linking to the brand's website, strongest first, from DataForSEO.
+    GET returns the saved copy (fetching on first use); POST refreshes it, which
+    is two paid DataForSEO calls, so only the brand's owner or admins may.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        return [ExpensiveThrottle()] if self.request.method == "POST" else [PollingThrottle()]
+
+    def _respond(self, request, slug, *, write: bool):
+        from apps.integrations.services.dataforseo import DataForSEONotConfigured
+
+        run, _, err = _brand_run(request, slug, write=write)
+        if err:
+            return err
+        try:
+            return Response(referring_domains.get_or_fetch(run, force=write))
+        except DataForSEONotConfigured:
+            return Response(
+                {"detail": "Backlink data isn't set up on this server.", "code": "dataforseo_not_configured"},
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+        except referring_domains.ReferringDomainsError as exc:
+            return Response(
+                {"detail": str(exc), "code": "referring_domains_failed"}, status=status.HTTP_502_BAD_GATEWAY
+            )
+
+    def get(self, request, slug):
+        return self._respond(request, slug, write=False)
+
+    def post(self, request, slug):
+        return self._respond(request, slug, write=True)

@@ -24,6 +24,7 @@ from .brand import (  # noqa: F401
     DomainAnalyticsSnapshot,
     EntityResolutionReport,
     OverviewInsightReport,
+    ReferringDomainsSnapshot,
 )
 from .citations import (  # noqa: F401
     CitationOutreach,
