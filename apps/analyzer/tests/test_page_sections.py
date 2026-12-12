@@ -304,3 +304,22 @@ class QuoteSectionTests(SimpleTestCase):
         )
         result = _section_result(section, plan, {"allowed_paths": set(), "page_text": "", "phrase_uses": {}})
         self.assertEqual(result["edits"], [])
+
+
+class ScanTraceTests(SectionsApiTests):
+    def test_each_scan_is_one_trace_for_the_brand_account(self):
+        with (
+            mock.patch(f"{SVC}.tracing.start_run") as start,
+            mock.patch(f"{SVC}.tracing.end_run") as end,
+            mock.patch(f"{SVC}.usage.bind_run") as bind,
+            mock.patch(f"{SVC}.usage.unbind") as unbind,
+        ):
+            res, _ = self.scan(self.plan())
+        self.assertEqual(res.status_code, 200)
+        kwargs = start.call_args.kwargs
+        self.assertEqual(kwargs["user_id"], OWNER)
+        self.assertEqual(kwargs["session_id"], f"org-{self.org.id}")
+        self.assertEqual(kwargs["tags"], ["page-enhancer"])
+        bind.assert_called_once()
+        end.assert_called_once()
+        unbind.assert_called_once()

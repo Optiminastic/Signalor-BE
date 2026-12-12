@@ -18,6 +18,9 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from html import escape
 from urllib.parse import urlparse
 
@@ -26,7 +29,9 @@ from pydantic import BaseModel, Field
 from apps.growth_agent.services.execution.brand import brand_card, brand_facts, display_name
 from apps.growth_agent.services.execution.safety import fact_check_text
 from apps.growth_agent.services.execution.writer import KNOWLEDGE_CHARS, WRITER_TIER
+from core.llm import usage
 from core.llm.structured import ask_structured
+from core.observability import tracing
 
 from ..integration_resolve import resolve_store_integration_for_run
 from ..models import AnalysisRun, ContentPageAudit
@@ -271,6 +276,29 @@ def _via_site_audit(url: str, blocked: page_enhancer.PageEnhancerError) -> str:
     return html
 
 
+@contextmanager
+def _scan_trace(run: AnalysisRun, url: str) -> Iterator[None]:
+    """One Langfuse trace per scan, filed under the brand's account, and the scan's AI
+    spend counted against that account like an analysis run. Never raises."""
+    org = run.organization
+    email = (run.email or "").strip().lower()
+    usage.bind_run(run)
+    tracing.start_run(
+        f"page-enhancer-{run.pk}-{uuid.uuid4().hex[:8]}",
+        url=url,
+        organization=getattr(org, "name", "") or "",
+        user_id=email,
+        session_id=f"org-{org.id}" if org else email,
+        tags=["page-enhancer"],
+        extra={"page": url},
+    )
+    try:
+        yield
+    finally:
+        tracing.end_run()
+        usage.unbind()
+
+
 def audit_page(run: AnalysisRun, url: str) -> dict:
     """Scan one of the brand's pages and save the result. Raises PageEnhancerError."""
     if not page_enhancer.is_brand_page(run, url):
@@ -279,6 +307,12 @@ def audit_page(run: AnalysisRun, url: str) -> dict:
     if not sections:
         raise page_enhancer.PageEnhancerError("Couldn't find any readable content on this page.")
     context = _context(run, url, title)
+    with _scan_trace(run, url):
+        return _write_and_save(run, url, (title, sections, context))
+
+
+def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
+    title, sections, context = page
     plan = ask_structured(
         build_prompt(context, sections),
         SectionsPlan,
