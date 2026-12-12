@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzer", "0078_domain_types_forums_vendors"),
+        ("analyzer", "0079_plain_wording"),
         ("organizations", "0009_corpus_hnsw_index"),
     ]
 
