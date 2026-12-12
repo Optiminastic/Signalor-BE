@@ -22,7 +22,15 @@ from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 from .access import accessible_org_ids, writable_org_ids
 from .agent_plan import sow_action_ids
 from .models import AnalysisRun, ContentDraft, ContentGap, UserAction
-from .services import content_calendar, content_drafts, content_gaps, content_page, llms_txt, page_enhancer
+from .services import (
+    content_calendar,
+    content_drafts,
+    content_gaps,
+    content_page,
+    llms_txt,
+    page_enhancer,
+    page_section_audit,
+)
 
 TITLE_MAX = 300
 MARKDOWN_MAX = 60_000
@@ -264,6 +272,56 @@ class PageEnhanceView(APIView):
             return Response(page_enhancer.enhance_page(run, url))
         except page_enhancer.PageEnhancerError as exc:
             return Response({"detail": str(exc)}, status=400)
+
+
+class PageSectionsView(APIView):
+    """Page Enhancer by section for one of the brand's pages.
+
+    GET  runs/s/<slug>/content/sections/?url=  -> the saved audit, or {"audit": null}.
+    POST runs/s/<slug>/content/sections/ {url} -> scan the page now (costs an LLM call,
+         so owners and agency admins only) and save the result.
+    Only the page's readable text is used; its CSS and JavaScript are never read.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        throttle = ExpensiveThrottle if self.request.method == "POST" else PollingThrottle
+        return [throttle()]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        url = str(request.query_params.get("url") or "").strip()
+        if not url:
+            return Response({"detail": "url is required."}, status=400)
+        return Response({"audit": page_section_audit.saved_audit(run, url)})
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        url = str(request.data.get("url") or "").strip()
+        if not url:
+            return Response({"detail": "url is required."}, status=400)
+        try:
+            return Response({"audit": page_section_audit.audit_page(run, url)})
+        except page_enhancer.PageEnhancerError as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+
+class PageSectionPagesView(APIView):
+    """GET runs/s/<slug>/content/sections/pages/ -> the brand's pages with their saved scores."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        return Response({"pages": page_section_audit.pages_with_scores(run)})
 
 
 class LlmsTxtDraftView(APIView):

@@ -100,3 +100,33 @@ class ContentGap(models.Model):
 
     def __str__(self) -> str:
         return f"Gap {self.pk}: {self.topic}"
+
+
+class ContentPageAudit(models.Model):
+    """The Page Enhancer's saved section audit of one of a brand's pages.
+
+    Saved so reopening a page costs no AI call; a rescan overwrites it.
+    ``result`` holds the sections, their gaps and rewrites (see
+    ``services.page_section_audit``); ``score`` is the page's 0-100 coverage.
+    """
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="content_page_audits"
+    )
+    analysis_run = models.ForeignKey(
+        AnalysisRun, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    url = models.URLField(max_length=2048)
+    result = models.JSONField(default=dict)
+    score = models.PositiveSmallIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["url"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "url"], name="uniq_content_page_audit_org_url")
+        ]
+
+    def __str__(self) -> str:
+        return f"Page audit {self.pk}: {self.url}"

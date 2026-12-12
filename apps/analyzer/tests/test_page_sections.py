@@ -1,0 +1,188 @@
+"""Page Enhancer by section: content-only parsing, formats, markers, score, saving, access.
+
+Run: python manage.py test apps.analyzer.tests.test_page_sections --settings=config.settings.test
+"""
+
+from unittest import mock
+
+from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
+
+from apps.analyzer.models import AnalysisRun, ContentPageAudit
+from apps.analyzer.services.page_section_audit import (
+    BlockEdit,
+    SectionPlan,
+    SectionsPlan,
+    page_score,
+    parse_segments,
+)
+from apps.analyzer.services.page_sections import CARDS, FAQ, GRID, LIST, PROSE, parse_sections
+from apps.growth_agent.services.execution.safety import SafetyVerdict
+from apps.organizations.models import Organization
+
+OWNER, STRANGER = "owner@example.test", "stranger@example.test"
+SVC = "apps.analyzer.services.page_section_audit"
+
+PAGE = """<html><head><title>Bandra House</title><style>.hero{color:red}</style>
+<script>window.track = function(){ return 'tracking code'; }</script></head><body>
+<header><p>Header text that is long enough to count</p></header>
+<nav><p>Navigation text that should be ignored entirely</p></nav>
+<main>
+  <h1>An Inspired Bandra Address</h1>
+  <p>Bandra House is a boutique hotel on a quiet street.</p>
+  <p>Our team will welcome you like family at every stay.</p>
+  <h2>Rooms &amp; Suites</h2>
+  <h3>Superior King</h3><p>A calm room with a king bed.</p>
+  <h3>Lifestyle Suite</h3><p>A suite with a separate lounge.</p>
+  <h3>Terrace Suite</h3><p>A suite with a private terrace.</p>
+  <h2>Amenities</h2>
+  <ul><li>All-day dining</li><li>Fitness centre</li><li>Rooftop pool</li></ul>
+  <h2>Hotel information</h2>
+  <dl><dt>Address</dt><dd>Turner Road, Bandra West</dd><dt>Check-in</dt><dd>2 pm</dd></dl>
+  <h2>FAQs</h2>
+  <p>Do you offer airport transfers?</p><p>Yes, on request.</p>
+  <p>Is breakfast included?</p><p>Yes, with every room.</p>
+</main>
+<footer><p>Copyright notice that is long enough to count</p></footer>
+</body></html>"""
+
+
+class ParseSectionsTests(SimpleTestCase):
+    def setUp(self):
+        self.title, self.sections = parse_sections(PAGE)
+
+    def test_reads_only_visible_content_never_css_js_or_chrome(self):
+        text = " ".join(s.heading + " " + s.text for s in self.sections)
+        for unwanted in ("color:red", "tracking code", "Navigation", "Header text", "Copyright"):
+            self.assertNotIn(unwanted, text)
+
+    def test_splits_at_headings_with_codes(self):
+        self.assertEqual(
+            [(s.code, s.heading) for s in self.sections],
+            [
+                ("S1", "An Inspired Bandra Address"),
+                ("S2", "Rooms & Suites"),
+                ("S3", "Amenities"),
+                ("S4", "Hotel information"),
+                ("S5", "FAQs"),
+            ],
+        )
+
+    def test_detects_each_sections_format(self):
+        self.assertEqual([s.format for s in self.sections], [PROSE, CARDS, LIST, GRID, FAQ])
+        self.assertEqual(self.sections[0].format_label, "Prose (2 paragraphs)")
+        self.assertIn("never merge them into prose", self.sections[1].guardrail)
+
+
+class SegmentsAndScoreTests(SimpleTestCase):
+    def test_markers_become_plain_segments_and_unknown_links_become_text(self):
+        segments = parse_segments(
+            "A [[p:boutique hotel in Bandra West]] on [[l:Turner Road]]; see [[k:rooms|/rooms]] "
+            "or [[k:offers|https://evil.example/x]].",
+            {"/rooms"},
+        )
+        kinds = [(s["kind"], s["text"]) for s in segments if s["kind"] != "text"]
+        self.assertEqual(
+            kinds,
+            [("primary", "boutique hotel in Bandra West"), ("local", "Turner Road"), ("link", "rooms")],
+        )
+        self.assertEqual([s.get("path") for s in segments if s["kind"] == "link"], ["/rooms"])
+        self.assertIn({"kind": "text", "text": "offers"}, segments)
+
+    def test_score_is_share_of_targets_present(self):
+        self.assertEqual(
+            page_score(
+                [{"targets_total": 4, "targets_present": 1}, {"targets_total": 0, "targets_present": 0}]
+            ),
+            25,
+        )
+        self.assertEqual(page_score([]), 100)
+
+
+class SectionsApiTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Bandra House", url="https://bandra.example/", owner_email=OWNER
+        )
+        self.run = AnalysisRun.objects.create(
+            organization=self.org, url="https://bandra.example/", email=OWNER, status="complete"
+        )
+        self.client = APIClient()
+        self.endpoint = f"/api/analyzer/runs/s/{self.run.slug}/content/sections/"
+
+    def scan(self, plan, email=OWNER, url="https://bandra.example/"):
+        with (
+            mock.patch("apps.analyzer.services.page_enhancer._fetch_html", return_value=PAGE),
+            mock.patch(f"{SVC}.brand_facts", return_value="facts"),
+            mock.patch(f"{SVC}.display_name", return_value="Bandra House"),
+            mock.patch(f"{SVC}.brand_card", return_value="card"),
+            mock.patch(f"{SVC}.list_pages_for_run", return_value=[{"url": "https://bandra.example/rooms"}]),
+            mock.patch(f"{SVC}.ask_structured", return_value=plan) as ask,
+            mock.patch(f"{SVC}.fact_check_text", return_value=SafetyVerdict(True, ())),
+        ):
+            res = self.client.post(self.endpoint, {"email": email, "url": url}, format="json")
+        return res, ask
+
+    def plan(self):
+        return SectionsPlan(
+            sections=[
+                SectionPlan(
+                    section=0,
+                    gap='Missing "boutique hotel in Bandra West" and "Turner Road".',
+                    primary=["boutique hotel in Bandra West"],
+                    local=["Turner Road"],
+                    edits=[
+                        BlockEdit(
+                            block=1,
+                            new_text="Bandra House is a [[p:boutique hotel in Bandra West]] on [[l:Turner Road]], "
+                            "near our [[k:rooms|/rooms]].",
+                        )
+                    ],
+                )
+            ]
+        )
+
+    def test_owner_scan_returns_sections_saves_and_scores(self):
+        res, _ = self.scan(self.plan())
+        self.assertEqual(res.status_code, 200)
+        audit = res.json()["audit"]
+        first = audit["sections"][0]
+        self.assertEqual(first["code"], "S1")
+        self.assertEqual(first["targets_total"], 2)
+        self.assertEqual(first["targets_present"], 0)
+        self.assertEqual(first["added"], {"primary": 1, "local": 1, "link": 1})
+        self.assertEqual(
+            first["edits"][0]["proposed"],
+            "Bandra House is a boutique hotel in Bandra West on Turner Road, near our rooms.",
+        )
+        self.assertEqual(audit["score"], 0)
+        self.assertTrue(
+            ContentPageAudit.objects.filter(organization=self.org, url="https://bandra.example/").exists()
+        )
+
+        saved = self.client.get(self.endpoint, {"email": OWNER, "url": "https://bandra.example/"})
+        self.assertEqual(saved.json()["audit"]["score"], 0)
+
+    def test_stranger_cannot_scan_or_read(self):
+        res, ask = self.scan(self.plan(), email=STRANGER)
+        self.assertEqual(res.status_code, 404)
+        ask.assert_not_called()
+        read = self.client.get(self.endpoint, {"email": STRANGER, "url": "https://bandra.example/"})
+        self.assertEqual(read.status_code, 404)
+
+    def test_other_sites_are_refused(self):
+        res, ask = self.scan(self.plan(), url="https://other.example/")
+        self.assertEqual(res.status_code, 400)
+        ask.assert_not_called()
+
+    def test_pages_list_carries_saved_scores(self):
+        self.scan(self.plan())
+        with mock.patch(
+            f"{SVC}.list_pages_for_run",
+            return_value=[
+                {"url": "https://bandra.example/", "path": "/"},
+                {"url": "https://bandra.example/rooms", "path": "/rooms"},
+            ],
+        ):
+            res = self.client.get(f"{self.endpoint}pages/", {"email": OWNER})
+        self.assertEqual([p["score"] for p in res.json()["pages"]], [0, None])

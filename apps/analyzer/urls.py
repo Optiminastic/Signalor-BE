@@ -13,6 +13,8 @@ from .draft_views import (
     ContentGapRefreshView,
     LlmsTxtDraftView,
     PageEnhanceView,
+    PageSectionPagesView,
+    PageSectionsView,
 )
 from .sow_views import MasterSowView
 from .views import (
@@ -440,6 +442,12 @@ urlpatterns = [
     # Content optimisation
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
     path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
+    path("runs/s/<str:slug>/content/sections/", PageSectionsView.as_view(), name="content-sections"),
+    path(
+        "runs/s/<str:slug>/content/sections/pages/",
+        PageSectionPagesView.as_view(),
+        name="content-section-pages",
+    ),
     path("runs/s/<str:slug>/content/llms-txt/", LlmsTxtDraftView.as_view(), name="content-llms-txt"),
     path("runs/s/<str:slug>/content/calendar/", ContentCalendarView.as_view(), name="content-calendar"),
     path(
