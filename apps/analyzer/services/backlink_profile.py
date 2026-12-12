@@ -12,13 +12,14 @@ competitors); this module only fetches, shapes and caches.
 
 from __future__ import annotations
 
+import re
 from datetime import date, timedelta
 
 from django.utils import timezone
 
 from apps.integrations.services import dataforseo
 
-from ..models import AnalysisRun, BacklinkProfileCache
+from ..models import AnalysisRun, BacklinkCompareDomain, BacklinkProfileCache
 
 CACHE_TTL = timedelta(hours=24)
 HISTORY_MONTHS = 12
@@ -32,18 +33,26 @@ def bare_domain(url: str) -> str:
 
 
 def profile_domains(run: AnalysisRun) -> list[dict]:
-    """The domains this brand may look up: itself first, then each tracked competitor."""
+    """The domains this brand may look up: itself, its tracked competitors, then the
+    domains it added to compare against. ``source`` is brand | tracked | added."""
     out: list[dict] = []
     seen: set[str] = set()
-    brand = bare_domain(run.url)
-    if brand:
-        out.append({"domain": brand, "name": run.brand_name or brand, "is_brand": True})
-        seen.add(brand)
+
+    def add(domain: str, name: str, source: str) -> None:
+        if domain and domain not in seen:
+            out.append(
+                {"domain": domain, "name": name or domain, "is_brand": source == "brand", "source": source}
+            )
+            seen.add(domain)
+
+    add(bare_domain(run.url), run.brand_name, "brand")
     for name, url in run.competitors.values_list("name", "url"):
-        d = bare_domain(url)
-        if d and d not in seen:
-            out.append({"domain": d, "name": name or d, "is_brand": False})
-            seen.add(d)
+        add(bare_domain(url), name, "tracked")
+    if run.organization_id:
+        for domain in BacklinkCompareDomain.objects.filter(organization_id=run.organization_id).values_list(
+            "domain", flat=True
+        ):
+            add(domain, domain, "added")
     return out
 
 
@@ -171,3 +180,39 @@ def get_table(domain: str, kind: str) -> dict:
 
     payload, fetched_at = _cached(domain, f"table:{kind}", fetch)
     return {"domain": domain, "kind": kind, **payload, "updated_at": fetched_at}
+
+
+MAX_ADDED_DOMAINS = 10
+_DOMAIN = re.compile(r"^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
+
+
+class CompareDomainError(ValueError):
+    """A domain the brand cannot add to its comparison list."""
+
+
+def add_compare_domain(run: AnalysisRun, raw: str, added_by: str) -> str:
+    """Save a domain to compare against for the run's brand; returns the bare domain."""
+    if not run.organization_id:
+        raise CompareDomainError("Save this brand before adding competitors.")
+    domain = bare_domain(raw or "")
+    if not _DOMAIN.match(domain):
+        raise CompareDomainError("Enter a domain like example.com.")
+    if domain in {d["domain"] for d in profile_domains(run)}:
+        raise CompareDomainError("That domain is already in your list.")
+    added = BacklinkCompareDomain.objects.filter(organization_id=run.organization_id)
+    if added.count() >= MAX_ADDED_DOMAINS:
+        raise CompareDomainError(f"You can add up to {MAX_ADDED_DOMAINS} domains. Remove one first.")
+    BacklinkCompareDomain.objects.create(
+        organization_id=run.organization_id, domain=domain, added_by=added_by
+    )
+    return domain
+
+
+def remove_compare_domain(run: AnalysisRun, raw: str) -> bool:
+    """Remove a domain the brand added (tracked competitors cannot be removed here)."""
+    if not run.organization_id:
+        return False
+    deleted, _ = BacklinkCompareDomain.objects.filter(
+        organization_id=run.organization_id, domain=bare_domain(raw or "")
+    ).delete()
+    return bool(deleted)

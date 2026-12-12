@@ -7,6 +7,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.integrations.services.dataforseo import DataForSEOError, DataForSEONotConfigured
+from core.auth.identity import resolve_request_email
 from core.permissions.throttling import ExpensiveThrottle
 
 from ._shared import _scoped_run
@@ -129,3 +130,40 @@ class BacklinkCompareView(APIView):
             return Response({"domains": domains, **compare(picked[:MAX_COMPARE])})
         except (DataForSEONotConfigured, DataForSEOError) as exc:
             return _upstream_error(exc)
+
+
+class BacklinkCompareDomainsView(APIView):
+    """POST {domain} / DELETE ?domain= on /runs/s/<slug>/backlinks/compare/domains/ — add a
+    domain to the brand's own comparison list, or remove one it added. Verified callers
+    only; capped per brand. Returns the updated list of domains."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug):
+        from ..services.backlink_profile import CompareDomainError, add_compare_domain, profile_domains
+
+        email, err = resolve_request_email(request, require_verified=True)
+        if err is not None:
+            return err
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        try:
+            domain = add_compare_domain(run, str(request.data.get("domain") or ""), email)
+        except CompareDomainError as exc:
+            return Response({"detail": str(exc), "code": "bad_domain"}, status=400)
+        return Response({"domain": domain, "domains": profile_domains(run)}, status=201)
+
+    def delete(self, request, slug):
+        from ..services.backlink_profile import profile_domains, remove_compare_domain
+
+        _, err = resolve_request_email(request, require_verified=True)
+        if err is not None:
+            return err
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        if not remove_compare_domain(run, request.query_params.get("domain") or ""):
+            return Response({"detail": "Not in your added domains.", "code": "not_found"}, status=404)
+        return Response({"domains": profile_domains(run)})

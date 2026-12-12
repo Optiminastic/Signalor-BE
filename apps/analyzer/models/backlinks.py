@@ -469,3 +469,26 @@ class BlogPost(models.Model):
 
     def __str__(self):
         return f"BlogPost<{self.site}/{self.slug}>"
+
+
+class BacklinkCompareDomain(models.Model):
+    """A domain a brand added itself to compare backlinks against.
+
+    Separate from tracked ``Competitor`` rows on purpose: adding one here only widens
+    which domains the Backlinks pages may look up for this brand, and never changes
+    the competitors used for AI visibility. Capped per brand by the service.
+    """
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="backlink_compare_domains"
+    )
+    domain = models.CharField(max_length=255)
+    added_by = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("organization", "domain")]
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.organization_id}: {self.domain}"

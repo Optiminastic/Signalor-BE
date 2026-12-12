@@ -177,3 +177,56 @@ class DemoModeTests(_Base):
             links = self._get("explore/backlinks/", anchor=top["anchor"]).json()
             self.assertEqual(links["total"], top["backlinks"])
             self.assertTrue(all(r["anchor"] == top["anchor"] for r in links["rows"]))
+
+
+class CompareDomainTests(_Base):
+    """Brands can add their own domains to compare; strangers and bad input cannot."""
+
+    def _as(self, email):
+        from core.auth.jwt import VerifiedUser
+
+        return patch(
+            "rest_framework.request.Request.user",
+            new_callable=lambda: property(lambda _s: VerifiedUser(email=email)),
+        )
+
+    def _post(self, domain):
+        return self.client.post(
+            f"/api/analyzer/runs/s/{self.run.slug}/backlinks/compare/domains/",
+            {"domain": domain},
+            content_type="application/json",
+        )
+
+    def test_owner_adds_a_domain_and_can_then_explore_it(self):
+        with self._as("o@acme.com"):
+            r = self._post("https://www.Other-Shop.com/about")
+        self.assertEqual(r.status_code, 201)
+        self.assertEqual(r.json()["domain"], "other-shop.com")
+        added = [d for d in r.json()["domains"] if d["source"] == "added"]
+        self.assertEqual([d["domain"] for d in added], ["other-shop.com"])
+        with patch(f"{DFS}.fetch_backlink_rows", return_value=([], 0)):
+            self.assertEqual(self._get("explore/anchors/", domain="other-shop.com").status_code, 200)
+
+    def test_bad_duplicate_and_over_the_cap_are_refused(self):
+        from apps.analyzer.services.backlink_profile import MAX_ADDED_DOMAINS
+
+        with self._as("o@acme.com"):
+            for bad in ("not a domain", "localhost", "rival.io", "acme.com"):
+                self.assertEqual(self._post(bad).status_code, 400, bad)
+            for i in range(MAX_ADDED_DOMAINS):
+                self.assertEqual(self._post(f"site{i}.com").status_code, 201)
+            self.assertEqual(self._post("one-more.com").status_code, 400)
+
+    def test_unverified_and_stranger_cannot_add_or_remove(self):
+        self.assertEqual(self._post("other.com").status_code, 401)
+        with self._as("x@other.com"):
+            self.assertEqual(self._post("other.com").status_code, 404)
+
+    def test_remove_only_touches_added_domains(self):
+        url = f"/api/analyzer/runs/s/{self.run.slug}/backlinks/compare/domains/"
+        with self._as("o@acme.com"):
+            self._post("other.com")
+            self.assertEqual(self.client.delete(f"{url}?domain=rival.io").status_code, 404)
+            r = self.client.delete(f"{url}?domain=other.com")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("other.com", [d["domain"] for d in r.json()["domains"]])

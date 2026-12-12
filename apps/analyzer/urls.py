@@ -22,6 +22,7 @@ from .views import (
     # New features
     AutoFixView,
     BacklinkCatalogView,
+    BacklinkCompareDomainsView,
     BacklinkCompareView,
     BacklinkExploreView,
     BacklinkOrderConfirmPaymentView,
@@ -429,6 +430,11 @@ urlpatterns = [
         name="backlink-explore",
     ),
     path("runs/s/<str:slug>/backlinks/compare/", BacklinkCompareView.as_view(), name="backlink-compare"),
+    path(
+        "runs/s/<str:slug>/backlinks/compare/domains/",
+        BacklinkCompareDomainsView.as_view(),
+        name="backlink-compare-domains",
+    ),
     path(
         "runs/s/<str:slug>/backlinks/orders/", BacklinkOrderListCreateView.as_view(), name="backlink-orders"
     ),

@@ -81,6 +81,7 @@ from .autofix import (  # noqa: F401
     GeoImprovementsView,
 )
 from .backlink_profile import (  # noqa: F401
+    BacklinkCompareDomainsView,
     BacklinkCompareView,
     BacklinkExploreView,
     BacklinkProfileTableView,

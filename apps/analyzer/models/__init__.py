@@ -9,6 +9,7 @@ every ``db_table`` keeps its default, so the database is untouched.
 """
 
 from .backlinks import (  # noqa: F401
+    BacklinkCompareDomain,
     BacklinkOpportunity,
     BacklinkOrder,
     BacklinkProduct,
@@ -98,6 +99,7 @@ __all__ = [
     "BacklinkProduct",
     "BacklinkProvider",
     "BacklinkSchedule",
+    "BacklinkCompareDomain",
     "BacklinkProfileCache",
     "BacklinkSnapshot",
     "BlogAutomationConfig",
