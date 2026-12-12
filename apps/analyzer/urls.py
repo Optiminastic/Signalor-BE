@@ -25,6 +25,8 @@ from .views import (
     BacklinkOrderConfirmPaymentView,
     BacklinkOrderDetailView,
     BacklinkOrderListCreateView,
+    BacklinkProfileTableView,
+    BacklinkProfileView,
     BacklinkScheduleView,
     BlogAutomationCalendarView,
     BlogAutomationConfigView,
@@ -401,6 +403,12 @@ urlpatterns = [
         name="blog-publish-network",
     ),
     path("runs/s/<str:slug>/backlinks/catalog/", BacklinkCatalogView.as_view(), name="backlink-catalog"),
+    path("runs/s/<str:slug>/backlinks/profile/", BacklinkProfileView.as_view(), name="backlink-profile"),
+    path(
+        "runs/s/<str:slug>/backlinks/profile/table/",
+        BacklinkProfileTableView.as_view(),
+        name="backlink-profile-table",
+    ),
     path(
         "runs/s/<str:slug>/backlinks/orders/", BacklinkOrderListCreateView.as_view(), name="backlink-orders"
     ),

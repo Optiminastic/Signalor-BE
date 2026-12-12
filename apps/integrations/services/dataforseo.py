@@ -428,3 +428,59 @@ def fetch_relevant_pages(domain: str, *, limit: int = 20, location_code: int = 2
             }
         )
     return out
+
+
+# ── Backlink profile (the customer Backlinks > Profile tab) ─────────────────
+# Ranks are asked on DataForSEO's 0-100 scale so they read as "authority of 100".
+PROFILE_RANK_SCALE = "one_hundred"
+PROFILE_TABLE_ENDPOINTS = {
+    "domains": ("/backlinks/referring_domains/live", ["rank,desc"]),
+    "links": ("/backlinks/backlinks/live", ["rank,desc"]),
+    "pages": ("/backlinks/domain_pages/live", ["page_summary.referring_domains,desc"]),
+}
+
+
+def fetch_backlink_summary(domain: str) -> dict:
+    """Headline backlink numbers for one domain (subdomains included)."""
+    body = _post(
+        "/backlinks/summary/live",
+        [
+            {
+                "target": _normalize_target(domain),
+                "include_subdomains": True,
+                "rank_scale": PROFILE_RANK_SCALE,
+            }
+        ],
+    )
+    return _first_result(body)
+
+
+def fetch_backlink_history(domain: str, date_from: str) -> list[dict]:
+    """Monthly totals (and new/lost counts) for one domain since ``date_from`` (yyyy-mm-dd)."""
+    body = _post(
+        "/backlinks/history/live",
+        [{"target": _normalize_target(domain), "date_from": date_from, "rank_scale": PROFILE_RANK_SCALE}],
+    )
+    return _extract_items(body)
+
+
+def fetch_backlink_table(domain: str, kind: str, *, limit: int = 100) -> tuple[list[dict], int]:
+    """One of the profile's tables: referring ``domains``, ``links`` or top ``pages``.
+
+    Returns (items, total_count). ``kind`` must be a key of PROFILE_TABLE_ENDPOINTS.
+    """
+    path, order_by = PROFILE_TABLE_ENDPOINTS[kind]
+    body = _post(
+        path,
+        [
+            {
+                "target": _normalize_target(domain),
+                "include_subdomains": True,
+                "limit": limit,
+                "order_by": order_by,
+                "rank_scale": PROFILE_RANK_SCALE,
+            }
+        ],
+    )
+    result = _first_result(body)
+    return list(result.get("items") or []), int(result.get("total_count") or 0)

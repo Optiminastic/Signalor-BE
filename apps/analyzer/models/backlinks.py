@@ -29,6 +29,28 @@ class BacklinkSnapshot(models.Model):
         return f"BacklinkSnapshot {self.domain} (RD={self.referring_domains})"
 
 
+class BacklinkProfileCache(models.Model):
+    """One cached DataForSEO answer for the Backlinks > Profile tab.
+
+    Keyed by bare domain and section (summary, history, or one of the tables), so
+    a brand and its competitors share entries across analyses. Refreshed after a
+    day by ``services/backlink_profile.py``; rows are derived data, safe to delete.
+    """
+
+    domain = models.CharField(max_length=255)
+    section = models.CharField(max_length=20)
+    payload = models.JSONField(default=dict)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["domain", "section"], name="uniq_backlink_profile_cache"),
+        ]
+
+    def __str__(self):
+        return f"BacklinkProfileCache {self.domain}/{self.section}"
+
+
 class BacklinkOpportunity(models.Model):
     """
     A site where the user can submit/list/earn a backlink — generated per prompt
@@ -444,4 +466,3 @@ class BlogPost(models.Model):
 
     def __str__(self):
         return f"BlogPost<{self.site}/{self.slug}>"
-

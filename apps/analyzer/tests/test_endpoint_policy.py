@@ -25,6 +25,8 @@ POLICY = [
     (views.PromptAnswerBlockView, ExpensiveThrottle, {"post"}),
     (views.EntityResolutionView, ExpensiveThrottle, {"post"}),
     (views.IndexNowView, ExpensiveThrottle, {"get", "post"}),
+    (views.BacklinkProfileView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkProfileTableView, ExpensiveThrottle, {"get"}),
 ]
 
 

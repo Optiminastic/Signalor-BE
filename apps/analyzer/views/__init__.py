@@ -80,6 +80,7 @@ from .autofix import (  # noqa: F401
     AutoFixView,
     GeoImprovementsView,
 )
+from .backlink_profile import BacklinkProfileTableView, BacklinkProfileView  # noqa: F401
 from .backlinks import (  # noqa: F401
     BacklinkCatalogView,
     BacklinkOrderConfirmPaymentView,
