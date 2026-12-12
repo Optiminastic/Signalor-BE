@@ -18,6 +18,7 @@ from apps.analyzer.services.page_section_audit import (
     parse_segments,
 )
 from apps.analyzer.services.page_sections import CARDS, FAQ, GRID, LIST, PROSE, parse_sections
+from apps.analyzer.site_audit.client import SiteAuditError
 from apps.growth_agent.services.execution.safety import SafetyVerdict
 from apps.organizations.models import Organization
 
@@ -235,3 +236,49 @@ class BlockedPageTests(SimpleTestCase):
         ):
             page_enhancer._fetch_html("https://bandra.example/")
         self.assertIn("Allow SignalorBot", str(ctx.exception))
+
+
+class SiteAuditFallbackTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Bandra House", url="https://bandra.example/", owner_email=OWNER
+        )
+        self.run = AnalysisRun.objects.create(
+            organization=self.org, url="https://bandra.example/", email=OWNER, status="complete"
+        )
+        self.blocked = page_enhancer.PageEnhancerError(page_enhancer.BLOCKED_MESSAGE)
+
+    def read(self, client):
+        with (
+            mock.patch(f"{SVC}.resolve_store_integration_for_run", return_value=None),
+            mock.patch("apps.analyzer.services.page_enhancer._fetch_html", side_effect=self.blocked),
+            mock.patch(f"{SVC}.SiteAuditClient.from_settings", return_value=client),
+        ):
+            return page_section_audit.page_html(self.run, "https://bandra.example/")
+
+    def test_blocked_page_is_read_through_the_site_audit_crawler(self):
+        client = mock.Mock()
+        client.page_html.return_value = PAGE
+        self.assertEqual(self.read(client), PAGE)
+        client.page_html.assert_called_once_with("https://bandra.example/")
+
+    def test_keeps_the_blocked_message_when_the_crawler_fails_too(self):
+        client = mock.Mock()
+        client.page_html.side_effect = SiteAuditError("down")
+        with self.assertRaises(page_enhancer.PageEnhancerError) as ctx:
+            self.read(client)
+        self.assertEqual(str(ctx.exception), page_enhancer.BLOCKED_MESSAGE)
+
+    def test_other_errors_do_not_use_the_crawler(self):
+        client = mock.Mock()
+        with (
+            mock.patch(f"{SVC}.resolve_store_integration_for_run", return_value=None),
+            mock.patch(
+                "apps.analyzer.services.page_enhancer._fetch_html",
+                side_effect=page_enhancer.PageEnhancerError("The page answered with an error (500)."),
+            ),
+            mock.patch(f"{SVC}.SiteAuditClient.from_settings", return_value=client),
+            self.assertRaises(page_enhancer.PageEnhancerError),
+        ):
+            page_section_audit.page_html(self.run, "https://bandra.example/")
+        client.page_html.assert_not_called()

@@ -16,6 +16,7 @@ applied here: the person applies a section through the editor's existing route.
 
 from __future__ import annotations
 
+import logging
 import re
 from html import escape
 from urllib.parse import urlparse
@@ -29,9 +30,12 @@ from core.llm.structured import ask_structured
 
 from ..integration_resolve import resolve_store_integration_for_run
 from ..models import AnalysisRun, ContentPageAudit
+from ..site_audit.client import SiteAuditClient, SiteAuditError
 from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
 from .page_sections import Section, parse_sections
+
+logger = logging.getLogger(__name__)
 
 PURPOSE = "content-page-sections"
 MAX_TOKENS = 4000
@@ -208,14 +212,31 @@ def _check(results: list[dict], context: dict, sections: list[Section]) -> tuple
 
 def page_html(run: AnalysisRun, url: str) -> bytes | str:
     """The page's HTML: through the brand's connected WordPress/Shopify plugin when
-    there is one (it works even when a firewall blocks public readers), else the
-    public page."""
+    there is one, else the public page; if a firewall turns our reader away, through
+    the site audit crawler, which reads the same pages in every audit."""
     integration = resolve_store_integration_for_run(run.organization, url) if run.organization_id else None
     if integration:
         body, title, _ = content_optimisation._fetch_via_plugin(integration, url)
         if body:
             return f"<html><head><title>{escape(title)}</title></head><body><main>{body}</main></body></html>"
-    return page_enhancer._fetch_html(url)
+    try:
+        return page_enhancer._fetch_html(url)
+    except page_enhancer.PageEnhancerError as blocked:
+        if str(blocked) != page_enhancer.BLOCKED_MESSAGE:
+            raise
+        return _via_site_audit(url, blocked)
+
+
+def _via_site_audit(url: str, blocked: page_enhancer.PageEnhancerError) -> str:
+    """Our reader was turned away; read the page the way the site audit crawler does."""
+    try:
+        html = SiteAuditClient.from_settings().page_html(url)
+    except SiteAuditError as exc:
+        logger.info("site audit page read failed for %s: %s", url, exc)
+        raise blocked from exc
+    if not html:
+        raise blocked
+    return html
 
 
 def audit_page(run: AnalysisRun, url: str) -> dict:

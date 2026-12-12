@@ -11,6 +11,7 @@ import os
 import re
 import signal
 import subprocess
+import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -69,6 +70,39 @@ def _run(cmd: list[str], **kw) -> subprocess.CompletedProcess:
     return subprocess.run(
         cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_SEC, **kw
     )
+
+
+PAGE_HTML_TIMEOUT_SEC = 60
+PAGE_HTML_MAX_BYTES = 5_000_000
+
+
+def page_html(url: str) -> str:
+    """One page's HTML as SiteOne sees it, with scripts and styles stripped.
+
+    The Page Enhancer reads a brand page's content through here when the backend's
+    own reader is turned away: SiteOne fetches it the same way it does in every audit.
+    """
+    with tempfile.TemporaryDirectory(prefix="page-html-") as tmp:
+        out = Path(tmp) / "site"
+        cmd = [
+            str(SITEONE),
+            f"--url={url}",
+            "--single-page",
+            f"--offline-export-dir={out}",
+            "--disable-images",
+            "--disable-styles",
+            "--disable-javascript",
+            "--disable-fonts",
+            "--disable-files",
+            "--timeout=15",
+            "--output-text-file=",
+            "--http-cache-dir=off",
+        ]
+        subprocess.run(cmd, capture_output=True, cwd=tmp, timeout=PAGE_HTML_TIMEOUT_SEC)
+        pages = sorted(out.rglob("*.html"), key=lambda f: len(f.relative_to(out).parts))
+        if not pages:
+            raise RuntimeError("the page could not be read")
+        return pages[0].read_bytes()[:PAGE_HTML_MAX_BYTES].decode("utf-8", errors="replace")
 
 
 # ── CodoSEO ────────────────────────────────────────────────────────────────
