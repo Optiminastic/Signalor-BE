@@ -53,9 +53,10 @@ def _rng(domain: str) -> random.Random:
 def _links(domain: str) -> list[dict]:
     rng = _rng(domain)
     brand = domain.split(".")[0]
-    sites = rng.sample(SITES, 10)  # each domain gets its own mix, so link gaps exist
+    # each domain gets its own size and mix of linking sites, so the comparison and link gaps differ
+    sites = rng.sample(SITES, rng.randint(6, len(SITES)))
     out = []
-    for i in range(80):
+    for i in range(rng.randint(40, 160)):
         site = rng.choice(sites)
         month = rng.randint(1, 12)
         out.append(
