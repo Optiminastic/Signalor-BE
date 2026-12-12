@@ -552,3 +552,89 @@ class LimitBlockEvent(models.Model):
 
     def __str__(self):
         return f"{self.email} blocked by {self.limit_key}"
+
+
+# ─── Credits ────────────────────────────────────────────────────────────────
+# One wallet per account (keyed by the account owner's email), shared by every
+# brand that account owns. The balance is a cache of the ledger: every change is
+# one append-only CreditLedgerEntry, and the two are written in one transaction.
+
+
+class CreditWallet(models.Model):
+    email = models.EmailField(unique=True, db_index=True)
+    balance = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(balance__gte=0), name="credit_wallet_balance_non_negative"
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.email}: {self.balance} credits"
+
+
+class _CreditLedgerQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise CreditLedgerImmutableError("Credit ledger rows cannot be updated.")
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        raise CreditLedgerImmutableError("Credit ledger rows cannot be updated.")
+
+    def delete(self):
+        raise CreditLedgerImmutableError("Credit ledger rows cannot be deleted.")
+
+
+class CreditLedgerImmutableError(Exception):
+    pass
+
+
+class CreditLedgerEntry(models.Model):
+    """One change to a wallet. Insert-only.
+
+    ``reference`` is the idempotency key for automatic entries (a Dodo payment
+    id for a plan grant, an order id for a hold or a release): the unique
+    constraint on (kind, reference) makes a replayed webhook or a retried
+    order a no-op instead of a second credit or debit.
+    """
+
+    class Kind(models.TextChoices):
+        PLAN_GRANT = "plan_grant", "Plan credits"
+        ORDER_HOLD = "order_hold", "Held for an order"
+        ORDER_RELEASE = "order_release", "Returned from an order"
+        STAFF_ADJUSTMENT = "staff_adjustment", "Staff adjustment"
+
+    wallet = models.ForeignKey(CreditWallet, on_delete=models.PROTECT, related_name="entries")
+    kind = models.CharField(max_length=24, choices=Kind.choices, db_index=True)
+    delta = models.IntegerField()
+    balance_after = models.IntegerField()
+    reference = models.CharField(max_length=128, blank=True, default="")
+    note = models.CharField(max_length=500, blank=True, default="")
+    actor_email = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    objects = _CreditLedgerQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["kind", "reference"],
+                condition=~models.Q(reference=""),
+                name="uniq_credit_ledger_kind_reference",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise CreditLedgerImmutableError("Credit ledger rows cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise CreditLedgerImmutableError("Credit ledger rows cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.wallet.email} {self.kind} {self.delta:+d}"

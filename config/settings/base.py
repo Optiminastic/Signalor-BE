@@ -684,3 +684,22 @@ GROWTH_APP_ORIGINS = [
     for origin in os.getenv("GROWTH_APP_ORIGINS", FRONTEND_BASE_URL).split(",")
     if origin.strip()
 ]
+
+# ─── Credits (backlink marketplace) ─────────────────────────────────────────
+# Product decisions still open; these are the safe defaults until they're made.
+# Value of one credit in rupees (₹0.40 = 1 credit).
+CREDIT_VALUE_INR = float(os.getenv("CREDIT_VALUE_INR", "0.40"))
+# Rupees per unit of each catalogue currency, to price products in credits.
+CREDIT_FX_TO_INR = {
+    "INR": 1.0,
+    "USD": float(os.getenv("CREDIT_FX_USD_INR", "85")),
+    "GBP": float(os.getenv("CREDIT_FX_GBP_INR", "108")),
+    "EUR": float(os.getenv("CREDIT_FX_EUR_INR", "92")),
+}
+# Credits added on each successful plan payment. 0 = none until decided.
+PLAN_MONTHLY_CREDITS = {
+    "starter": int(os.getenv("CREDITS_PLAN_STARTER", "0")),
+    "agency": int(os.getenv("CREDITS_PLAN_AGENCY", "0")),
+    "pro": int(os.getenv("CREDITS_PLAN_PRO", "0")),
+    "business": int(os.getenv("CREDITS_PLAN_BUSINESS", "0")),
+}
