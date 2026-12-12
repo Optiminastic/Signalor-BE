@@ -134,7 +134,7 @@ class SectionsApiTests(TestCase):
                     edits=[
                         BlockEdit(
                             block=1,
-                            new_text="Bandra House is a [[p:boutique hotel in Bandra West]] on [[l:Turner Road]], "
+                            new_text="<p>Bandra House is a [[p:boutique hotel in Bandra West]] on [[l:Turner Road]], "
                             "near our [[k:rooms|/rooms]].",
                         )
                     ],

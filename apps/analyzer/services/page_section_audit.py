@@ -36,6 +36,7 @@ MAX_TOKENS = 4000
 MAX_TARGETS = 6
 MAX_LINK_CHOICES = 25
 MARKER_RE = re.compile(r"\[\[(p|l|k):([^\]]+)\]\]")
+HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 KIND = {"p": "primary", "l": "local", "k": "link"}
 
 
@@ -59,7 +60,7 @@ class SectionsPlan(BaseModel):
 def _section_listing(sections: list[Section]) -> str:
     parts = []
     for s in sections:
-        blocks = "\n".join(f"  [{b['index']}] <{b['tag']}> {b['text']}" for b in s.blocks)
+        blocks = "\n".join(f"  [{b['index']}] ({b['tag']}) {b['text']}" for b in s.blocks)
         parts.append(
             f"SECTION {s.index}: {s.heading}\nFORMAT: {s.format_label}\nGUARDRAIL: {s.guardrail}\n{blocks}"
         )
@@ -78,12 +79,13 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
         f"{context['knowledge'] or '(none)'}\n\n"
         f"PAGES ON THE BRAND'S SITE YOU MAY LINK TO:\n{links}\n\n"
         "YOUR BRIEF, FOR EVERY SECTION\n"
-        f"1. primary: up to {MAX_TARGETS // 2} short buyer phrases (taken from the questions above) this "
-        "section should contain. local: up to 3 real places near the brand that the page or facts name.\n"
+        f"1. primary: up to {MAX_TARGETS // 2} short topic phrases (2-6 words, e.g. 'AI search visibility "
+        "audit') drawn from the questions above that this section should contain. Never a whole question and "
+        "never first person ('my', 'I'). local: up to 3 real places near the brand that the page or facts name.\n"
         "2. gap: one sentence naming what is missing, quoting the phrases.\n"
         "3. edits: rewrite only the blocks that need it so the section contains its phrases. Obey the "
         "section's GUARDRAIL exactly: keep its format, its number of items and roughly its length.\n"
-        "4. In new_text, wrap each primary phrase you add as [[p:phrase]], each local place as [[l:place]], "
+        "4. new_text is plain text with no HTML tags. Work each phrase into the brand's own voice. Wrap each primary phrase you add as [[p:phrase]], each local place as [[l:place]], "
         "and each internal link as [[k:anchor text|/path]] using only paths from the list above.\n"
         "5. Sound like this brand and never invent facts: no prices, numbers, times, awards or claims the "
         "page or facts don't state. If a section is already strong, return no edits for it.\n"
@@ -137,7 +139,8 @@ def _edits(section: Section, plan: SectionPlan, allowed_paths: set[str]) -> list
         block = by_index.get(edit.block)
         if block is None or edit.block in used:
             continue
-        segments = parse_segments(" ".join(edit.new_text.split()), allowed_paths)
+        cleaned = HTML_TAG_RE.sub(" ", edit.new_text)
+        segments = parse_segments(" ".join(cleaned.split()), allowed_paths)
         proposed = plain_text(segments)
         if not proposed or proposed == block["text"]:
             continue
