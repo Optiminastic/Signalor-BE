@@ -34,13 +34,15 @@ from ..site_audit.client import SiteAuditClient, SiteAuditError
 from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
 from .page_sections import Section, parse_sections
+from .section_edit_rules import is_locked, keep_edit
 
 logger = logging.getLogger(__name__)
 
 PURPOSE = "content-page-sections"
 MAX_TOKENS = 4000
 MAX_TARGETS = 6
-MAX_LINK_CHOICES = 25
+MAX_LINK_CHOICES = 40
+MAX_EDITS_PER_SECTION = 2
 MARKER_RE = re.compile(r"\[\[(p|l|k):([^\]]+)\]\]")
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 KIND = {"p": "primary", "l": "local", "k": "link"}
@@ -66,7 +68,9 @@ class SectionsPlan(BaseModel):
 def _section_listing(sections: list[Section]) -> str:
     parts = []
     for s in sections:
-        blocks = "\n".join(f"  [{b['index']}] ({b['tag']}) {b['text']}" for b in s.blocks)
+        blocks = "\n".join(
+            f"  [{b['index']}] ({b['tag']}{', locked' if is_locked(b) else ''}) {b['text']}" for b in s.blocks
+        )
         parts.append(
             f"SECTION {s.index}: {s.heading}\nFORMAT: {s.format_label}\nGUARDRAIL: {s.guardrail}\n{blocks}"
         )
@@ -75,7 +79,7 @@ def _section_listing(sections: list[Section]) -> str:
 
 def build_prompt(context: dict, sections: list[Section]) -> str:
     asked = "\n".join(f"- {p}" for p in context["prompts"]) or "(none tracked yet)"
-    links = "\n".join(f"- {p}" for p in context["link_paths"]) or "(none)"
+    links = "\n".join(f"- {path} ({title or 'untitled'})" for path, title in context["links"]) or "(none)"
     return (
         f"Brand: {context['brand']}\nPage on the brand's own site: {context['url']}\n\n"
         "THE PAGE, AS SECTIONS (the brand speaking for itself; trust it over other notes):\n"
@@ -85,17 +89,25 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
         f"{context['knowledge'] or '(none)'}\n\n"
         f"PAGES ON THE BRAND'S SITE YOU MAY LINK TO:\n{links}\n\n"
         "YOUR BRIEF, FOR EVERY SECTION\n"
-        f"1. primary: up to {MAX_TARGETS // 2} short topic phrases (2-6 words, e.g. 'AI search visibility "
-        "audit') drawn from the questions above that this section should contain. Never a whole question and "
-        "never first person ('my', 'I'). local: up to 3 real places near the brand that the page or facts name.\n"
-        "2. gap: one sentence naming what is missing, quoting the phrases.\n"
-        "3. edits: rewrite only the blocks that need it so the section contains its phrases. Obey the "
-        "section's GUARDRAIL exactly: keep its format, its number of items and roughly its length.\n"
-        "4. new_text is plain text with no HTML tags. Work each phrase into the brand's own voice. Wrap each primary phrase you add as [[p:phrase]], each local place as [[l:place]], "
-        "and each internal link as [[k:anchor text|/path]] using only paths from the list above.\n"
-        "5. Sound like this brand and never invent facts: no prices, numbers, times, awards or claims the "
-        "page or facts don't state. If a section is already strong, return no edits for it.\n"
-        f"6. Never use these generic phrases: {', '.join(page_enhancer.GENERIC_PHRASES)}. No hype, no emoji."
+        f"1. primary: up to {MAX_TARGETS // 2} short topic phrases (2-6 words, e.g. 'personalized name planks') "
+        "drawn from the buyer questions above that fit what this section is about. Never a whole question, "
+        "never first person ('my', 'I'). local: up to 2 real places (city, area, country) the page or facts "
+        "name for where the brand sells or delivers; leave empty if none are stated.\n"
+        "2. gap: one plain sentence for the owner naming what buyers search for that this section misses, "
+        "quoting the phrases.\n"
+        f"3. edits: at most {MAX_EDITS_PER_SECTION} edits per section, on the lines that matter most (the "
+        "section's main heading or its descriptive sentences). Never edit a line marked locked: prices, "
+        "buttons, ratings and short labels stay exactly as they are. Obey the section's GUARDRAIL: keep its "
+        "format, item count and roughly its length.\n"
+        "4. Each edit must add at least one marked phrase, place or link. Work them into the sentence's own "
+        "grammar so it reads as if the brand wrote it: no brackets, no keyword lists, no repeated words.\n"
+        "5. Where a page in the list above is relevant to the section, add one internal link to it with a "
+        "natural anchor.\n"
+        "6. new_text is plain text, no HTML. Mark each added primary phrase as [[p:phrase]], each place as "
+        "[[l:place]], each link as [[k:anchor text|/path]] using only paths from the list.\n"
+        "7. Never invent facts: no new prices, numbers, dates, awards or claims the page or facts don't "
+        "state. If a section is already strong, return no edits for it.\n"
+        f"8. Never use these generic phrases: {', '.join(page_enhancer.GENERIC_PHRASES)}. No hype, no emoji."
     )
 
 
@@ -138,17 +150,22 @@ def _targets(plan: SectionPlan) -> list[str]:
     return out[:MAX_TARGETS]
 
 
-def _edits(section: Section, plan: SectionPlan, allowed_paths: set[str]) -> list[dict]:
+def _edits(section: Section, plan: SectionPlan, rules: dict) -> list[dict]:
+    """The plan's rewrites that pass every rule in ``section_edit_rules``."""
     by_index = {b["index"]: b for b in section.blocks}
     out, used = [], set()
     for edit in plan.edits:
+        if len(out) >= MAX_EDITS_PER_SECTION:
+            break
         block = by_index.get(edit.block)
         if block is None or edit.block in used:
             continue
         cleaned = HTML_TAG_RE.sub(" ", edit.new_text)
-        segments = parse_segments(" ".join(cleaned.split()), allowed_paths)
+        segments = parse_segments(" ".join(cleaned.split()), rules["allowed_paths"])
         proposed = plain_text(segments)
         if not proposed or proposed == block["text"]:
+            continue
+        if not keep_edit(block, proposed, segments, rules["page_text"]):
             continue
         used.add(edit.block)
         out.append(
@@ -157,11 +174,11 @@ def _edits(section: Section, plan: SectionPlan, allowed_paths: set[str]) -> list
     return out
 
 
-def _section_result(section: Section, plan: SectionPlan | None, allowed_paths: set[str]) -> dict:
+def _section_result(section: Section, plan: SectionPlan | None, rules: dict) -> dict:
     targets = _targets(plan) if plan else []
     lowered = section.text.lower()
     present = sum(1 for t in targets if t.lower() in lowered)
-    edits = _edits(section, plan, allowed_paths) if plan else []
+    edits = _edits(section, plan, rules) if plan else []
     added = [s for e in edits for s in e["segments"] if s["kind"] != "text"]
     return {
         "index": section.index,
@@ -189,14 +206,20 @@ def page_score(sections: list[dict]) -> int:
 
 def _context(run: AnalysisRun, url: str, title: str) -> dict:
     org = run.organization
-    pages = list_pages_for_run(run)[:MAX_LINK_CHOICES]
-    link_paths = sorted({_path(p["url"]) for p in pages} - {_path(url)})
+    own = _path(url)
+    links: dict[str, str] = {}
+    for page in list_pages_for_run(run):
+        path = _path(page["url"])
+        if path != own and path not in links:
+            links[path] = (page.get("title") or "")[:80]
+    links = dict(list(links.items())[:MAX_LINK_CHOICES])
     return {
         "brand": display_name(org),
         "url": url,
         "prompts": page_enhancer._prompts(run),
         "knowledge": brand_facts(org, title or url, KNOWLEDGE_CHARS),
-        "link_paths": link_paths,
+        "links": sorted(links.items()),
+        "link_paths": sorted(links),
     }
 
 
@@ -259,8 +282,8 @@ def audit_page(run: AnalysisRun, url: str) -> dict:
     if plan is None:
         raise page_enhancer.PageEnhancerError("The agent couldn't read this page right now. Try again.")
     plans = {p.section: p for p in plan.sections}
-    allowed = set(context["link_paths"])
-    results = [_section_result(s, plans.get(s.index), allowed) for s in sections]
+    rules = {"allowed_paths": set(context["link_paths"]), "page_text": " ".join(s.text for s in sections)}
+    results = [_section_result(s, plans.get(s.index), rules) for s in sections]
     passed, issues = _check(results, context, sections)
     result = {
         "url": url,
