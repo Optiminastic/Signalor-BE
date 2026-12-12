@@ -440,6 +440,9 @@ SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", 7 * 24 
 
 DATAFORSEO_LOGIN = os.getenv("DATAFORSEO_LOGIN", "")
 DATAFORSEO_PASSWORD = os.getenv("DATAFORSEO_PASSWORD", "")
+# Local development only: made-up backlink data instead of paid Backlinks API calls.
+# Ignored unless DEBUG is on, so it can never switch on in production.
+DATAFORSEO_DEMO = os.getenv("DATAFORSEO_DEMO", "") == "1"
 # Ceiling on paid DataForSEO lookups the free Domain Rating tool may make per day,
 # across all visitors. Domains already looked up this week are free and don't count.
 FREE_DOMAIN_RATING_DAILY_LOOKUPS = int(os.getenv("FREE_DOMAIN_RATING_DAILY_LOOKUPS", "300"))

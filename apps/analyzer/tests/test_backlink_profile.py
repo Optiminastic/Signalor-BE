@@ -99,6 +99,9 @@ class ShapingTests(_Base):
                 "broken_links": 14,
                 "broken_pages": 6,
                 "site_spam_score": 7,
+                "referring_ips": 0,
+                "link_types": {"anchor": 0, "image": 0},
+                "link_attributes": {"nofollow": 0, "sponsored": 0, "ugc": 0},
             },
         )
 

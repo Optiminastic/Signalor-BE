@@ -38,7 +38,7 @@ class BacklinkProfileCache(models.Model):
     """
 
     domain = models.CharField(max_length=255)
-    section = models.CharField(max_length=20)
+    section = models.CharField(max_length=64)
     payload = models.JSONField(default=dict)
     fetched_at = models.DateTimeField()
 

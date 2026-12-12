@@ -440,8 +440,17 @@ PROFILE_TABLE_ENDPOINTS = {
 }
 
 
+def _demo() -> bool:
+    """Local development only: serve made-up backlink data instead of paid calls."""
+    return bool(settings.DEBUG and getattr(settings, "DATAFORSEO_DEMO", False))
+
+
 def fetch_backlink_summary(domain: str) -> dict:
     """Headline backlink numbers for one domain (subdomains included)."""
+    if _demo():
+        from . import dataforseo_demo
+
+        return dataforseo_demo.summary(_normalize_target(domain))
     body = _post(
         "/backlinks/summary/live",
         [
@@ -457,6 +466,10 @@ def fetch_backlink_summary(domain: str) -> dict:
 
 def fetch_backlink_history(domain: str, date_from: str) -> list[dict]:
     """Monthly totals (and new/lost counts) for one domain since ``date_from`` (yyyy-mm-dd)."""
+    if _demo():
+        from . import dataforseo_demo
+
+        return dataforseo_demo.history(_normalize_target(domain))
     body = _post(
         "/backlinks/history/live",
         [{"target": _normalize_target(domain), "date_from": date_from, "rank_scale": PROFILE_RANK_SCALE}],
@@ -484,3 +497,56 @@ def fetch_backlink_table(domain: str, kind: str, *, limit: int = 100) -> tuple[l
     )
     result = _first_result(body)
     return list(result.get("items") or []), int(result.get("total_count") or 0)
+
+
+# The Backlinks explorer pages (Backlinks, Anchors, Referring domains, Indexed pages).
+EXPLORER_ENDPOINTS: dict[str, str] = {
+    "backlinks": "/backlinks/backlinks/live",
+    "anchors": "/backlinks/anchors/live",
+    "domains": "/backlinks/referring_domains/live",
+    "pages": "/backlinks/domain_pages/live",
+}
+
+
+def fetch_backlink_rows(domain: str, section: str, query: dict) -> tuple[list[dict], int]:
+    """One page of an explorer section. ``query`` holds already-validated DataForSEO
+    task fields (filters, order_by, limit, offset, mode, backlinks_status_type).
+
+    Returns (items, total_count)."""
+    task = {
+        "target": _normalize_target(domain),
+        "include_subdomains": True,
+        "rank_scale": PROFILE_RANK_SCALE,
+        **query,
+    }
+    if _demo():
+        from . import dataforseo_demo
+
+        return dataforseo_demo.rows(task["target"], EXPLORER_ENDPOINTS[section], task)
+    body = _post(EXPLORER_ENDPOINTS[section], [task])
+    result = _first_result(body)
+    return list(result.get("items") or []), int(result.get("total_count") or 0)
+
+
+def fetch_referring_domain_count(domain: str, filters: list) -> int:
+    """How many referring domains match ``filters`` (one cheap call: limit 1, read the total)."""
+    _, total = fetch_backlink_rows(domain, "domains", {"filters": filters, "limit": 1})
+    return total
+
+
+def fetch_domain_intersection(targets: list[str], exclude: list[str], *, limit: int = 20) -> list[dict]:
+    """Referring domains that link to the ``targets`` but to none of ``exclude``."""
+    task = {
+        "targets": {str(i + 1): _normalize_target(t) for i, t in enumerate(targets)},
+        "exclude_targets": [_normalize_target(e) for e in exclude],
+        "include_subdomains": True,
+        "limit": limit,
+        "order_by": ["1.rank,desc"],
+        "rank_scale": PROFILE_RANK_SCALE,
+    }
+    if _demo():
+        from . import dataforseo_demo
+
+        return dataforseo_demo.intersection(list(task["targets"].values()), task["exclude_targets"])
+    body = _post("/backlinks/domain_intersection/live", [task])
+    return list(_first_result(body).get("items") or [])

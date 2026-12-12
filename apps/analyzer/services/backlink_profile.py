@@ -78,7 +78,16 @@ def shape_summary(raw: dict) -> dict:
         "broken_links": _int(raw.get("broken_backlinks")),
         "broken_pages": _int(raw.get("broken_pages")),
         "site_spam_score": _int(info.get("target_spam_score")),
+        "referring_ips": _int(raw.get("referring_ips")),
+        "link_types": _counts(raw.get("referring_links_types"), ("anchor", "image")),
+        "link_attributes": _counts(raw.get("referring_links_attributes"), ("nofollow", "sponsored", "ugc")),
     }
+
+
+def _counts(raw, keys: tuple[str, ...]) -> dict[str, int]:
+    """Pick named counts from a DataForSEO breakdown, 0 where missing."""
+    raw = raw if isinstance(raw, dict) else {}
+    return {k: _int(raw.get(k)) for k in keys}
 
 
 def shape_history(items: list[dict]) -> list[dict]:
@@ -140,7 +149,7 @@ def shape_table_row(kind: str, item: dict) -> dict:
 def get_overview(domain: str) -> dict:
     """Headline numbers and the last 12 months for one domain."""
     summary, summary_at = _cached(
-        domain, "summary", lambda: shape_summary(dataforseo.fetch_backlink_summary(domain))
+        domain, "summary2", lambda: shape_summary(dataforseo.fetch_backlink_summary(domain))
     )
     date_from = (date.today().replace(day=1) - timedelta(days=366)).isoformat()
     history, _ = _cached(
