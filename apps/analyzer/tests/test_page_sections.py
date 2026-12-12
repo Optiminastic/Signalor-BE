@@ -282,3 +282,25 @@ class SiteAuditFallbackTests(TestCase):
         ):
             page_section_audit.page_html(self.run, "https://bandra.example/")
         client.page_html.assert_not_called()
+
+
+class QuoteSectionTests(SimpleTestCase):
+    def test_review_sections_get_no_edits(self):
+        from apps.analyzer.services.page_section_audit import _section_result
+        from apps.analyzer.services.page_sections import Section
+
+        section = Section(
+            index=0,
+            heading="What our customers say",
+            blocks=[{"index": 0, "tag": "p", "text": "I was totally amazed by the product delivered."}],
+        )
+        plan = SectionPlan(
+            section=0,
+            gap="Missing 'personalized gifts'.",
+            primary=["personalized gifts"],
+            edits=[
+                BlockEdit(block=0, new_text="I was totally amazed by the [[p:personalized gifts]] delivered.")
+            ],
+        )
+        result = _section_result(section, plan, {"allowed_paths": set(), "page_text": "", "phrase_uses": {}})
+        self.assertEqual(result["edits"], [])

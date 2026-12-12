@@ -48,3 +48,42 @@ class KeepEditTests(SimpleTestCase):
 
     def test_drops_rewrites_of_locked_lines(self):
         self.assertFalse(keep_edit(block("Sale price Rs. 599"), "Personalized name planks", ADDED, ""))
+
+
+class NewWordsAndQuotesTests(SimpleTestCase):
+    def test_rewording_with_words_already_there_adds_nothing(self):
+        line = block("Order by 16 Dec with priority (Express) dispatch to get it before Christmas.")
+        same = [{"kind": "text", "text": "Order with "}, {"kind": "primary", "text": "express dispatch"}]
+        self.assertFalse(
+            keep_edit(
+                line, "Order by 16 Dec with priority express dispatch before Christmas.", same, line["text"]
+            )
+        )
+
+    def test_a_link_always_counts(self):
+        line = block("Browse our Christmas gifts for the whole family this season.")
+        link = [{"kind": "link", "text": "Christmas gifts", "path": "/collections/christmas-gifts"}]
+        self.assertTrue(keep_edit(line, line["text"], link, line["text"]))
+
+    def test_review_sections_are_customers_words(self):
+        from apps.analyzer.services.section_edit_rules import is_quote_section
+
+        for heading in ("What our customers say", "Reviews", "Testimonials", "Loved by 10,000 couples"):
+            self.assertTrue(is_quote_section(heading), heading)
+        self.assertFalse(is_quote_section("How your gift gets made"))
+
+
+class StuffingTests(SimpleTestCase):
+    def test_review_counts_are_locked(self):
+        self.assertTrue(is_locked(block("(591) 591 total reviews")))
+
+    def test_a_phrase_is_used_at_most_twice_per_page(self):
+        from apps.analyzer.services.section_edit_rules import overused
+
+        uses: dict[str, int] = {}
+        phrase = [{"kind": "primary", "text": "Customized 3D printed"}]
+        self.assertFalse(overused(phrase, uses))
+        self.assertFalse(overused(phrase, uses))
+        self.assertTrue(overused(phrase, uses))
+        with_link = [*phrase, {"kind": "link", "text": "gifts", "path": "/gifts"}]
+        self.assertFalse(overused(with_link, uses))

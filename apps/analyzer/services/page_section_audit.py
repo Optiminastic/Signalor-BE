@@ -34,7 +34,7 @@ from ..site_audit.client import SiteAuditClient, SiteAuditError
 from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
 from .page_sections import Section, parse_sections
-from .section_edit_rules import is_locked, keep_edit
+from .section_edit_rules import is_locked, is_quote_section, keep_edit, overused
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,7 @@ MAX_TOKENS = 4000
 MAX_TARGETS = 6
 MAX_LINK_CHOICES = 40
 MAX_EDITS_PER_SECTION = 2
+MIN_LINKED_SECTIONS = 3
 MARKER_RE = re.compile(r"\[\[(p|l|k):([^\]]+)\]\]")
 HTML_TAG_RE = re.compile(r"</?[a-zA-Z][^>]*>")
 KIND = {"p": "primary", "l": "local", "k": "link"}
@@ -71,8 +72,9 @@ def _section_listing(sections: list[Section]) -> str:
         blocks = "\n".join(
             f"  [{b['index']}] ({b['tag']}{', locked' if is_locked(b) else ''}) {b['text']}" for b in s.blocks
         )
+        lock = " (LOCKED: customers' own words, never edit)" if is_quote_section(s.heading) else ""
         parts.append(
-            f"SECTION {s.index}: {s.heading}\nFORMAT: {s.format_label}\nGUARDRAIL: {s.guardrail}\n{blocks}"
+            f"SECTION {s.index}: {s.heading}{lock}\nFORMAT: {s.format_label}\nGUARDRAIL: {s.guardrail}\n{blocks}"
         )
     return "\n\n".join(parts)
 
@@ -101,8 +103,10 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
         "format, item count and roughly its length.\n"
         "4. Each edit must add at least one marked phrase, place or link. Work them into the sentence's own "
         "grammar so it reads as if the brand wrote it: no brackets, no keyword lists, no repeated words.\n"
-        "5. Where a page in the list above is relevant to the section, add one internal link to it with a "
-        "natural anchor.\n"
+        "5. Internal links: for every section whose topic matches a page in the list above (a collection, "
+        "occasion, FAQ or about page), make one of its edits add a link to that page with a natural anchor "
+        "taken from the sentence. Most sections on a home or category page have a matching page: add links "
+        f"in at least {MIN_LINKED_SECTIONS} sections when the list has pages.\n"
         "6. new_text is plain text, no HTML. Mark each added primary phrase as [[p:phrase]], each place as "
         "[[l:place]], each link as [[k:anchor text|/path]] using only paths from the list.\n"
         "7. Never invent facts: no new prices, numbers, dates, awards or claims the page or facts don't "
@@ -112,7 +116,8 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
 
 
 def _path(url: str) -> str:
-    return urlparse(url).path or "/"
+    """URL path without a trailing slash, so /gifts and /gifts/ are the same page."""
+    return urlparse(url).path.rstrip("/") or "/"
 
 
 def parse_segments(text: str, allowed_paths: set[str]) -> list[dict]:
@@ -154,6 +159,8 @@ def _edits(section: Section, plan: SectionPlan, rules: dict) -> list[dict]:
     """The plan's rewrites that pass every rule in ``section_edit_rules``."""
     by_index = {b["index"]: b for b in section.blocks}
     out, used = [], set()
+    if is_quote_section(section.heading):
+        return []
     for edit in plan.edits:
         if len(out) >= MAX_EDITS_PER_SECTION:
             break
@@ -166,6 +173,8 @@ def _edits(section: Section, plan: SectionPlan, rules: dict) -> list[dict]:
         if not proposed or proposed == block["text"]:
             continue
         if not keep_edit(block, proposed, segments, rules["page_text"]):
+            continue
+        if overused(segments, rules["phrase_uses"]):
             continue
         used.add(edit.block)
         out.append(
@@ -211,7 +220,7 @@ def _context(run: AnalysisRun, url: str, title: str) -> dict:
     for page in list_pages_for_run(run):
         path = _path(page["url"])
         if path != own and path not in links:
-            links[path] = (page.get("title") or "")[:80]
+            links[path] = " ".join((page.get("title") or "").split())[:80]
     links = dict(list(links.items())[:MAX_LINK_CHOICES])
     return {
         "brand": display_name(org),
@@ -282,7 +291,11 @@ def audit_page(run: AnalysisRun, url: str) -> dict:
     if plan is None:
         raise page_enhancer.PageEnhancerError("The agent couldn't read this page right now. Try again.")
     plans = {p.section: p for p in plan.sections}
-    rules = {"allowed_paths": set(context["link_paths"]), "page_text": " ".join(s.text for s in sections)}
+    rules = {
+        "allowed_paths": set(context["link_paths"]),
+        "page_text": " ".join(s.text for s in sections),
+        "phrase_uses": {},
+    }
     results = [_section_result(s, plans.get(s.index), rules) for s in sections]
     passed, issues = _check(results, context, sections)
     result = {
