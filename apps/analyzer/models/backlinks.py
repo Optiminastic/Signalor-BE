@@ -29,6 +29,28 @@ class BacklinkSnapshot(models.Model):
         return f"BacklinkSnapshot {self.domain} (RD={self.referring_domains})"
 
 
+class BacklinkProfileCache(models.Model):
+    """One cached DataForSEO answer for the Backlinks > Profile tab.
+
+    Keyed by bare domain and section (summary, history, or one of the tables), so
+    a brand and its competitors share entries across analyses. Refreshed after a
+    day by ``services/backlink_profile.py``; rows are derived data, safe to delete.
+    """
+
+    domain = models.CharField(max_length=255)
+    section = models.CharField(max_length=64)
+    payload = models.JSONField(default=dict)
+    fetched_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["domain", "section"], name="uniq_backlink_profile_cache"),
+        ]
+
+    def __str__(self):
+        return f"BacklinkProfileCache {self.domain}/{self.section}"
+
+
 class BacklinkOpportunity(models.Model):
     """
     A site where the user can submit/list/earn a backlink — generated per prompt
@@ -379,6 +401,9 @@ class BacklinkOrder(models.Model):
     error_message = models.TextField(blank=True, default="")
 
     payment_intent_id = models.CharField(max_length=120, blank=True, default="")
+    # Credits held from the brand owner's wallet for a marketplace order (0 for
+    # orders paid any other way). Returned automatically if the order is not delivered.
+    credits_charged = models.IntegerField(default=0)
 
     created_at = models.DateTimeField(auto_now_add=True)
     ordered_at = models.DateTimeField(null=True, blank=True)
@@ -445,3 +470,25 @@ class BlogPost(models.Model):
     def __str__(self):
         return f"BlogPost<{self.site}/{self.slug}>"
 
+
+class BacklinkCompareDomain(models.Model):
+    """A domain a brand added itself to compare backlinks against.
+
+    Separate from tracked ``Competitor`` rows on purpose: adding one here only widens
+    which domains the Backlinks pages may look up for this brand, and never changes
+    the competitors used for AI visibility. Capped per brand by the service.
+    """
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="backlink_compare_domains"
+    )
+    domain = models.CharField(max_length=255)
+    added_by = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("organization", "domain")]
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.organization_id}: {self.domain}"

@@ -14,6 +14,7 @@ regresses - is that a policy is declared at all.
 from django.test import SimpleTestCase
 
 from apps.analyzer import views
+from apps.analyzer.views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
 # (view, expected throttle, handlers that must refuse an unverified caller).
@@ -25,6 +26,16 @@ POLICY = [
     (views.PromptAnswerBlockView, ExpensiveThrottle, {"post"}),
     (views.EntityResolutionView, ExpensiveThrottle, {"post"}),
     (views.IndexNowView, ExpensiveThrottle, {"get", "post"}),
+    (views.BacklinkProfileView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkProfileTableView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkExploreView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkCompareView, ExpensiveThrottle, {"get"}),
+    (views.BacklinkCompareDomainsView, ExpensiveThrottle, {"post", "delete"}),
+    (views.BacklinkScheduleView, PollingThrottle, {"get", "post"}),
+    (views.OurBacklinksView, PollingThrottle, {"get"}),
+    (MarketplaceView, PollingThrottle, {"get"}),
+    (MarketplaceOrdersView, ExpensiveThrottle, {"get", "post"}),
+    (MarketplaceOrderCancelView, ExpensiveThrottle, {"post"}),
 ]
 
 

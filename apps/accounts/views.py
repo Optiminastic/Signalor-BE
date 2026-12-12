@@ -793,6 +793,7 @@ class DodoWebhookView(APIView):
         )
         self._store_latest_payment_id(data, sub)
         self._save_invoice_record(data, sub)
+        self._grant_plan_credits(data, sub)
         logger.info("Subscription activated for %s (plan=%s)", email, sub.plan)
 
         # Post-payment email sequence (payment-success → invoice → welcome).
@@ -839,6 +840,7 @@ class DodoWebhookView(APIView):
         sub.save(update_fields=["status", "current_period_end"])
         self._store_latest_payment_id(data, sub)
         self._save_invoice_record(data, sub)
+        self._grant_plan_credits(data, sub)
         logger.info("Subscription renewed for %s", sub.email)
 
         # Renewal: fire the same 3-email sequence with is_renewal=True so
@@ -990,6 +992,15 @@ class DodoWebhookView(APIView):
                 pass
 
         return None
+
+    def _grant_plan_credits(self, data, sub):
+        """Plan credits for this payment. Idempotent on the payment id; never breaks the webhook."""
+        try:
+            from .credits import grant_plan_credits
+
+            grant_plan_credits(sub.email, sub.plan, extract_payment_id_from_webhook(data) or "")
+        except Exception:
+            logger.exception("credits: plan grant failed for %s", sub.email)
 
     def _store_latest_payment_id(self, data, sub):
         """Remember latest Dodo payment id for invoice PDF download."""
