@@ -20,6 +20,7 @@ from ..models import (
 from ._shared import (
     _auto_can_add_today,
     _brand_ref_for_run,
+    _scoped_run,
     _serialize_order,
     _serialize_product,
     logger,
@@ -227,7 +228,7 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
             except (PromptTrack.DoesNotExist, TypeError, ValueError):
                 prompt_track = None
 
-        from apps.integrations.services.backlink_providers import get_client
+        from apps.integrations.services.backlink_providers import get_client, has_api_client
 
         order = BacklinkOrder.objects.create(
             provider=product.provider,
@@ -243,6 +244,9 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
             notes_for_provider=notes,
         )
 
+        if not has_api_client(product.provider.slug):
+            # A vendor added by hand: the order waits for payment, then for a work request.
+            return Response(_serialize_order(order), status=status.HTTP_201_CREATED)
         try:
             client = get_client(product.provider.slug)
             result = client.place_order(
@@ -368,7 +372,7 @@ class BacklinkOrderConfirmPaymentView(APIView):
     def post(self, request, slug, order_id):
         from django.shortcuts import get_object_or_404
 
-        from apps.integrations.services.backlink_providers import get_client
+        from apps.integrations.services.backlink_providers import get_client, has_api_client
 
         from ..models import BacklinkOrder
 
@@ -386,6 +390,16 @@ class BacklinkOrderConfirmPaymentView(APIView):
             )
 
         payment_intent_id = (request.data.get("payment_intent_id") or "").strip()
+
+        if not has_api_client(order.provider.slug):
+            # A vendor added by hand has no API: the paid order is queued for staff to send
+            # in a work request (Backlinks > vendor > Work requests), where the vendor adds
+            # the live link and staff approval marks it delivered.
+            order.status = BacklinkOrder.Status.QUEUED
+            order.ordered_at = timezone.now()
+            order.payment_intent_id = payment_intent_id[:120]
+            order.save(update_fields=["status", "ordered_at", "payment_intent_id"])
+            return Response(_serialize_order(order))
 
         try:
             client = get_client(order.provider.slug)
@@ -534,14 +548,16 @@ class OurBacklinksView(APIView):
     publishing blogs to the satellite network (read from the shared blog DB)."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
 
     def get(self, request, slug):
         from django.conf import settings as dj_settings
-        from django.shortcuts import get_object_or_404
 
         from .. import blog_store
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         rows = []
         try:
             for p in blog_store.list_for_brand(_brand_ref_for_run(run)):
@@ -570,6 +586,7 @@ class BacklinkScheduleView(APIView):
     fresh 5-site batch every 24h. Keyed per brand (organization, else email)."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
 
     @staticmethod
     def _lookup(run):
@@ -605,19 +622,20 @@ class BacklinkScheduleView(APIView):
         }
 
     def get(self, request, slug):
-        from django.shortcuts import get_object_or_404
-
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         return Response(self._serialize(self._lookup(run)))
 
     def post(self, request, slug):
-        from django.shortcuts import get_object_or_404
         from django.utils import timezone
 
         from ..models import BacklinkSchedule
         from ..services.backlink_engine import REPLACED_BY_AGENT, daily_batch_enabled
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         is_active = bool(request.data.get("is_active", True))
         if is_active and not daily_batch_enabled():
             return Response({"error": REPLACED_BY_AGENT}, status=status.HTTP_409_CONFLICT)

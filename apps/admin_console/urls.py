@@ -30,8 +30,10 @@ from .views.console import (
     UserListView,
     UserOverrideDetailView,
     UserOverrideListView,
+    UserPhoneView,
     UserUsageView,
 )
+from .views.credits import UserCreditsView
 from .views.leads import LeadListView, LeadStatusView
 from .views.operations import (
     AlertAcknowledgeView,
@@ -55,6 +57,15 @@ from .views.team import (
     MemberRemoveView,
     TeamView,
 )
+from .views.vendor_requests import (
+    VendorActivityView,
+    VendorContactView,
+    VendorItemReviewView,
+    VendorRequestCancelView,
+    VendorRequestDetailView,
+    VendorRequestNewLinkView,
+    VendorRequestsView,
+)
 
 app_name = "admin_console"
 
@@ -70,8 +81,10 @@ urlpatterns = [
     path("overview/", OverviewView.as_view(), name="overview"),
     path("users/", UserListView.as_view(), name="users"),
     path("users/<str:email>/", UserDetailView.as_view(), name="user"),
+    path("users/<str:email>/phone/", UserPhoneView.as_view(), name="user-phone"),
     path("users/<str:email>/usage/", UserUsageView.as_view(), name="user-usage"),
     path("users/<str:email>/credit-history/", UserCreditHistoryView.as_view(), name="user-credit-history"),
+    path("users/<str:email>/credits/", UserCreditsView.as_view(), name="user-credits"),
     path("users/<str:email>/overrides/", UserOverrideListView.as_view(), name="user-overrides"),
     path("users/<str:email>/notes/", UserNotesView.as_view(), name="user-notes"),
     path(
@@ -112,6 +125,29 @@ urlpatterns = [
         BacklinkImportPreviewView.as_view(),
         name="backlink-import-preview",
     ),
+    path("backlinks/vendors/<slug:slug>/requests/", VendorRequestsView.as_view(), name="vendor-requests"),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/",
+        VendorRequestDetailView.as_view(),
+        name="vendor-request",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/new-link/",
+        VendorRequestNewLinkView.as_view(),
+        name="vendor-request-new-link",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/cancel/",
+        VendorRequestCancelView.as_view(),
+        name="vendor-request-cancel",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/requests/<int:pk>/items/<int:item_id>/review/",
+        VendorItemReviewView.as_view(),
+        name="vendor-item-review",
+    ),
+    path("backlinks/vendors/<slug:slug>/contact/", VendorContactView.as_view(), name="vendor-contact"),
+    path("backlinks/vendors/<slug:slug>/activity/", VendorActivityView.as_view(), name="vendor-activity"),
     path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),
     path("referrals/", ReferralsView.as_view(), name="referrals"),

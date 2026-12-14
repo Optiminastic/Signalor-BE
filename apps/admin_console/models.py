@@ -46,6 +46,8 @@ class AdminAuditLog(models.Model):
         INVITE_ACCEPTED = "invite_accepted", "Accepted a console invite"
         ACCESS_REMOVED = "access_removed", "Removed console access"
         LEAD_STATUS_CHANGED = "lead_status_changed", "Changed a lead's status"
+        CREDITS_ADJUSTED = "credits_adjusted", "Adjusted an account's credits"
+        PHONE_REVEALED = "phone_revealed", "Revealed a customer's phone number"
 
     actor_email = models.EmailField(blank=True, default="", db_index=True)
     action = models.CharField(max_length=32, choices=Action.choices, db_index=True)
@@ -256,3 +258,6 @@ class StaffInvite(models.Model):
 
     def __str__(self) -> str:
         return f"{self.email} ({self.role})"
+
+
+from .vendor_models import VendorActivity, VendorContact, VendorWorkItem, VendorWorkRequest  # noqa: E402, F401

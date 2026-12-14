@@ -5,6 +5,7 @@ from .agency_views import (
     AgencyMemberListView,
     AgencyRoleView,
 )
+from .credit_views import CreditBalanceView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
 from .views import (
@@ -33,6 +34,7 @@ urlpatterns = [
     path("payments/plan-prices/", PlanPricesView.as_view(), name="plan-prices"),
     path("payments/status/", SubscriptionStatusView.as_view(), name="subscription-status"),
     path("payments/usage/", UsageView.as_view(), name="usage"),
+    path("payments/credits/", CreditBalanceView.as_view(), name="credit-balance"),
     path("payments/invoice/", DownloadInvoiceView.as_view(), name="download-invoice"),
     path("payments/invoices/", InvoiceListView.as_view(), name="invoice-list"),
     path("payments/webhook/", DodoWebhookView.as_view(), name="dodo-webhook"),

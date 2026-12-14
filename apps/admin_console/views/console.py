@@ -71,6 +71,22 @@ class UserDetailView(ConsoleAPIView):
         return Response(detail_selector.user_detail(email))
 
 
+class UserPhoneView(ConsoleAPIView):
+    """POST /api/admin/users/<email>/phone/ — the full phone number, audit-logged on every reveal."""
+
+    def post(self, request, email: str):
+        email = parse_email(email)
+        if not detail_selector.account_exists(email):
+            raise NotFoundError("No account with that email.")
+        audit.record(
+            actor_email=_actor(request),
+            action=AdminAuditLog.Action.PHONE_REVEALED,
+            target=email,
+            request=request,
+        )
+        return Response({"phone_number": detail_selector.phone_for(email)})
+
+
 class UserUsageView(ConsoleAPIView):
     """GET /api/admin/users/<email>/usage/ — credits: used / allowed / remaining."""
 
