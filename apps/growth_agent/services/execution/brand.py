@@ -47,3 +47,20 @@ def brand_facts(organization, query: str, max_chars: int) -> str:
     go to the writer and to the fact check."""
     knowledge = build_knowledge_block(organization, query, max_chars=max_chars)
     return knowledge or brand_card(organization)[:max_chars]
+
+
+BRAND_BLOCK_CHARS = 2000
+NO_BRAND_CONTEXT = (
+    "No brand profile is available yet. Use search_brand_knowledge and say what you don't know."
+)
+
+
+def brand_block(organization, max_chars: int = BRAND_BLOCK_CHARS) -> str:
+    """What the agent is told about the brand at the start of every chat turn and run:
+    the approved profile (identity, positioning, audience, voice, facts, competitors),
+    else the basic card from the latest analysis. Never empty."""
+    try:
+        card = brand_card(organization)[:max_chars].strip()
+    except Exception:  # noqa: BLE001 - a broken profile must not stop the agent from answering
+        card = ""
+    return card or NO_BRAND_CONTEXT

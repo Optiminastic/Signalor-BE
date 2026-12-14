@@ -79,28 +79,29 @@ def run_growth_task(task_id: int) -> None:
         close_old_connections()
 
 
-def _chat(reply_id: int) -> None:
+def _chat(reply_id: int, think: bool = False, search: bool = False) -> None:
     from django.db import close_old_connections
 
-    from .services.chat.agent import run_turn
+    from .services.chat.agent import TurnOptions, run_turn
 
     close_old_connections()
     try:
-        run_turn(reply_id)
+        run_turn(reply_id, TurnOptions(think=think, search=search))
     finally:
         close_old_connections()
 
 
 @analysis_app.task(name="growth_agent.run_chat_turn")
-def run_chat_turn_task(reply_id: int) -> None:
-    _chat(reply_id)
+def run_chat_turn_task(reply_id: int, think: bool = False, search: bool = False) -> None:
+    # The options default to off, so turns queued before they existed still run.
+    _chat(reply_id, think, search)
 
 
-def dispatch_chat_turn(reply_id: int) -> None:
+def dispatch_chat_turn(reply_id: int, *, think: bool = False, search: bool = False) -> None:
     if analysis_app.conf.task_always_eager:
-        threading.Thread(target=_chat, args=(reply_id,), daemon=True).start()
+        threading.Thread(target=_chat, args=(reply_id, think, search), daemon=True).start()
     else:
-        run_chat_turn_task.delay(reply_id)
+        run_chat_turn_task.delay(reply_id, think, search)
 
 
 def _preview(task_id: int) -> None:
@@ -413,7 +414,9 @@ def _run_tick(program_id: int) -> None:
     from .services.scheduling import tick
 
     owner = (
-        GrowthProgram.objects.filter(pk=program_id).values_list("organization__owner_email", flat=True).first()
+        GrowthProgram.objects.filter(pk=program_id)
+        .values_list("organization__owner_email", flat=True)
+        .first()
         or ""
     )
     try:
@@ -469,3 +472,45 @@ def dispatch_prompt_presence(program_id: int) -> None:
         threading.Thread(target=_check_prompt_presence, args=(program_id,), daemon=True).start()
     else:
         check_prompt_presence_task.delay(program_id)
+
+
+def _run_agent(run_id: int) -> None:
+    from django.db import close_old_connections
+
+    from .services.runs.runner import execute
+
+    close_old_connections()
+    try:
+        execute(run_id)
+    finally:
+        close_old_connections()
+
+
+@analysis_app.task(name="growth_agent.run_agent")
+def run_agent_task(run_id: int) -> None:
+    _run_agent(run_id)
+
+
+def dispatch_agent_run(run_id: int) -> None:
+    """One agent run on the background queue. Without a broker it runs in a thread,
+    so neither a request nor the brand tick waits up to ten minutes for it."""
+    if analysis_app.conf.task_always_eager:
+        threading.Thread(target=_run_agent, args=(run_id,), daemon=True).start()
+    else:
+        run_agent_task.delay(run_id)
+
+
+def dispatch_prepare(task_id: int) -> None:
+    """Draft one task now, without blocking the caller (a chat turn). Without a broker it
+    runs in a thread; the executor claims the task first, so a duplicate start is a no-op."""
+    from django.core.cache import cache
+
+    from .services.scheduling.tick import PREPARE_QUEUED_SECONDS, prepare_queued_key
+
+    cache.add(prepare_queued_key(task_id), 1, PREPARE_QUEUED_SECONDS)  # shown as "working" until drafted
+    if analysis_app.conf.task_always_eager:
+        from .services.execution.executor import run_task
+
+        threading.Thread(target=run_task, args=(task_id,), daemon=True).start()
+    else:
+        run_growth_task.delay(task_id)

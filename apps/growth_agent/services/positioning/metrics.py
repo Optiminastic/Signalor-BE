@@ -195,6 +195,7 @@ def headline(sov: dict, gaps: list[dict], lost: list[dict], inputs: PositioningI
         "brand_share_of_voice": overall["brand"],
         "answers_analysed": overall["answers"],
         "prompts_analysed": len({a.prompt_id for a in inputs.answers}),
+        "citations_analysed": sum(len(a.citations) for a in inputs.answers),
         "top_rival": top_rival,
         "top_rival_share_of_voice": rival_rates.get(top_rival, 0.0) if top_rival else 0.0,
         "gap_domains": len(gaps),

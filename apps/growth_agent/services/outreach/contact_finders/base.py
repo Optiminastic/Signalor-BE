@@ -27,6 +27,8 @@ class Candidate:
     title: str
     email: str
     confidence: str
+    # The person's LinkedIn profile when the finder knows it (validated by ``linkedin_or_empty``).
+    linkedin_url: str = ""
 
     def as_dict(self) -> dict:
         return {
@@ -36,4 +38,21 @@ class Candidate:
             "title": self.title,
             "email": self.email,
             "confidence": self.confidence,
+            "linkedin_url": self.linkedin_url,
         }
+
+
+LINKEDIN_HOSTS = ("linkedin.com", "www.linkedin.com")
+
+
+def linkedin_or_empty(value: object) -> str:
+    """A LinkedIn profile URL from a finder, only if it really is one (https, linkedin.com)."""
+    from urllib.parse import urlparse  # noqa: PLC0415
+
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    url = value.strip()
+    if not url.startswith("http"):
+        url = f"https://{url}"
+    parsed = urlparse(url)
+    return url if parsed.scheme == "https" and parsed.hostname in LINKEDIN_HOSTS else ""

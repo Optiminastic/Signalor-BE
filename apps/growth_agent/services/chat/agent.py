@@ -11,19 +11,29 @@ from __future__ import annotations
 
 import logging
 import re
+from collections.abc import Callable
+from dataclasses import dataclass
 
 from django.utils import timezone
 
+from core.llm.client import ask_llm_with_tools
+
 from ...models import AgentMessage, GrowthProgram
 from .. import autopilot
-from ..execution.brand import display_name
+from ..agent import policy
+from ..agent.budget import Budget, StopReason
+from ..agent.loop import LoopConfig, StepRecord, drive
+from ..agent.model import OpenRouterModel
+from ..execution.brand import brand_block, display_name
 from . import tools
-from .llm_tools import ask_llm_with_tools
 
 logger = logging.getLogger("apps")
 MAX_STEPS = 8
 HISTORY_MESSAGES = 20
 MAX_TOKENS = 1500
+# A chat turn is short and the owner is waiting: generous but firm limits.
+MAX_TURN_COST_USD = 0.50
+MAX_TURN_SECONDS = 180
 PURPOSE = "growth-chat"
 FALLBACK_REPLY = "I could not finish that just now. Please try again in a moment."
 
@@ -45,6 +55,10 @@ Nothing goes out on its own. Every email, article and post is drafted first and 
 approval; the owner can edit it, approve that exact draft, reject it, or withdraw an approval before
 it is sent.
 Program status: {status}. Setup progress: {stage}
+
+{brand_context}
+Use the brand context above for what the brand is, who it serves and how it speaks. For anything it does
+not cover, call search_brand_knowledge; if that finds nothing, say you don't know rather than guess.
 
 Where things are (point the owner there when it helps):
 - The board beside this chat has tabs: Activity (everything the agent did, with filters, including
@@ -104,6 +118,10 @@ Every kind of message:
   has actually been done and the single next step that unblocks progress (often drafts waiting for
   approval or a tool to connect).
 - Billing, plan limits, account or deleting the brand: you can't change these; point to Settings.
+- Asked where to get mentions, links or citations off-site: call get_positioning, then draft_outreach.
+  Reply in one or two sentences: how many cited third-party pages leave the brand out (bold the number)
+  and that you are drafting outreach emails for the top ones. The drafts appear as cards under your reply,
+  so don't list every site; never say an email was sent: each waits for the owner's approval.
 
 What you cannot do from this chat, by design (say why if asked):
 - Approve, send or publish anything. Only the owner can approve, by clicking on the exact draft in
@@ -135,6 +153,7 @@ def _system(program: GrowthProgram) -> str:
         today=timezone.now().date().isoformat(),
         status=program.status,
         stage=autopilot.onboarding_stage(program),
+        brand_context=brand_block(org),
     )
 
 
@@ -172,28 +191,77 @@ def _with_hints(messages: list[dict]) -> list[dict]:
     return [*messages[:index], hinted, *messages[index + 1 :]]
 
 
-def run_loop(program: GrowthProgram, messages: list[dict]) -> tuple[str, list[dict]]:
-    """Returns (reply, trace). ``messages`` starts with system + history."""
+def _call_model(*args, **kwargs) -> dict:
+    # Looked up at call time, so tests can patch ``ask_llm_with_tools`` here.
+    return ask_llm_with_tools(*args, **kwargs)
+
+
+# "Think" in the composer: the strongest model, with room to reason and a larger budget.
+THINK_PROVIDER = "opus"
+THINK_MAX_TOKENS = 3000
+THINK_MAX_COST_USD = 1.50
+WRAP_UP = "Answer the user now with what you have. No more tool calls."
+
+
+@dataclass(frozen=True)
+class TurnOptions:
+    """What the owner switched on in the composer for this message."""
+
+    think: bool = False
+    search: bool = False
+
+
+def _config(options: TurnOptions) -> LoopConfig:
+    chosen_policy = policy.CHAT_WITH_SEARCH if options.search else policy.CHAT
+    cost = THINK_MAX_COST_USD if options.think else MAX_TURN_COST_USD
+    return LoopConfig(
+        policy=chosen_policy,
+        budget=Budget(max_steps=MAX_STEPS, max_cost_usd=cost, max_seconds=MAX_TURN_SECONDS),
+        max_tokens=THINK_MAX_TOKENS if options.think else MAX_TOKENS,
+        wrap_up_message=WRAP_UP,
+    )
+
+
+def _trace_entry(step: StepRecord) -> dict:
+    # "ok" is False when the tool refused or failed, so the owner sees it didn't work.
+    entry = {"tool": step.tool, "write": step.tool in tools.WRITE_TOOLS, "ok": step.ran and step.result.ok}
+    if step.result.stat:
+        entry["stat"] = step.result.stat
+    if step.kind == "draft" and step.result.changed:
+        entry["task_ids"] = list(step.result.changed)  # shown as live cards under the reply
+    return entry
+
+
+def run_loop(
+    program: GrowthProgram,
+    messages: list[dict],
+    on_trace: Callable[[list[dict]], None] = lambda _trace: None,
+    options: TurnOptions = TurnOptions(),
+) -> tuple[str, list[dict]]:
+    """Returns (reply, trace). ``messages`` starts with system + history.
+    ``on_trace`` receives the trace after every tool call, for live progress."""
     trace: list[dict] = []
-    messages = _with_hints(messages)
-    for step in range(MAX_STEPS):
-        out = ask_llm_with_tools(
-            messages, tools.specs(), preferred_provider="sonnet", max_tokens=MAX_TOKENS, purpose=PURPOSE
-        )
-        if out["finish_reason"] in ("no_key", "error"):
-            return FALLBACK_REPLY, trace
-        if not out["tool_calls"]:
-            return (out["text"] or FALLBACK_REPLY).strip(), trace
-        messages.append(out["message"])
-        for call in out["tool_calls"]:
-            result = tools.dispatch(program, call["name"], call["arguments"])
-            trace.append({"tool": call["name"], "write": call["name"] in tools.WRITE_TOOLS})
-            messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
-        if step == MAX_STEPS - 2:
-            messages.append(
-                {"role": "user", "content": "Answer the user now with what you have. No more tool calls."}
-            )
-    return FALLBACK_REPLY, trace
+
+    def record(step: StepRecord) -> None:
+        trace.append(_trace_entry(step))
+        on_trace(list(trace))
+
+    provider = THINK_PROVIDER if options.think else "sonnet"
+    model = OpenRouterModel(provider=provider, purpose=PURPOSE, call=_call_model)
+    outcome = drive(program, _with_hints(messages), model, _config(options), on_step=record)
+    if outcome.stop != StopReason.FINISHED or not outcome.text:
+        return FALLBACK_REPLY, trace
+    return outcome.text, trace
+
+
+def _live_trace(reply_id: int) -> Callable[[list[dict]], None]:
+    """Saves the trace so far on the pending reply. ``update`` leaves ``updated_at`` alone,
+    so at completion ``updated_at - created_at`` is how long the turn took."""
+
+    def save(trace: list[dict]) -> None:
+        AgentMessage.objects.filter(pk=reply_id, status=AgentMessage.Status.PENDING).update(tool_trace=trace)
+
+    return save
 
 
 def _nudge_setup(program: GrowthProgram) -> None:
@@ -205,7 +273,7 @@ def _nudge_setup(program: GrowthProgram) -> None:
         logger.exception("growth chat: could not advance setup for program %s", program.pk)
 
 
-def run_turn(reply_id: int) -> None:
+def run_turn(reply_id: int, options: TurnOptions = TurnOptions()) -> None:
     reply = AgentMessage.objects.select_related("program__organization", "conversation").get(pk=reply_id)
     if reply.status != AgentMessage.Status.PENDING:
         return
@@ -216,7 +284,7 @@ def run_turn(reply_id: int) -> None:
 
     try:
         with usage.attributed(program.organization.owner_email, feature="growth"):
-            text, trace = run_loop(program, messages)
+            text, trace = run_loop(program, messages, on_trace=_live_trace(reply.id), options=options)
         reply.status = AgentMessage.Status.COMPLETE
     except Exception:
         logger.exception("growth chat turn %s failed", reply_id)

@@ -20,7 +20,8 @@ from django.utils import timezone
 from apps.analyzer.models import AnalysisRun, PromptTrack
 from apps.analyzer.pipeline.prompt_tracker import recheck_track
 
-from ...models import GrowthCycle, GrowthTask, WeeklySnapshot
+from ...models import GrowthCycle, GrowthProgram, GrowthTask, WeeklySnapshot
+from ..planning.plan import active_cycle
 from ..planning.schedule import DAYS_PER_WEEK, WEEKS_PER_CYCLE
 from ..positioning.inputs import collect_inputs
 from .measure import TaskRef, measure
@@ -69,6 +70,21 @@ def request_scheduled_snapshot(cycle: GrowthCycle, today: date) -> WeeklySnapsho
     if already:
         return None
     return WeeklySnapshot.objects.create(cycle=cycle, week=week, kind=WeeklySnapshot.Kind.SCHEDULED)
+
+
+def start_due_snapshot(program: GrowthProgram, today: date) -> WeeklySnapshot | None:
+    """Requests the brand's scheduled snapshot for its active plan if one is due and
+    hands it to the analysis worker. Run from the brand tick, so weekly tracking no
+    longer depends on a host cron for ``run_growth_tracking``."""
+    from ...analysis_tasks import dispatch_weekly_snapshot  # noqa: PLC0415  (avoids an import cycle)
+
+    cycle = active_cycle(program)
+    if cycle is None or cycle.starts_on > today:
+        return None
+    snapshot = request_scheduled_snapshot(cycle, today)
+    if snapshot is not None:
+        dispatch_weekly_snapshot(snapshot.id)
+    return snapshot
 
 
 def _baseline_run(cycle: GrowthCycle) -> AnalysisRun | None:

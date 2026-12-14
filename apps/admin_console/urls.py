@@ -33,6 +33,7 @@ from .views.console import (
     UserPhoneView,
     UserUsageView,
 )
+from .views.credits import UserCreditsView
 from .views.leads import LeadListView, LeadStatusView
 from .views.operations import (
     AlertAcknowledgeView,
@@ -74,6 +75,7 @@ urlpatterns = [
     path("users/<str:email>/phone/", UserPhoneView.as_view(), name="user-phone"),
     path("users/<str:email>/usage/", UserUsageView.as_view(), name="user-usage"),
     path("users/<str:email>/credit-history/", UserCreditHistoryView.as_view(), name="user-credit-history"),
+    path("users/<str:email>/credits/", UserCreditsView.as_view(), name="user-credits"),
     path("users/<str:email>/overrides/", UserOverrideListView.as_view(), name="user-overrides"),
     path("users/<str:email>/notes/", UserNotesView.as_view(), name="user-notes"),
     path(

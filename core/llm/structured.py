@@ -165,8 +165,9 @@ def ask_structured(
 
     ``cache``/``cache_org``/``cache_scope`` opt in to the semantic response cache
     (Epic 7); the raw LLM text is what gets cached, so a hit is still validated through
-    ``schema``. The repair round-trip is never cached -- it exists precisely because
-    the first answer was bad.
+    ``schema``. Only answers that pass ``schema`` are cached, and a cached answer that
+    no longer passes is ignored. The repair round-trip is never cached -- it exists
+    precisely because the first answer was bad.
     """
     is_object = _is_object_schema(schema)
     rf = _JSON_OBJECT if (_hint_enabled() and is_object) else None
@@ -183,6 +184,7 @@ def ask_structured(
         cache=cache,
         cache_org=cache_org,
         cache_scope=cache_scope,
+        cache_accept=lambda text: _validate_one(schema, text)[0] is not None,
     )
     obj, err = _validate_one(schema, raw)
     if obj is not None:
