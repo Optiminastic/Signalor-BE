@@ -24,9 +24,25 @@ from ..services.notes import current_notes
 from .auth_directory import get_auth_directory
 from .blocks import blocks_for
 from .drip import drip_for
+from .user_insights import user_insights
 
 WINDOW_DAYS = 30
 TIMELINE_LIMIT = 40
+
+
+def mask_phone(phone: str) -> str:
+    """Last two digits only, so the page doesn't show customer numbers to every viewer."""
+    digits = [c for c in (phone or "") if c.isdigit()]
+    if not digits:
+        return ""
+    return "•" * max(len(digits) - 2, 4) + "".join(digits[-2:])
+
+
+def phone_for(email: str) -> str:
+    from apps.accounts.models import User
+
+    user = User.objects.filter(email__iexact=email).first()
+    return user.phone_number if user else ""
 
 
 def account_exists(email: str) -> bool:
@@ -241,6 +257,7 @@ def user_detail(email: str) -> dict:
         [t for t in (directory_user.last_session_at if directory_user else None, last_run) if t is not None],
         default=None,
     )
+    subscription = _subscription(email)
     spend_total = AnalysisRun.objects.filter(email__iexact=email).aggregate(t=Sum("llm_cost_usd"))["t"] or 0.0
 
     return {
@@ -254,12 +271,13 @@ def user_detail(email: str) -> dict:
             "account_type": account_type,
             "agency_name": profile.agency_name if profile else "",
             "job_role": profile.role if profile else "",
-            "phone_number": django_user.phone_number if django_user else "",
+            # Masked here; the full number needs an audited reveal (UserPhoneView).
+            "phone_masked": mask_phone(django_user.phone_number if django_user else ""),
             "is_internal": is_internal_email(email),
             "is_free_email": is_free_email(email),
             "in_sign_in_directory": directory_user is not None,
         },
-        "subscription": _subscription(email),
+        "subscription": subscription,
         "invoices": _invoices(email),
         "brands": _brands(email),
         "lifetime_llm_spend_usd": round(float(spend_total), 4),
@@ -268,5 +286,12 @@ def user_detail(email: str) -> dict:
         "timeline": _timeline(email, signed_up_at),
         "blocks": blocks_for(email),
         "notes": current_notes(email),
+        "insights": user_insights(
+            email,
+            account_type=account_type,
+            subscription=subscription,
+            signed_up_at=signed_up_at,
+            last_active=last_active,
+        ),
         "drip": drip_for(email),
     }
