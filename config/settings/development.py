@@ -82,6 +82,7 @@ REST_FRAMEWORK = {
         "admin_console_export": None,
         "admin_console_action": None,
         "admin_login": None,
+        "vendor_request": None,
         "signals_collect_ip": None,
         "signals_collect_site": None,
         "signals_server_collect": None,
