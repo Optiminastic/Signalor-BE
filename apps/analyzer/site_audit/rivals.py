@@ -1,10 +1,10 @@
 """Which brands the AI answers name are the brand's direct competitors.
 
-The Site Audit's leaderboard lists every brand its answers name. For a brand like
-Pinterest that includes Notion and TikTok: named alongside it, but not selling the
-same thing. One cheap model call sorts the named brands into direct competitors and
-the rest, and only direct competitors are saved as the run's competitors and shown
-on its leaderboard. If the call fails, nothing is filtered (the previous behaviour).
+The Site Audit's leaderboard lists every brand its answers name. For Pinterest that
+includes Instagram, Notion and TikTok: named alongside it, but bought for a different
+need. One model call keeps only the direct competitors (same core job, so a buyer picks
+one or the other). The brand's own add/remove choices (CompetitorChoice) are applied on
+top by the caller. If the call fails, nothing is filtered (every named brand is kept).
 """
 
 from __future__ import annotations
@@ -29,14 +29,15 @@ class DirectCompetitors(BaseModel):
 def _brief(brand: str, category: str, market: str, names: list[str]) -> str:
     listed = "\n".join(f"- {n}" for n in names)
     return (
-        f"The brand is {brand}. It sells: {category or 'unknown'}. Market: {market or 'unknown'}.\n"
-        "Below are brands that AI assistants named in answers about this market.\n"
-        "Return only the DIRECT competitors: brands a buyer would choose INSTEAD of "
-        f"{brand} for the same need (same kind of product or service, same buyers). "
-        "Leave out tools, platforms, marketplaces, media and brands that are merely "
-        "mentioned alongside it or serve a different need.\n"
-        "Use the names exactly as written. If none are direct competitors, return an empty list.\n"
-        f"{listed}\n"
+        f"Brand: {brand}. What it is: {category or 'work it out from the name'}. Market: {market or 'global'}.\n\n"
+        "A DIRECT competitor is a product whose core job is the same as this brand's core job, "
+        "so a buyer picks one or the other. A broad platform that merely has an overlapping feature "
+        "is NOT a direct competitor (e.g. a general social network is not a direct competitor of a "
+        "niche tool just because people share images on both). Tools, marketplaces, media and "
+        "brands named only alongside it are not direct competitors.\n\n"
+        "From the list below, return the names (exactly as written) that are direct competitors. "
+        "None is fine.\n"
+        f"{listed}\n\n"
         'Return JSON only: {"direct": [str]}'
     )
 
@@ -59,7 +60,7 @@ def direct_competitors(job: dict, names: list[str]) -> set[str] | None:
     result = ask_structured(
         _brief(brand, category, market, names),
         DirectCompetitors,
-        tier="cheap",
+        tier="medium",
         max_tokens=600,
         purpose="Leaderboard direct competitors",
     )

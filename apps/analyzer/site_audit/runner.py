@@ -22,6 +22,7 @@ from ..models import (
     RunScore,
 )
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
+from ..services import competitor_choices
 from ..services.score_engine import ScoreInputs, compute_score
 from . import mapping, rivals, wording
 from .client import SiteAuditClient, SiteAuditError
@@ -76,13 +77,17 @@ def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[s
             Competitor(
                 analysis_run=run, name=c["name"], url=c["url"], relevance_score=round(c["visibility"] or 0)
             )
-            for c in rivals.keep_direct(mapping.competitors(snap), direct)
+            for c in competitor_choices.apply(
+                run.organization, rivals.keep_direct(mapping.competitors(snap), direct)
+            )
         ]
     )
     save_prompts(run, snap)  # after competitors: citations are classified against them
     overview = mapping.overview(snap)
     if overview.get("leaderboard"):
-        overview["leaderboard"] = rivals.keep_direct(overview["leaderboard"], direct)
+        overview["leaderboard"] = competitor_choices.without_removed(
+            run.organization, rivals.keep_direct(overview["leaderboard"], direct)
+        )
     save_score(run, overview)
     # Full engine results ride along under "details"; the Overview endpoint leaves them out.
     run.site_audit = {**overview, "details": mapping.details(snap)}

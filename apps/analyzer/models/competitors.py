@@ -35,3 +35,34 @@ class Competitor(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.url})"
+
+
+class CompetitorChoice(models.Model):
+    """A brand owner's own decision about one competitor, kept across analyses.
+
+    ``added``: always track it (re-added to every new analysis). ``removed``: never
+    track it, even if the AI answers name it. One row per brand and competitor key
+    (``own_brand.brand_key`` of the name), so the latest decision wins.
+    """
+
+    class Choice(models.TextChoices):
+        ADDED = "added", "Added"
+        REMOVED = "removed", "Removed"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="competitor_choices"
+    )
+    key = models.CharField(max_length=120)
+    name = models.CharField(max_length=255)
+    url = models.URLField(max_length=2048, blank=True, default="")
+    choice = models.CharField(max_length=8, choices=Choice.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "key"], name="uniq_competitor_choice_per_brand")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.choice})"
