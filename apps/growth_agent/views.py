@@ -297,9 +297,13 @@ class ConversationListView(GrowthBaseView):
             conv, reply = conversation.start_conversation(program, payload.validated_data["message"])
         except conversation.ChatError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
-        dispatch_chat_turn(reply.id)
+        dispatch_chat_turn(reply.id, **_turn_options(payload.validated_data))
         body = {"conversation": AgentConversationSerializer(conv).data, "messages": _thread_payload(conv)}
         return Response(body, status=status.HTTP_202_ACCEPTED)
+
+
+def _turn_options(data: dict) -> dict:
+    return {"think": bool(data.get("think")), "search": bool(data.get("search"))}
 
 
 class ConversationChatView(GrowthBaseView):
@@ -330,7 +334,7 @@ class ConversationChatView(GrowthBaseView):
             reply = conversation.post_message(conv, payload.validated_data["message"])
         except conversation.ChatError as exc:
             return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
-        dispatch_chat_turn(reply.id)
+        dispatch_chat_turn(reply.id, **_turn_options(payload.validated_data))
         return Response({"messages": _thread_payload(conv)}, status=status.HTTP_202_ACCEPTED)
 
 

@@ -5,6 +5,7 @@ Run: python manage.py test apps.growth_agent.tests.test_chat --settings=config.s
 """
 
 import json
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
@@ -18,6 +19,7 @@ from ..models import (
     GrowthProgram,
     GrowthTask,
 )
+from ..services.agent import registry
 from ..services.chat import agent, conversation, tools
 from .test_api import OTHER_EMAIL, PRO_EMAIL, GrowthApiTestCase
 
@@ -121,10 +123,49 @@ class WriteToolTests(ChatTestCase):
 
     def test_unknown_tool_and_crash_are_contained(self):
         self.assertIn("Unknown tool", self.call("delete_everything")["error"])
-        with mock.patch.dict(
-            tools._TOOLS, {"get_plan": ("x", {}, mock.Mock(side_effect=RuntimeError("db")))}
-        ):
+        broken = replace(registry.get("get_plan"), handler=mock.Mock(side_effect=RuntimeError("db")))
+        with mock.patch.dict(registry._BY_NAME, {"get_plan": broken}):
             self.assertIn("failed", self.call("get_plan")["error"])
+
+
+CARD = "BRAND CONTEXT (verified brand facts):\nSells: AI visibility tracking for B2B SaaS"
+
+
+class BrandContextTests(ChatTestCase):
+    def test_the_system_prompt_tells_the_agent_what_the_brand_is(self):
+        with mock.patch("apps.growth_agent.services.execution.brand.brand_card", return_value=CARD):
+            system = agent._system(self.program)
+        self.assertIn("AI visibility tracking for B2B SaaS", system)
+
+    def test_no_profile_is_said_plainly_and_a_broken_one_never_stops_the_chat(self):
+        with mock.patch("apps.growth_agent.services.execution.brand.brand_card", return_value=""):
+            self.assertIn("No brand profile is available yet", agent._system(self.program))
+        with mock.patch(
+            "apps.growth_agent.services.execution.brand.brand_card", side_effect=RuntimeError("x")
+        ):
+            self.assertIn("No brand profile is available yet", agent._system(self.program))
+
+    def test_a_run_gets_the_same_brand_context(self):
+        from ..services.runs import context, routines
+
+        with mock.patch("apps.growth_agent.services.execution.brand.brand_card", return_value=CARD):
+            system = context.messages_for(
+                self.program, routines.CATALOGUE[routines.WEEKLY_CONTENT_REVIEW], timezone.now().date()
+            )[0]["content"]
+        self.assertIn("AI visibility tracking for B2B SaaS", system)
+
+    def test_knowledge_search_falls_back_to_the_brand_profile(self):
+        knowledge = "apps.growth_agent.services.chat.read_tools.build_knowledge_block"
+        with (
+            mock.patch(knowledge, return_value=""),
+            mock.patch("apps.growth_agent.services.execution.brand.brand_card", return_value=CARD),
+        ):
+            found = self.call("search_brand_knowledge", {"query": "what do we sell"})
+        self.assertIn("AI visibility tracking", found["results"])
+        self.assertIn("nothing matched", found["source"])
+        with mock.patch(knowledge, return_value="KNOWLEDGE: pricing starts at $49"):
+            found = self.call("search_brand_knowledge", {"query": "pricing"})
+        self.assertEqual(found["source"], "the brand's site content")
 
 
 class ReadToolTests(ChatTestCase):
@@ -144,9 +185,23 @@ class AgentLoopTests(ChatTestCase):
         ):
             reply, trace = agent.run_loop(self.program, [{"role": "system", "content": "s"}])
         self.assertEqual(reply, "Done.")
-        self.assertEqual(trace, [{"tool": "skip_channel", "write": True}])
+        self.assertEqual(trace, [{"tool": "skip_channel", "write": True, "ok": True}])
         self.outreach.refresh_from_db()
         self.assertEqual(self.outreach.status, GrowthTask.Status.SKIPPED)
+
+    def test_think_uses_the_strong_model_and_search_offers_the_web(self):
+        with mock.patch(LLM, return_value=final("ok")) as llm:
+            agent.run_loop(self.program, [], options=agent.TurnOptions(think=True, search=True))
+        kwargs = llm.call_args.kwargs
+        self.assertEqual(
+            (kwargs["preferred_provider"], kwargs["max_tokens"]), ("opus", agent.THINK_MAX_TOKENS)
+        )
+        offered = {spec["function"]["name"] for spec in llm.call_args.args[1]}
+        self.assertIn("search_web", offered)
+        with mock.patch(LLM, return_value=final("ok")) as llm:
+            agent.run_loop(self.program, [])
+        self.assertEqual(llm.call_args.kwargs["preferred_provider"], "sonnet")
+        self.assertNotIn("search_web", {spec["function"]["name"] for spec in llm.call_args.args[1]})
 
     def test_llm_unavailable_gives_fallback(self):
         with mock.patch(
@@ -221,6 +276,23 @@ class ChatApiTests(ChatTestCase):
         self.assertEqual(
             self.signed("POST", f"{base}{chat_id}/", PRO_EMAIL).status_code, 409
         )  # still pending
+
+    @mock.patch(DISPATCH)
+    def test_the_composer_toggles_reach_the_turn(self, dispatch):
+        self._body = {"message": "Who covers CRMs at TechRadar?", "think": True, "search": True}
+        self.signed("POST", f"/api/growth/programs/{self.pro_org.slug}/chats/", PRO_EMAIL)
+        self.assertEqual(dispatch.call_args.kwargs, {"think": True, "search": True})
+
+    @mock.patch(DISPATCH)
+    def test_a_finished_reply_reports_how_long_it_took(self, dispatch):
+        _, reply = conversation.start_conversation(self.program, "hi")
+        AgentMessage.objects.filter(pk=reply.pk).update(
+            status=AgentMessage.Status.COMPLETE, updated_at=reply.created_at + timedelta(seconds=14)
+        )
+        reply.refresh_from_db()
+        from ..serializers import AgentMessageSerializer
+
+        self.assertEqual(AgentMessageSerializer(reply).data["duration_ms"], 14_000)
 
     def test_cannot_read_someone_elses_chats(self):
         other = GrowthProgram.objects.create(organization=self.other_org, created_by_email=OTHER_EMAIL)

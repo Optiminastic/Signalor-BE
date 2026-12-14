@@ -21,6 +21,7 @@ import os
 import random
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from concurrent.futures import TimeoutError as FuturesTimeout
 
@@ -399,7 +400,12 @@ def _log_call(
     from core.llm import usage as usage_meter
 
     usage_meter.record(
-        model=model, purpose=purpose, usage=usage, status=status, duration_ms=duration_ms, web_search=web_search
+        model=model,
+        purpose=purpose,
+        usage=usage,
+        status=status,
+        duration_ms=duration_ms,
+        web_search=web_search,
     )
 
     from core.observability.tracing import record_generation
@@ -504,6 +510,11 @@ def _cache_model_key(preferred_provider, tier, temperature, max_tokens) -> str:
     return f"{tier or preferred_provider or 'default'}:t{temperature}:m{max_tokens}"
 
 
+def _usable(text: str, accept: Callable[[str], bool] | None) -> bool:
+    """Whether ``text`` may be served from, or written to, the response cache."""
+    return accept is None or accept(text)
+
+
 def _cache_prompt_key(prompt: str, system: str | None) -> str:
     """The cached prompt includes the system prompt, so a different brand card (or any
     other system instruction) is a different cache entry."""
@@ -523,6 +534,7 @@ def ask_llm(
     cache: bool = False,
     cache_org=None,
     cache_scope: str = "",
+    cache_accept: Callable[[str], bool] | None = None,
 ) -> str:
     """
     Send a prompt to an LLM via OpenRouter, or direct Gemini as fallback.
@@ -545,6 +557,10 @@ def ask_llm(
                        which is how one company's report got another's buyer prompts.
                        Purely a cache partition: routing, logging and spend see the
                        unmodified ``purpose``.
+      cache_accept:    optional check that an answer is usable. A cached answer that
+                       fails it is ignored (a fresh call replaces it), and a fresh
+                       answer that fails it is never stored. Without it an unusable
+                       reply, such as an empty list, was replayed for the whole TTL.
     """
     cache_prompt = _cache_prompt_key(prompt, system)
     model_key = _cache_model_key(preferred_provider, tier, temperature, max_tokens)
@@ -554,7 +570,7 @@ def ask_llm(
         from core.llm import cache_port
 
         hit = cache_port.lookup(cache_prompt, purpose=cache_purpose, model_key=model_key, org=cache_org)
-        if hit is not None:
+        if hit is not None and _usable(hit, cache_accept):
             return hit
 
     text, _ = ask_llm_with_citations(
@@ -568,7 +584,7 @@ def ask_llm(
         response_format=response_format,
     )
 
-    if cache and text:
+    if cache and text and _usable(text, cache_accept):
         from core.llm import cache_port
 
         cache_port.store(cache_prompt, text, purpose=cache_purpose, model_key=model_key, org=cache_org)
@@ -697,6 +713,9 @@ def ask_llm_with_tools(
           "finish_reason": str,
         }
 
+    A successful call also returns ``"usage"`` (tokens and the call's USD
+    ``cost``, see ``_extract_usage``); failed calls return no usage.
+
     Requires ``OPENROUTER_API_KEY`` — tool calling isn't available on the direct
     Gemini fallback, so a missing key yields ``finish_reason="no_key"``.
     """
@@ -760,6 +779,7 @@ def ask_llm_with_tools(
         parsed.append({"id": tc.get("id", ""), "name": fn.get("name", ""), "arguments": args})
 
     text = (msg.get("content") or "").strip()
+    usage = _extract_usage(data)
     _log_call(
         model,
         purpose,
@@ -767,12 +787,14 @@ def ask_llm_with_tools(
         text or f"[{len(parsed)} tool_calls]",
         "success",
         duration_ms,
+        usage,
     )
     return {
         "message": msg,
         "text": text,
         "tool_calls": parsed,
         "finish_reason": choice.get("finish_reason", ""),
+        "usage": usage,
     }
 
 

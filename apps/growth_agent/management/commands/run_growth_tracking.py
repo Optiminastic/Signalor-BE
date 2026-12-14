@@ -1,7 +1,9 @@
 """
 Take the weekly visibility snapshot for every active Growth Agent cycle that is due.
 
-Run from cron (hourly is fine; a week's snapshot is only ever taken once):
+The growth scheduler's brand tick already takes these snapshots (the ``tracking``
+step, ``tracker.start_due_snapshot``), so no cron is needed. Keep this command for
+a manual catch-up or a dry run (a week's snapshot is only ever taken once):
     python manage.py run_growth_tracking [--dry-run]
 
 With a RabbitMQ broker the snapshots are queued on the analysis worker. Without
