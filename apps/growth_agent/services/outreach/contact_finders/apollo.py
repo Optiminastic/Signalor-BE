@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import requests
 
-from .base import PITCH_TITLES, TIMEOUT_SECONDS, Candidate, FinderError
+from .base import PITCH_TITLES, TIMEOUT_SECONDS, Candidate, FinderError, linkedin_or_empty
 
 PROVIDER = "apollo"
 SEARCH_URL = "https://api.apollo.io/api/v1/mixed_people/api_search"
@@ -60,7 +60,10 @@ def candidates_from(payload: object) -> list[Candidate]:
             continue  # no email to reveal: not worth a credit
         last = person.get("last_name_obfuscated") or person.get("last_name")
         name = " ".join(p for p in (person.get("first_name"), last) if p)
-        candidates.append(Candidate(PROVIDER, str(person["id"]), name, person.get("title") or "", "", ""))
+        linkedin = linkedin_or_empty(person.get("linkedin_url"))
+        candidates.append(
+            Candidate(PROVIDER, str(person["id"]), name, person.get("title") or "", "", "", linkedin)
+        )
     return candidates
 
 

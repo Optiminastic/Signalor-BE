@@ -713,6 +713,9 @@ def ask_llm_with_tools(
           "finish_reason": str,
         }
 
+    A successful call also returns ``"usage"`` (tokens and the call's USD
+    ``cost``, see ``_extract_usage``); failed calls return no usage.
+
     Requires ``OPENROUTER_API_KEY`` — tool calling isn't available on the direct
     Gemini fallback, so a missing key yields ``finish_reason="no_key"``.
     """
@@ -776,6 +779,7 @@ def ask_llm_with_tools(
         parsed.append({"id": tc.get("id", ""), "name": fn.get("name", ""), "arguments": args})
 
     text = (msg.get("content") or "").strip()
+    usage = _extract_usage(data)
     _log_call(
         model,
         purpose,
@@ -783,12 +787,14 @@ def ask_llm_with_tools(
         text or f"[{len(parsed)} tool_calls]",
         "success",
         duration_ms,
+        usage,
     )
     return {
         "message": msg,
         "text": text,
         "tool_calls": parsed,
         "finish_reason": choice.get("finish_reason", ""),
+        "usage": usage,
     }
 
 

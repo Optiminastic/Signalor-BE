@@ -15,6 +15,7 @@ entries carry the contact's id and the site domain, never the person's address.
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from django.utils import timezone
@@ -30,11 +31,14 @@ from ...models import (
 from ..execution.brand import brand_facts, display_name
 from ..execution.channel_base import ChannelOutcome, Prepared
 from ..positioning.inputs import bare_domain
+from .contact_finders import registry as finders
 from .contacts import discover_contact
 from .follow_up_actions import FOLLOW_UP_GAPS, execute_follow_up
 from .gmail import GmailClient, GmailError
 from .mailbox import gmail_integration, mailbox_address
 from .pitch import PitchDraft, check_pitch, with_footer, write_pitch
+
+logger = logging.getLogger("apps")
 
 NOT_CONNECTED = "Connect Gmail so the agent can send outreach emails."
 MAILBOX_CHANGED = "The connected mailbox changed after this draft was approved."
@@ -58,6 +62,22 @@ def _contact_block(contact: OutreachContact) -> str:
 def _not_sent(reason: str, **payload) -> ChannelOutcome:
     """A failure that is certain to have happened before anything was sent."""
     return ChannelOutcome(False, reason, payload=payload, retryable=False, external_call_made=False)
+
+
+def linkedin_lead(organization, domain: str) -> dict:
+    """When the site shows no email, a person there the owner can reach on LinkedIn, if a
+    connected contact finder knows one. Best effort: a finder error never blocks the task."""
+    if not domain or not finders.configured(organization):
+        return {}
+    try:
+        found = finders.find_all(domain, organization)
+    except Exception:  # noqa: BLE001 - a finder outage must not stop drafting the rest
+        logger.warning("linkedin lead lookup failed for %s", domain, exc_info=True)
+        return {}
+    person = next((c for c in found.candidates if c.linkedin_url), None)
+    if person is None:
+        return {}
+    return {"linkedin_url": person.linkedin_url, "contact_name": person.name, "contact_title": person.title}
 
 
 class OutreachEmailChannel:
@@ -96,7 +116,7 @@ class OutreachEmailChannel:
             return ChannelOutcome(
                 False,
                 f"No published contact email found on {domain}.",
-                payload={"domain": domain},
+                payload={"domain": domain, **linkedin_lead(org, domain)},
                 retryable=False,
                 external_call_made=False,
                 needs_owner=NEEDS_CONTACT,

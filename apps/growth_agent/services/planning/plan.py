@@ -16,8 +16,11 @@ from .candidates import TaskSpec, build_candidates
 from .satellite import satellite_candidates
 from .schedule import DAYS_PER_WEEK, SATELLITE_EVERY_DAYS, SATELLITE_TACTIC, WEEKS_PER_CYCLE, schedule
 
+OWNER_CHANNEL = "owner_todo"
 SATELLITE_PLANNED = "satellite_topics_planned"
 USER_EDITABLE_STATUSES = {GrowthTask.Status.PLANNED, GrowthTask.Status.SKIPPED}
+# Work that was carried out (or is being carried out) is never planned again in a later month.
+ALREADY_DONE = (GrowthTask.Status.DONE, GrowthTask.Status.EXECUTING)
 MAX_SHARE_OF_VOICE = 100.0
 
 
@@ -29,7 +32,7 @@ def active_cycle(program: GrowthProgram) -> GrowthCycle | None:
     return program.cycles.filter(status=GrowthCycle.Status.ACTIVE).order_by("-created_at").first()
 
 
-def _latest_complete_report(program: GrowthProgram) -> PositioningReport | None:
+def latest_complete_report(program: GrowthProgram) -> PositioningReport | None:
     return (
         program.positioning_reports.filter(status=PositioningReport.Status.COMPLETE)
         .order_by("-created_at")
@@ -52,10 +55,30 @@ def _sites() -> dict[str, str]:
     return getattr(settings, "SATELLITE_SITES", {})
 
 
-def _candidates(payload: dict) -> list[TaskSpec]:
-    """The month's task candidates plus the satellite topic plan. Whether the satellite
+def runnable_channels() -> frozenset[str]:
+    """Channels the executor can carry out. A task on any other channel would sit
+    in the plan forever, because ``due_tasks`` never picks it up."""
+    from ..execution.channels import REGISTRY  # noqa: PLC0415  (pulls in the writers)
+
+    return frozenset(REGISTRY)
+
+
+def _done_work(program: GrowthProgram) -> set[tuple[str, str]]:
+    """(tactic, target) pairs already carried out in this brand's earlier plans."""
+    rows = GrowthTask.objects.filter(cycle__program=program, status__in=ALREADY_DONE).values_list(
+        "tactic", "target"
+    )
+    return {(tactic, target.lower()) for tactic, target in rows}
+
+
+def _candidates(program: GrowthProgram, payload: dict) -> list[TaskSpec]:
+    """The month's task candidates plus the satellite topic plan, minus tasks no
+    channel can run and work already done in an earlier plan. Whether the satellite
     sites can be published to is checked when a topic runs (``readiness``), not here."""
-    return build_candidates(payload) + satellite_candidates(payload, _sites())
+    runnable = runnable_channels() | {OWNER_CHANNEL}  # owner to-dos need no channel to run
+    done = _done_work(program)
+    specs = build_candidates(payload) + satellite_candidates(payload, _sites())
+    return [s for s in specs if s.channel in runnable and (s.tactic, s.target.lower()) not in done]
 
 
 def add_satellite_topics(program: GrowthProgram) -> int:
@@ -125,12 +148,15 @@ def create_plan(program: GrowthProgram, *, rebuild: bool = False) -> tuple[Growt
     existing = active_cycle(program)
     if existing and not rebuild:
         return existing, False
-    report = _latest_complete_report(program)
+    report = latest_complete_report(program)
     if report is None:
         raise PlanError("Build the positioning report first.")
 
     start = _next_monday(timezone.now().date())
-    placed = schedule(_candidates(_report_payload(report)), start)
+    placed = schedule(_candidates(program, _report_payload(report)), start)
+    if not placed and program.cycles.exists():
+        # A later month with nothing new would be an empty plan that blocks the next one.
+        raise PlanError("There is nothing new to plan yet. A fresh site analysis will find new work.")
     baseline = float((report.headline or {}).get("brand_share_of_voice", 0.0))
     with transaction.atomic():
         if existing:
@@ -159,11 +185,13 @@ def create_plan(program: GrowthProgram, *, rebuild: bool = False) -> tuple[Growt
 
 
 def set_task_status(cycle: GrowthCycle, task_id: int, new_status: str) -> GrowthTask | None:
-    """Skip or restore a not-yet-started task. Returns None if not allowed or not found."""
-    if new_status not in USER_EDITABLE_STATUSES:
-        return None
+    """Skip or restore a not-yet-started task, or mark one of the owner's own to-dos done.
+    Returns None if not allowed or not found."""
     task = cycle.tasks.filter(pk=task_id, status__in=USER_EDITABLE_STATUSES).first()
     if task is None:
+        return None
+    owner_done = new_status == GrowthTask.Status.DONE and task.channel == OWNER_CHANNEL
+    if new_status not in USER_EDITABLE_STATUSES and not owner_done:
         return None
     task.status = new_status
     task.save(update_fields=["status", "updated_at"])

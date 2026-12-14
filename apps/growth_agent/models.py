@@ -29,6 +29,9 @@ CHANNELS = (
     "satellite_content",
     # Guest articles pitched to, written for and delivered to independent sites.
     "guest_outreach",
+    # To-dos only the owner can do (fix the sitemap, unblock a crawler, connect a tool).
+    # No channel executes them; they close when the agent sees the problem is gone.
+    "owner_todo",
 )
 
 
@@ -1074,3 +1077,7 @@ class ReplyGeneration(models.Model):
 
     def __str__(self) -> str:
         return f"{self.reply_id} @ {self.created_at:%Y-%m-%d %H:%M}"
+
+
+# Agent runs live in their own module (this one is already large); importing it registers the models.
+from .models_runs import AgentRoutine, AgentRun, AgentRunStep  # noqa: E402, F401

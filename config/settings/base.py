@@ -412,6 +412,12 @@ GROWTH_OPS_ALERT_EMAILS = [
 ]
 # Parallel prompt re-checks per weekly snapshot (each one calls every AI engine).
 GROWTH_RECHECK_WORKERS = int(os.getenv("GROWTH_RECHECK_WORKERS", 4))
+# Autonomous Growth Agent features, off until switched on per deployment:
+# - routines: the agent's scheduled runs (the weekly content review). The owner's own
+#   "Run now" works either way.
+# - findings: site and setup problems become "Website fix" to-dos on the Calendar.
+GROWTH_AGENT_ROUTINES_ENABLED = os.getenv("GROWTH_AGENT_ROUTINES_ENABLED", "false").lower() == "true"
+GROWTH_FINDINGS_ENABLED = os.getenv("GROWTH_FINDINGS_ENABLED", "false").lower() == "true"
 # Gmail outreach (server-side OAuth callback on this backend; add it to the Google
 # Cloud OAuth client's redirect URIs). The app URL is where the browser returns.
 GROWTH_GMAIL_REDIRECT_URI = os.getenv(
@@ -440,6 +446,9 @@ SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", 7 * 24 
 
 DATAFORSEO_LOGIN = os.getenv("DATAFORSEO_LOGIN", "")
 DATAFORSEO_PASSWORD = os.getenv("DATAFORSEO_PASSWORD", "")
+# Local development only: made-up backlink data instead of paid Backlinks API calls.
+# Ignored unless DEBUG is on, so it can never switch on in production.
+DATAFORSEO_DEMO = os.getenv("DATAFORSEO_DEMO", "") == "1"
 # Ceiling on paid DataForSEO lookups the free Domain Rating tool may make per day,
 # across all visitors. Domains already looked up this week are free and don't count.
 FREE_DOMAIN_RATING_DAILY_LOOKUPS = int(os.getenv("FREE_DOMAIN_RATING_DAILY_LOOKUPS", "300"))
@@ -684,3 +693,22 @@ GROWTH_APP_ORIGINS = [
     for origin in os.getenv("GROWTH_APP_ORIGINS", FRONTEND_BASE_URL).split(",")
     if origin.strip()
 ]
+
+# ─── Credits (backlink marketplace) ─────────────────────────────────────────
+# Product decisions still open; these are the safe defaults until they're made.
+# Value of one credit in rupees (₹0.40 = 1 credit).
+CREDIT_VALUE_INR = float(os.getenv("CREDIT_VALUE_INR", "0.40"))
+# Rupees per unit of each catalogue currency, to price products in credits.
+CREDIT_FX_TO_INR = {
+    "INR": 1.0,
+    "USD": float(os.getenv("CREDIT_FX_USD_INR", "85")),
+    "GBP": float(os.getenv("CREDIT_FX_GBP_INR", "108")),
+    "EUR": float(os.getenv("CREDIT_FX_EUR_INR", "92")),
+}
+# Credits added on each successful plan payment. 0 = none until decided.
+PLAN_MONTHLY_CREDITS = {
+    "starter": int(os.getenv("CREDITS_PLAN_STARTER", "0")),
+    "agency": int(os.getenv("CREDITS_PLAN_AGENCY", "0")),
+    "pro": int(os.getenv("CREDITS_PLAN_PRO", "0")),
+    "business": int(os.getenv("CREDITS_PLAN_BUSINESS", "0")),
+}
