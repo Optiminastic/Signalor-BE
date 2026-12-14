@@ -15,7 +15,6 @@ from .draft_views import (
     PageEnhanceView,
     PageSectionPagesView,
     PageSectionsView,
-    ReferringDomainsView,
 )
 from .sow_views import MasterSowView
 from .views import (
@@ -444,11 +443,6 @@ urlpatterns = [
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
     path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
     path("runs/s/<str:slug>/content/sections/", PageSectionsView.as_view(), name="content-sections"),
-    path(
-        "runs/s/<str:slug>/backlinks/referring-domains/",
-        ReferringDomainsView.as_view(),
-        name="referring-domains",
-    ),
     path(
         "runs/s/<str:slug>/content/sections/pages/",
         PageSectionPagesView.as_view(),

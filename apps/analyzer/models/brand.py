@@ -58,25 +58,6 @@ class DomainAnalyticsSnapshot(models.Model):
         return f"DomainAnalyticsSnapshot<run={self.analysis_run_id}>"
 
 
-class ReferringDomainsSnapshot(models.Model):
-    """The sites linking to a brand's domain, from DataForSEO Backlinks.
-
-    One per brand (organization), not per run: a re-analysis doesn't re-bill.
-    Refreshed on demand; default TTL is 7 days.
-    """
-
-    organization = models.OneToOneField(
-        "organizations.Organization", on_delete=models.CASCADE, related_name="referring_domains"
-    )
-    domain = models.CharField(max_length=255)
-    summary = models.JSONField(default=dict)
-    domains = models.JSONField(default=list)
-    synced_at = models.DateTimeField(auto_now=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    def __str__(self):
-        return f"ReferringDomainsSnapshot<org={self.organization_id} {self.domain}>"
-
 
 class EntityResolutionReport(models.Model):
     """Per-run cached "do engines know this brand?" probe.
