@@ -137,6 +137,7 @@ class EveryEndpointRequiresStaffTests(TestCase):
         ("get", "admin_console:users", {}),
         ("get", "admin_console:user", {"email": CUSTOMER}),
         ("get", "admin_console:user-usage", {"email": CUSTOMER}),
+        ("post", "admin_console:user-phone", {"email": CUSTOMER}),
         ("get", "admin_console:user-credit-history", {"email": CUSTOMER}),
         ("post", "admin_console:user-overrides", {"email": CUSTOMER}),
         ("delete", "admin_console:user-override", {"email": CUSTOMER, "limit_key": "max_prompts"}),
