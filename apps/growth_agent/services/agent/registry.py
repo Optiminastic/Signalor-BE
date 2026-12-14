@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from ...models import CHANNELS, GrowthProgram
 from ..chat import insight_tools, read_tools, status_tools, write_tools
-from . import outreach_tools, plan_tools, stats, web_tools
+from . import app_tools, outreach_tools, plan_tools, stats, web_tools
 from .results import Failure, ToolKind, ToolResult, nearest
 
 logger = logging.getLogger("apps")
@@ -305,6 +305,27 @@ TOOLS: tuple[Tool, ...] = (
         description=("Change the monthly AI-visibility goal, in percentage points above the baseline."),
         parameters={"type": "object", "properties": {"points": {"type": "integer"}}, "required": ["points"]},
         handler=write_tools.set_uplift_target,
+    ),
+    Tool(
+        name="list_connected_apps",
+        kind=ToolKind.APP,
+        description=app_tools.LIST_APPS_DESCRIPTION,
+        parameters=_NO_ARGS,
+        handler=app_tools.list_connected_apps,
+    ),
+    Tool(
+        name="find_app_actions",
+        kind=ToolKind.APP,
+        description=app_tools.FIND_ACTIONS_DESCRIPTION,
+        parameters=app_tools.FIND_ACTIONS_PARAMETERS,
+        handler=app_tools.find_app_actions,
+    ),
+    Tool(
+        name="read_from_app",
+        kind=ToolKind.APP,
+        description=app_tools.READ_DESCRIPTION,
+        parameters=app_tools.READ_PARAMETERS,
+        handler=app_tools.read_from_app,
     ),
     Tool(
         name="search_web",

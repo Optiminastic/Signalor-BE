@@ -418,6 +418,9 @@ GROWTH_RECHECK_WORKERS = int(os.getenv("GROWTH_RECHECK_WORKERS", 4))
 # - findings: site and setup problems become "Website fix" to-dos on the Calendar.
 GROWTH_AGENT_ROUTINES_ENABLED = os.getenv("GROWTH_AGENT_ROUTINES_ENABLED", "false").lower() == "true"
 GROWTH_FINDINGS_ENABLED = os.getenv("GROWTH_FINDINGS_ENABLED", "false").lower() == "true"
+# More apps (Webflow, Notion, Google Docs, HubSpot, ...) through Composio, which holds
+# every OAuth token. Unset: the "More apps" section and the agent's app tools are not offered.
+COMPOSIO_API_KEY = os.getenv("COMPOSIO_API_KEY", "")
 # Gmail outreach (server-side OAuth callback on this backend; add it to the Google
 # Cloud OAuth client's redirect URIs). The app URL is where the browser returns.
 GROWTH_GMAIL_REDIRECT_URI = os.getenv(
