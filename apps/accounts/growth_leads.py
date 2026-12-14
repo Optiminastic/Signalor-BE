@@ -12,11 +12,9 @@ stamps lead_id / created_at / status / services.
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import EmailMessage
-from django.core.validators import URLValidator
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -25,31 +23,12 @@ from rest_framework.views import APIView
 from core.permissions.throttling import AuthSendThrottle
 
 from .enterprise import _default_from, _sales_inbox
+from .lead_checks import normalize_website
 from .models import GrowthLead
 
 logger = logging.getLogger("apps")
 
 ALL_SERVICES = [GrowthLead.Service.SEO, GrowthLead.Service.GEO, GrowthLead.Service.AEO]
-
-_url_validator = URLValidator(schemes=["http", "https"])
-
-
-def normalize_website(raw: str) -> str:
-    """Accept 'acme.com' or 'https://acme.com/'; return a validated http(s) URL.
-
-    Raises DjangoValidationError if the result isn't a public-looking URL.
-    """
-    value = (raw or "").strip()
-    if not value:
-        raise DjangoValidationError("Website URL is required.")
-    if "://" not in value:
-        value = f"https://{value}"
-    _url_validator(value)
-    host = urlsplit(value).hostname or ""
-    # URLValidator accepts "localhost" and bare IPs; a lead form wants a domain.
-    if "." not in host or host.replace(".", "").isdigit():
-        raise DjangoValidationError("Enter a valid website URL.")
-    return value
 
 
 def expand_services(service: str) -> list[str]:
