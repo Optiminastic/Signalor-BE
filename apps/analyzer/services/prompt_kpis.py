@@ -103,6 +103,18 @@ def _citation_share(answer_ids: list[int]) -> float | None:
     return _pct(cites.filter(is_brand=True).count(), cites.count())
 
 
+def _cited_answers(answer_ids: list[int]) -> int:
+    """How many of these answers cite at least one page on the brand's own site."""
+    if not answer_ids:
+        return 0
+    return (
+        PromptCitation.objects.filter(prompt_result_id__in=answer_ids, is_brand=True)
+        .values("prompt_result_id")
+        .distinct()
+        .count()
+    )
+
+
 def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list[dict]:
     """The brand and each tracked competitor by AI visibility over the same answers."""
     rivals = competitors if competitors is not None else _competitors(run)
@@ -138,11 +150,16 @@ def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
     )
     return {
         "ai_visibility": _pct(len(naming), len(answers)),
-        "share_of_voice": _pct(len(naming), len(naming) + rival) if (naming or rival) else None,
+        # The KPI card's share of voice counts only the brand: answers that name it / all
+        # answers (by product decision, so it equals AI visibility).
+        "share_of_voice": _pct(len(naming), len(answers)),
+        # The brand's mentions against its tracked competitors' (the score's input).
+        "competitive_share_of_voice": (_pct(len(naming), len(naming) + rival) if (naming or rival) else None),
         "citation_share": _citation_share([a["id"] for a in answers]) if answers else None,
         "sentiment": sentiment,
         "answers": len(answers),
         "naming_answers": len(naming),
+        "naming_cited": _cited_answers([a["id"] for a in naming]),
         "competitor_mentions": rival,
     }
 
@@ -170,9 +187,14 @@ def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = No
             "current": now["answers"],
             "previous": before["answers"],
             "naming": now["naming_answers"],
+            # Of the answers naming the brand, those that also cite its site.
+            "naming_cited": now["naming_cited"],
         },
         "ai_visibility": _kpi(now["ai_visibility"], before["ai_visibility"], "%"),
         "share_of_voice": _kpi(now["share_of_voice"], before["share_of_voice"], "%"),
+        "competitive_share_of_voice": _kpi(
+            now["competitive_share_of_voice"], before["competitive_share_of_voice"], "%"
+        ),
         "citation_share": _kpi(now["citation_share"], before["citation_share"], "%"),
         "sentiment": _kpi(now["sentiment"], before["sentiment"], "0-100"),
         "ai_traffic": ai_traffic(run),

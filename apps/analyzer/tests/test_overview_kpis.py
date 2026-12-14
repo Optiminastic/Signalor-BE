@@ -59,18 +59,36 @@ class FormulaTests(KpiCase):
         self.answer(text="no names here")
         k = self.kpis()
         self.assertEqual(k["ai_visibility"]["value"], 25.0)  # 1 of 4 answers
-        self.assertEqual(k["share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
+        self.assertEqual(k["share_of_voice"]["value"], 25.0)  # brand only: 1 of 4 answers
+        self.assertEqual(k["competitive_share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
         self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 cited source on our site / 4 cited sources
         self.assertEqual(k["sentiment"]["value"], 100.0)  # the one naming answer is positive
+
+    def test_answer_counts_for_the_visibility_card(self):
+        self.answer(text="Brand", named=True, cites=[("brand.in", True), ("brand.in", True)])
+        self.answer(text="Brand again", named=True, cites=[("x.com", False)])
+        self.answer(text="nobody", cites=[("brand.in", True)])  # cites us but doesn't name us
+        a = self.kpis()["answers"]
+        self.assertEqual((a["current"], a["naming"], a["naming_cited"]), (3, 2, 1))
 
     def test_nothing_measured_is_null_not_zero(self):
         k = self.kpis()
         for name in ("ai_visibility", "share_of_voice", "citation_share", "sentiment"):
             self.assertIsNone(k[name]["value"], name)
 
-    def test_no_brand_and_no_rival_mentions_leaves_share_of_voice_null(self):
+    def test_share_of_voice_counts_only_the_brand(self):
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        self.answer(text="Brand and Rival", named=True)
+        self.answer(text="Rival only")
+        k = self.kpis()
+        # Rival's mentions do not change the card: 1 of 2 answers name the brand.
+        self.assertEqual(k["share_of_voice"]["value"], 50.0)
+        self.assertEqual(k["share_of_voice"]["value"], k["ai_visibility"]["value"])
+
+    def test_no_brand_and_no_rival_mentions_leaves_competitive_share_null(self):
         self.answer(text="no names")
-        self.assertIsNone(self.kpis()["share_of_voice"]["value"])
+        self.assertIsNone(self.kpis()["competitive_share_of_voice"]["value"])
+        self.assertEqual(self.kpis()["share_of_voice"]["value"], 0.0)  # measured: a real zero
         self.assertEqual(self.kpis()["ai_visibility"]["value"], 0.0)  # measured: a real zero
 
 
