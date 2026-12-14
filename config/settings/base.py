@@ -281,6 +281,13 @@ BETTER_AUTH_JWKS_URL = os.getenv("BETTER_AUTH_JWKS_URL", "").strip()
 BETTER_AUTH_ISSUER = os.getenv("BETTER_AUTH_ISSUER", "").strip()
 BETTER_AUTH_AUDIENCE = os.getenv("BETTER_AUTH_AUDIENCE", "").strip()
 BETTER_AUTH_EMAIL_CLAIM = os.getenv("BETTER_AUTH_EMAIL_CLAIM", "email").strip()
+
+# Signalor staff accounts that may open ANY customer's dashboard, read-only. Comma-separated
+# emails; empty (the default) means nobody. Set only in the server's environment so the
+# power can't be granted from inside the app. See core/auth/platform_viewer.py.
+PLATFORM_VIEWER_EMAILS = [
+    e.strip().lower() for e in os.getenv("PLATFORM_VIEWER_EMAILS", "").split(",") if e.strip()
+]
 BETTER_AUTH_JWT_ALGORITHMS = [
     a.strip() for a in os.getenv("BETTER_AUTH_JWT_ALGORITHMS", "EdDSA").split(",") if a.strip()
 ]
@@ -553,7 +560,13 @@ CORS_ALLOWED_ORIGINS = [
 # the preflight (OPTIONS 200) but blocks the actual request — the FE then shows
 # "Cannot reach the server." Extend the defaults rather than replace them.
 # X-Outreach-Key is the same story for the public benchmark page (views/outreach).
-CORS_ALLOW_HEADERS = (*default_cors_headers, "x-onboarding-token", "x-outreach-key", "x-vendor-token")
+CORS_ALLOW_HEADERS = (
+    *default_cors_headers,
+    "x-onboarding-token",
+    "x-outreach-key",
+    "x-vendor-token",
+    "x-view-as-owner",
+)
 
 # ── Satellite blog network (shared Neon DB) ───────────────────────────────────
 # Domains of our 5 external Next.js blog sites (category == site). Used to build

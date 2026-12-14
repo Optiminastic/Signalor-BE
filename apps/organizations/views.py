@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 
 from django.conf import settings
-from django.db import connection, transaction
+from django.db import connection, models, transaction
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny
@@ -390,3 +390,40 @@ class BrandProfileReviewView(APIView):
         profile.last_verified_at = timezone.now()
         profile.save(update_fields=["status", "last_verified_at", "updated_at"])
         return Response(BrandProfileSerializer(profile).data)
+
+
+class PlatformBrandsView(APIView):
+    """GET /api/organizations/platform/ -> {viewer, brands} for the signed-in caller.
+
+    ``viewer`` says whether the verified caller is a platform viewer (Signalor staff
+    listed in ``PLATFORM_VIEWER_EMAILS``). Only then are ``brands`` filled: every
+    customer's brand with its owner, newest first, optionally filtered by ``?q=`` on
+    brand name, website or owner email. Anyone else gets ``viewer: false`` and no
+    brands, so the website can ask without knowing in advance.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+    LIMIT = 500
+
+    def get(self, request):
+        from core.auth.identity import verified_email
+        from core.auth.platform_viewer import is_platform_viewer
+
+        if not verified_email(request):
+            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+        # While viewing as a customer the request's email is the customer's; the
+        # staff member is kept on ``viewer``.
+        caller = getattr(request.user, "viewer", "") or verified_email(request)
+        if not is_platform_viewer(caller):
+            return Response({"viewer": False, "brands": []})
+        orgs = Organization.objects.order_by("-created_at")
+        query = (request.query_params.get("q") or "").strip()
+        if query:
+            orgs = orgs.filter(
+                models.Q(name__icontains=query)
+                | models.Q(url__icontains=query)
+                | models.Q(owner_email__icontains=query)
+            )
+        brands = OrganizationSerializer(orgs[: self.LIMIT], many=True).data
+        return Response({"viewer": True, "brands": brands})
