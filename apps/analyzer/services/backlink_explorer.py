@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from apps.integrations.services import dataforseo
@@ -347,13 +348,18 @@ MAX_COMPARE = 5  # the brand and up to four competitors
 def authority_bands(domain: str, total: int) -> dict[str, int]:
     """Referring domains per authority band. Four counted calls; 0-20 is the remainder."""
 
+    def count(band: str) -> int:
+        low, high = BANDS[band]
+        return dataforseo.fetch_referring_domain_count(
+            domain, _joined([["rank", ">=", low], ["rank", "<=", high]])
+        )
+
     def fetch() -> dict:
-        out = {}
-        for band, (low, high) in list(BANDS.items())[:-1]:
-            out[band] = dataforseo.fetch_referring_domain_count(
-                domain, _joined([["rank", ">=", low], ["rank", "<=", high]])
-            )
-        return out
+        # The four counts are independent HTTP calls (no database use), so run them
+        # together: the Overview's first load of the day is otherwise ~4x slower.
+        bands = list(BANDS)[:-1]
+        with ThreadPoolExecutor(max_workers=len(bands)) as pool:
+            return dict(zip(bands, pool.map(count, bands), strict=True))
 
     counted, _ = _cached(domain, "bands", fetch)
     return {**counted, "0-20": max(total - sum(counted.values()), 0)}
