@@ -78,7 +78,7 @@ class TierRoutingTests(SimpleTestCase):
         self.assertFalse(llm._supports_json_object("anthropic/claude-haiku-4.5"))
 
     def test_tier_maps_to_registry_model(self):
-        self.assertEqual(llm._pick_model(None, "cheap"), llm.MODELS["gemini"])
+        self.assertEqual(llm._pick_model(None, "cheap"), llm.MODELS["claude"])
         self.assertEqual(llm._pick_model(None, "medium"), llm.MODELS["claude"])
         self.assertEqual(llm._pick_model(None, "strong"), llm.MODELS["sonnet"])
 
