@@ -20,6 +20,7 @@ from ..models import (
 from ._shared import (
     _auto_can_add_today,
     _brand_ref_for_run,
+    _scoped_run,
     _serialize_order,
     _serialize_product,
     logger,
@@ -534,14 +535,16 @@ class OurBacklinksView(APIView):
     publishing blogs to the satellite network (read from the shared blog DB)."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
 
     def get(self, request, slug):
         from django.conf import settings as dj_settings
-        from django.shortcuts import get_object_or_404
 
         from .. import blog_store
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         rows = []
         try:
             for p in blog_store.list_for_brand(_brand_ref_for_run(run)):
@@ -570,6 +573,7 @@ class BacklinkScheduleView(APIView):
     fresh 5-site batch every 24h. Keyed per brand (organization, else email)."""
 
     permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
 
     @staticmethod
     def _lookup(run):
@@ -605,19 +609,20 @@ class BacklinkScheduleView(APIView):
         }
 
     def get(self, request, slug):
-        from django.shortcuts import get_object_or_404
-
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         return Response(self._serialize(self._lookup(run)))
 
     def post(self, request, slug):
-        from django.shortcuts import get_object_or_404
         from django.utils import timezone
 
         from ..models import BacklinkSchedule
         from ..services.backlink_engine import REPLACED_BY_AGENT, daily_batch_enabled
 
-        run = get_object_or_404(AnalysisRun, slug=slug)
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
         is_active = bool(request.data.get("is_active", True))
         if is_active and not daily_batch_enabled():
             return Response({"error": REPLACED_BY_AGENT}, status=status.HTTP_409_CONFLICT)

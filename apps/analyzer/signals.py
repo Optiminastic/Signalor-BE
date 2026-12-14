@@ -38,3 +38,26 @@ def enroll_weekly_analysis(sender, instance: Organization, created: bool, **kwar
         enroll_organization(instance)
     except Exception:
         logger.exception("weekly analysis enrollment failed for org %s", instance.pk)
+
+
+def _return_order_credits(sender, instance, **kwargs) -> None:
+    """An order that ends without delivery (rejected, cancelled, refunded) gives
+    its credits back, whoever closed it: the customer, staff, a vendor or a
+    provider poll. Idempotent, so repeated saves return them once."""
+    from .services.marketplace import release_closed_order
+
+    try:
+        release_closed_order(instance)
+    except Exception:
+        logger.exception("marketplace: returning credits failed for order %s", instance.pk)
+
+
+def _connect_order_credits() -> None:
+    from .models import BacklinkOrder
+
+    post_save.connect(
+        _return_order_credits, sender=BacklinkOrder, dispatch_uid="analyzer_return_order_credits"
+    )
+
+
+_connect_order_credits()
