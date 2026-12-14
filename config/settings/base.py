@@ -252,6 +252,9 @@ REST_FRAMEWORK = {
         "polling": "120/minute",
         # Auth-adjacent: email/OTP sends, password resets. Per-IP.
         "auth_send": "10/minute",
+        # Public lead forms (Contact sales): per visitor IP. Real prospects send one;
+        # a bot looping the form gets cut off after a handful.
+        "lead_form": "5/hour",
         # Onboarding write — per-email cap on /organizations/onboard/. Stops
         # rotating-IP attackers from creating dupes for a single email.
         "onboard_email": "5/hour",
