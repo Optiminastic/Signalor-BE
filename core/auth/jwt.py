@@ -69,6 +69,12 @@ def _client(url: str) -> PyJWKClient:
     return client
 
 
+def _with_and_without_slash(url: str) -> list[str]:
+    """``https://x.ai`` and ``https://x.ai/`` name the same site; accept either spelling."""
+    base = url.rstrip("/")
+    return [base, f"{base}/"]
+
+
 def _looks_like_jwt(token: str) -> bool:
     # A compact JWS has exactly three dot-separated, non-empty segments. This lets an
     # ``sk_live_`` API key (or any non-JWT bearer) fall through to `None` instead of
@@ -99,15 +105,19 @@ class BetterAuthJWTAuthentication(authentication.BaseAuthentication):
                 "leeway": 30,  # tolerate minor clock skew
             }
             # Only enforce iss/aud when configured, so setup isn't a chicken-and-egg.
-            if getattr(settings, "BETTER_AUTH_ISSUER", ""):
-                decode_kwargs["issuer"] = settings.BETTER_AUTH_ISSUER
-            if getattr(settings, "BETTER_AUTH_AUDIENCE", ""):
-                decode_kwargs["audience"] = settings.BETTER_AUTH_AUDIENCE
+            audience = getattr(settings, "BETTER_AUTH_AUDIENCE", "")
+            if audience:
+                decode_kwargs["audience"] = _with_and_without_slash(audience)
             claims = jwt.decode(token, signing_key.key, **decode_kwargs)
+            issuer = getattr(settings, "BETTER_AUTH_ISSUER", "")
+            if issuer and claims.get("iss") not in _with_and_without_slash(issuer):
+                raise jwt.InvalidIssuerError("Invalid issuer")
         except Exception as exc:
             # Invalid/expired/unfetchable → not authenticated. Never raise: an invalid
             # token becomes an anonymous request, which the permission layer then handles.
-            logger.debug("better-auth JWT verification failed: %s", exc)
+            # Logged at warning with the reason only (never the token), so a setup problem
+            # such as a mismatched audience or unreachable keys shows in production logs.
+            logger.warning("better-auth JWT verification failed: %s: %s", type(exc).__name__, exc)
             return None
 
         email_claim = getattr(settings, "BETTER_AUTH_EMAIL_CLAIM", "email")
