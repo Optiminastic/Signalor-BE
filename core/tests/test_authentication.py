@@ -173,3 +173,12 @@ class IssuerAudienceTests(SimpleTestCase):
             self.assertIsNone(self._verify("https://evil.example"))
         self.assertIn("InvalidAudienceError", logs.output[0])
         self.assertNotIn("Bearer", logs.output[0])
+
+
+class JwksClientTests(SimpleTestCase):
+    def test_keys_are_fetched_under_our_own_name(self):
+        # Cloudflare blocks Python's default "Python-urllib" agent (403) on the website.
+        auth._jwks_clients.clear()
+        client = auth._client("https://app.example.com/api/auth/jwks")
+        self.assertEqual(client.headers["User-Agent"], auth.JWKS_USER_AGENT)
+        self.assertNotIn("Python-urllib", auth.JWKS_USER_AGENT)

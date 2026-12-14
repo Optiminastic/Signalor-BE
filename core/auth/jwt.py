@@ -59,12 +59,19 @@ class VerifiedUser:
         return f"VerifiedUser({self.email})"
 
 
+JWKS_USER_AGENT = "SignalorBackend/1.0 (+https://signalor.ai)"
+
+
 def _client(url: str) -> PyJWKClient:
     client = _jwks_clients.get(url)
     if client is None:
         # lifespan: how long cached keys are trusted before refetch. timeout: bound the
         # network call so a slow better-auth can't hang a request thread.
-        client = PyJWKClient(url, cache_keys=True, lifespan=3600, timeout=5)
+        # headers: name ourselves. Cloudflare in front of the website answers Python's
+        # default "Python-urllib" agent with 403, which made every login fail to verify.
+        client = PyJWKClient(
+            url, cache_keys=True, lifespan=3600, timeout=5, headers={"User-Agent": JWKS_USER_AGENT}
+        )
         _jwks_clients[url] = client
     return client
 
