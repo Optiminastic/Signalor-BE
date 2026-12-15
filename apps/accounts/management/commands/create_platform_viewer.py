@@ -9,7 +9,9 @@ stays in the backend. The password is typed at a hidden prompt, never as an argu
 (arguments end up in shell history and process lists).
 
 The email must already be listed in ``PLATFORM_VIEWER_EMAILS``: that list, not the
-account, is what lets it see every customer's brands (read-only).
+account, is what lets it see every customer's brands (read-only). The website must
+also list it in its own ``STAFF_PASSWORD_EMAILS``: password sign-up and sign-in are
+refused for every other email.
 """
 
 from __future__ import annotations
@@ -53,7 +55,7 @@ class Command(BaseCommand):
         password = _ask_password()
         _sign_up(site, email, password, options["name"])
         self.stdout.write(
-            self.style.SUCCESS(f"Created the login for {email} on {site}. Sign in there with it.")
+            self.style.SUCCESS(f"Created the login for {email}. Sign in at {site}/staff-sign-in with it.")
         )
 
 
@@ -90,6 +92,8 @@ def _explain(exc: urllib.error.HTTPError) -> str:
         message = json.loads(exc.read() or b"{}").get("message", "")
     except ValueError:
         message = ""
+    if exc.code == 403:
+        return "The website refused a password for this email. Add it to the website's STAFF_PASSWORD_EMAILS."
     if exc.code == 422 or "already exists" in message.lower():
         return "That email already has a login. Sign in with it, or reset its password from the sign-in page."
     return f"The website refused the sign-up ({exc.code}): {message or exc.reason}"
