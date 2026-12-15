@@ -92,10 +92,13 @@ class DraftTests(TestCase):
         self.assertEqual(profile.identity["name"], "Mine")
         ask.assert_not_called()
 
-    def test_nothing_readable_or_a_failed_model_gives_no_profile(self):
-        self.assertIsNone(self._draft(pages=[], search=[])[0])
-        self.assertIsNone(self._draft(draft=None)[0])
-        self.assertFalse(BrandProfile.objects.exists())
+    def test_nothing_readable_or_a_failed_model_leaves_an_empty_profile_to_fill(self):
+        for kwargs in ({"pages": [], "search": []}, {"draft": None}):
+            profile, _ = self._draft(**kwargs)
+            self.assertEqual(profile.confidence, 0.0)
+            self.assertEqual(profile.identity["name"], "LTM")
+            self.assertEqual(profile.identity["short_description"], "")
+            self.assertEqual(profile.competitors, [])
 
 
 class EndpointTests(TestCase):

@@ -226,9 +226,10 @@ def _confidence(pages: list[dict], search: list[dict]) -> float:
 def draft_profile(organization, *, brand: str, url: str):
     """Draft and save the brand's PENDING profile; returns the BrandProfile.
 
-    An APPROVED profile is returned unchanged (never clobber human approval). Returns
-    None when neither the site nor search could be read, or the model failed: the
-    owner then fills the profile in by hand.
+    An APPROVED profile is returned unchanged (never clobber human approval). When
+    neither the site nor search could be read, or the model failed, an empty PENDING
+    profile (name and website only, confidence 0) is saved so the owner can fill it
+    in by hand and approve it.
     """
     from apps.organizations.models import BrandProfile
 
@@ -238,17 +239,13 @@ def draft_profile(organization, *, brand: str, url: str):
     pages = read_site(url)
     search = search_results(brand, url)
     sources = pages + search
-    if not sources:
-        return None
-    draft = _ask(brand, url, sources)
+    draft = _ask(brand, url, sources) if sources else None
     if draft is None:
-        return None
+        sections, confidence = _sections(DraftProfile(), brand, url, []), 0.0
+    else:
+        sections, confidence = _sections(draft, brand, url, sources), _confidence(pages, search)
     profile, _ = BrandProfile.objects.update_or_create(
         organization=organization,
-        defaults={
-            "status": BrandProfile.Status.PENDING,
-            "confidence": _confidence(pages, search),
-            **_sections(draft, brand, url, sources),
-        },
+        defaults={"status": BrandProfile.Status.PENDING, "confidence": confidence, **sections},
     )
     return profile
