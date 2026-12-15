@@ -144,11 +144,13 @@ from .views import (
     WorkerHealthView,
 )
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
+from .views.onboarding_profile import OnboardingBrandProfileView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 
 app_name = "analyzer"
 
 urlpatterns = [
+    path("onboarding/brand-profile/", OnboardingBrandProfileView.as_view(), name="onboarding-brand-profile"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
     path("health/worker/", WorkerHealthView.as_view(), name="worker-health-check"),
     path("tools/domain-rating/", DomainRatingFreeView.as_view(), name="domain-rating-free"),
