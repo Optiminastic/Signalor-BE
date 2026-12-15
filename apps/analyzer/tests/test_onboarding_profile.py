@@ -92,8 +92,15 @@ class DraftTests(TestCase):
         self.assertEqual(profile.identity["name"], "Mine")
         ask.assert_not_called()
 
+    def test_reopening_the_step_reuses_the_saved_draft(self):
+        first, _ = self._draft()
+        again, ask = self._draft()
+        self.assertEqual(again.pk, first.pk)
+        ask.assert_not_called()
+
     def test_nothing_readable_or_a_failed_model_leaves_an_empty_profile_to_fill(self):
         for kwargs in ({"pages": [], "search": []}, {"draft": None}):
+            BrandProfile.objects.all().delete()
             profile, _ = self._draft(**kwargs)
             self.assertEqual(profile.confidence, 0.0)
             self.assertEqual(profile.identity["name"], "LTM")

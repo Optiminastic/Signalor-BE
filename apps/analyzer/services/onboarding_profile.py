@@ -223,10 +223,15 @@ def _confidence(pages: list[dict], search: list[dict]) -> float:
     return round(min(1.0, 0.2 * len(pages) + (0.2 if search else 0.0)), 2)
 
 
+def _has_draft(profile) -> bool:
+    """An onboarding draft is already saved (it records which sources it read)."""
+    return "onboarding" in (profile.sources or {}) and profile.status == profile.Status.PENDING
+
+
 def draft_profile(organization, *, brand: str, url: str):
     """Draft and save the brand's PENDING profile; returns the BrandProfile.
 
-    An APPROVED profile is returned unchanged (never clobber human approval). When
+    An APPROVED profile, or an onboarding draft already saved, is returned unchanged. When
     neither the site nor search could be read, or the model failed, an empty PENDING
     profile (name and website only, confidence 0) is saved so the owner can fill it
     in by hand and approve it.
@@ -234,8 +239,8 @@ def draft_profile(organization, *, brand: str, url: str):
     from apps.organizations.models import BrandProfile
 
     existing = BrandProfile.objects.filter(organization=organization).first()
-    if existing and existing.status == BrandProfile.Status.APPROVED:
-        return existing
+    if existing and (existing.status == BrandProfile.Status.APPROVED or _has_draft(existing)):
+        return existing  # never clobber approval; reopening the step reuses its draft
     pages = read_site(url)
     search = search_results(brand, url)
     sources = pages + search
