@@ -49,7 +49,7 @@ def _meter_geo_spend(run, spend: dict) -> None:
 
 def _llm_generate(prompt: str) -> str:
     """Generate text via the shared LLM client. Routes to the medium tier
-    (claude-haiku-4.5, matching the previous hardcoded model) at temperature 0.3.
+    (Claude Haiku, the HAIKU_MODEL default) at temperature 0.3.
     Raises on an empty response so the callers' try/except still skips the write."""
     from core.llm.client import ask_llm
 

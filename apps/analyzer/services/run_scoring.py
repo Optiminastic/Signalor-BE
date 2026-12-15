@@ -18,7 +18,7 @@ def score_inputs(run: AnalysisRun) -> ScoreInputs:
     k = prompt_kpis(run, window_for_days(DEFAULT_DAYS))
     return ScoreInputs(
         ai_visibility=k["ai_visibility"]["value"],
-        share_of_voice=k["share_of_voice"]["value"],
+        share_of_voice=k["competitive_share_of_voice"]["value"],
         citation_share=k["citation_share"]["value"],
         sentiment=k["sentiment"]["value"],
         naming_answers=k["answers"]["naming"],

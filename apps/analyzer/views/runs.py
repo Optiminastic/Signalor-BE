@@ -249,6 +249,16 @@ class StartAnalysisView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        # The prompts this run asks: the ones written in onboarding, else the ones the
+        # brand already tracks (so a re-analysis keeps them), else none and the audit
+        # writes its own.
+        if verify_workspace and cleaned_prompts:
+            run_prompts = list(cleaned_prompts)
+        else:
+            from ..services.brand_prompts import tracked_prompts
+
+            run_prompts = tracked_prompts(org)
+
         run = AnalysisRun.objects.create(
             organization=org,
             url=data["url"],
@@ -257,7 +267,7 @@ class StartAnalysisView(APIView):
             email=email,
             run_type=data["run_type"],
             status=AnalysisRun.Status.PENDING,
-            onboarding_prompts=list(cleaned_prompts) if verify_workspace else [],
+            onboarding_prompts=run_prompts,
             storefront_password=data.get("storefront_password", ""),
         )
 
@@ -586,7 +596,7 @@ class ExportPDFView(APIView):
                 },
                 {
                     "label": "Share of voice",
-                    "help": "The brand's mentions vs its tracked competitors",
+                    "help": "Share of AI answers that name the brand (the brand only)",
                     "value": kpis["share_of_voice"]["value"],
                     "unit": "%",
                 },

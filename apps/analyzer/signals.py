@@ -40,6 +40,29 @@ def enroll_weekly_analysis(sender, instance: Organization, created: bool, **kwar
         logger.exception("weekly analysis enrollment failed for org %s", instance.pk)
 
 
+@receiver(post_save, sender=Organization, dispatch_uid="analyzer_sync_schedule_with_brand")
+def sync_schedule_with_brand(sender, instance: Organization, created: bool, **kwargs) -> None:
+    """Keep the brand's analysis schedule pointed at its current website and name.
+
+    A schedule stores its own copy of the address it analyses. Without this, a
+    brand whose website was changed would keep being re-analysed at the old one.
+    One UPDATE that touches nothing when the copy already matches. Never raises,
+    for the same reason as enrollment: a schedule detail must not fail a save.
+    """
+    if created:
+        return
+    from django.db.models import Q
+
+    from .models import ScheduledAnalysis
+
+    try:
+        ScheduledAnalysis.objects.filter(organization=instance).filter(
+            ~Q(url=instance.url) | ~Q(brand_name=instance.name)
+        ).update(url=instance.url, brand_name=instance.name)
+    except Exception:
+        logger.exception("schedule sync failed for org %s", instance.pk)
+
+
 def _return_order_credits(sender, instance, **kwargs) -> None:
     """An order that ends without delivery (rejected, cancelled, refunded) gives
     its credits back, whoever closed it: the customer, staff, a vendor or a

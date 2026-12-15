@@ -39,11 +39,16 @@ class AuthClassTests(SimpleTestCase):
         # so the public_api Bearer auth can handle it.
         self.assertIsNone(BetterAuthJWTAuthentication().authenticate(_request("Bearer sk_live_abc123")))
 
-    @override_settings(BETTER_AUTH_JWKS_URL="https://app.example.com/api/auth/jwks")
+    @override_settings(
+        BETTER_AUTH_JWKS_URL="https://app.example.com/api/auth/jwks",
+        BETTER_AUTH_ISSUER="",
+        BETTER_AUTH_AUDIENCE="",
+    )
     def test_valid_token_returns_verified_user(self):
         fake_key = SimpleNamespace(key="pub")
-        with patch.object(auth, "_client") as mclient, patch.object(
-            auth.jwt, "decode", return_value={"email": "User@Co.com", "sub": "u_1"}
+        with (
+            patch.object(auth, "_client") as mclient,
+            patch.object(auth.jwt, "decode", return_value={"email": "User@Co.com", "sub": "u_1"}),
         ):
             mclient.return_value.get_signing_key_from_jwt.return_value = fake_key
             result = BetterAuthJWTAuthentication().authenticate(_request("Bearer a.b.c"))
@@ -56,16 +61,18 @@ class AuthClassTests(SimpleTestCase):
 
     @override_settings(BETTER_AUTH_JWKS_URL="https://app.example.com/api/auth/jwks")
     def test_invalid_signature_returns_none(self):
-        with patch.object(auth, "_client") as mclient, patch.object(
-            auth.jwt, "decode", side_effect=Exception("bad signature")
+        with (
+            patch.object(auth, "_client") as mclient,
+            patch.object(auth.jwt, "decode", side_effect=Exception("bad signature")),
         ):
             mclient.return_value.get_signing_key_from_jwt.return_value = SimpleNamespace(key="pub")
             self.assertIsNone(BetterAuthJWTAuthentication().authenticate(_request("Bearer a.b.c")))
 
     @override_settings(BETTER_AUTH_JWKS_URL="https://app.example.com/api/auth/jwks")
     def test_token_without_email_claim_returns_none(self):
-        with patch.object(auth, "_client") as mclient, patch.object(
-            auth.jwt, "decode", return_value={"sub": "u_1"}
+        with (
+            patch.object(auth, "_client") as mclient,
+            patch.object(auth.jwt, "decode", return_value={"sub": "u_1"}),
         ):
             mclient.return_value.get_signing_key_from_jwt.return_value = SimpleNamespace(key="pub")
             self.assertIsNone(BetterAuthJWTAuthentication().authenticate(_request("Bearer a.b.c")))
@@ -118,3 +125,60 @@ class IdentityResolverTests(SimpleTestCase):
         email, err = resolve_request_email(req)
         self.assertIsNone(email)
         self.assertEqual(err.status_code, 400)
+
+
+class IssuerAudienceTests(SimpleTestCase):
+    """Real signed tokens: iss/aud match with or without a trailing slash; a wrong site is
+    rejected and the reason is logged (never the token)."""
+
+    JWKS = "https://app.example.com/api/auth/jwks"
+
+    def setUp(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        auth._jwks_clients.clear()
+        self.private = Ed25519PrivateKey.generate()
+
+    def _verify(self, site: str):
+        import time
+
+        token = auth.jwt.encode(
+            {"email": "a@b.co", "sub": "u", "iss": site, "aud": site, "exp": int(time.time()) + 60},
+            self.private,
+            algorithm="EdDSA",
+        )
+        key = SimpleNamespace(key=self.private.public_key())
+        with patch.object(auth, "_client") as mclient:
+            mclient.return_value.get_signing_key_from_jwt.return_value = key
+            return BetterAuthJWTAuthentication().authenticate(_request(f"Bearer {token}"))
+
+    @override_settings(
+        BETTER_AUTH_JWKS_URL=JWKS, BETTER_AUTH_ISSUER="https://x.ai", BETTER_AUTH_AUDIENCE="https://x.ai"
+    )
+    def test_trailing_slash_on_either_side_is_accepted(self):
+        self.assertIsNotNone(self._verify("https://x.ai"))
+        self.assertIsNotNone(self._verify("https://x.ai/"))
+
+    @override_settings(
+        BETTER_AUTH_JWKS_URL=JWKS, BETTER_AUTH_ISSUER="https://x.ai/", BETTER_AUTH_AUDIENCE="https://x.ai/"
+    )
+    def test_setting_with_slash_accepts_token_without(self):
+        self.assertIsNotNone(self._verify("https://x.ai"))
+
+    @override_settings(
+        BETTER_AUTH_JWKS_URL=JWKS, BETTER_AUTH_ISSUER="https://x.ai", BETTER_AUTH_AUDIENCE="https://x.ai"
+    )
+    def test_other_site_is_rejected_and_the_reason_logged(self):
+        with self.assertLogs("apps", level="WARNING") as logs:
+            self.assertIsNone(self._verify("https://evil.example"))
+        self.assertIn("InvalidAudienceError", logs.output[0])
+        self.assertNotIn("Bearer", logs.output[0])
+
+
+class JwksClientTests(SimpleTestCase):
+    def test_keys_are_fetched_under_our_own_name(self):
+        # Cloudflare blocks Python's default "Python-urllib" agent (403) on the website.
+        auth._jwks_clients.clear()
+        client = auth._client("https://app.example.com/api/auth/jwks")
+        self.assertEqual(client.headers["User-Agent"], auth.JWKS_USER_AGENT)
+        self.assertNotIn("Python-urllib", auth.JWKS_USER_AGENT)

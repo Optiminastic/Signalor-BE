@@ -74,6 +74,7 @@ REST_FRAMEWORK = {
         "audit_start": None,
         "polling": None,
         "auth_send": None,
+        "lead_form": None,
         "onboard_email": None,
         "public_api_read": None,
         "public_api_write": None,
