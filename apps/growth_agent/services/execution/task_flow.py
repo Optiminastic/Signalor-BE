@@ -106,10 +106,12 @@ def _from_task(task_status: str, payload: dict, queued: bool) -> Position:
         return Position(
             REVIEW, "current", "No contact email was found. Add one or skip the task.", ADD_CONTACT
         )
-    if task_status in (TASK.EXECUTING, TASK.READY) or queued:
+    if task_status in (TASK.EXECUTING, TASK.READY):
         return Position(DRAFTING, "current", "The agent is writing the draft.")
     if payload.get("waiting_for"):
         return Position(DRAFTING, "current", f"Waiting: {payload['waiting_for']}", CONNECT_TOOL)
+    if queued:
+        return Position(DRAFTING, "current", "The agent is writing the draft.")
     return Position(PLANNED, "current", "Scheduled. The agent drafts it ahead of its day.", SKIP)
 
 
@@ -133,9 +135,11 @@ def position(task_status: str, action_state: str, payload: dict, *, channel: str
     return _from_action(action_state, channel) or _from_task(task_status, payload, queued)
 
 
-def is_working(task_status: str, action_state: str, queued: bool) -> bool:
-    """True while the agent is busy on it: drafting (or queued to draft) or sending."""
-    drafting = task_status == TASK.EXECUTING or (task_status == TASK.PLANNED and queued)
+def is_working(task_status: str, action_state: str, queued: bool, *, waiting: bool = False) -> bool:
+    """True while the agent is busy on it: drafting (or queued to draft) or sending.
+    A task waiting for a tool is re-checked hourly, which queues it briefly; that is not work."""
+    queued_to_draft = task_status == TASK.PLANNED and queued and not waiting
+    drafting = task_status == TASK.EXECUTING or queued_to_draft
     return drafting or action_state == ACTION.DISPATCHING
 
 
@@ -166,13 +170,17 @@ def _log(task: GrowthTask) -> list[AgentActionLog]:
     return list(task.action_logs.select_related("task").order_by("-created_at")[:MAX_LOG_ENTRIES])
 
 
+def _waiting(task: GrowthTask) -> bool:
+    return bool((task.result_payload or {}).get("waiting_for"))
+
+
 def flow(task: GrowthTask) -> dict:
     action = latest_action(task)
     action_state = action.state if action else ""
     queued = task.id in queued_ids([task.id])
     pos = position(task.status, action_state, task.result_payload or {}, channel=task.channel, queued=queued)
     return {
-        "working": is_working(task.status, action_state, queued),
+        "working": is_working(task.status, action_state, queued, waiting=_waiting(task)),
         "stage": pos.stage,
         "note": pos.note,
         "next_step": {"key": pos.step, "label": STEP_LABELS[pos.step]},
