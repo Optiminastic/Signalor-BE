@@ -43,6 +43,36 @@ from ._shared import (
 )
 
 
+def _approved_profile_context(request) -> dict:
+    """The approved brand profile from onboarding, as generate_brand_prompts arguments.
+
+    Only for a brand the signed-in caller may change (``org_id`` in the body) and only
+    an APPROVED profile (the owner checked it), so prompts are never grounded in an
+    unreviewed draft or in another account's brand. Empty dict otherwise.
+    """
+    from apps.organizations.models import BrandProfile
+    from apps.organizations.services.brand_context import render_brand_card
+    from core.auth.identity import resolve_request_email
+
+    from ..access import writable_org_ids
+
+    org_id = str(request.data.get("org_id") or "")
+    email, err = resolve_request_email(request)
+    if err or not org_id.isdigit() or int(org_id) not in writable_org_ids(email):
+        return {}
+    profile = BrandProfile.objects.filter(
+        organization_id=int(org_id), status=BrandProfile.Status.APPROVED
+    ).first()
+    if profile is None:
+        return {}
+    positioning, identity = profile.positioning or {}, profile.identity or {}
+    return {
+        "brand_card": render_brand_card(profile),
+        "industry": positioning.get("category") or identity.get("industry") or "",
+        "products": list((profile.canonical_facts or {}).get("products") or []),
+    }
+
+
 class GeneratePromptsView(APIView):
     """POST /api/analyzer/generate-prompts/ — AI-generate brand-relevant prompts for onboarding.
 
@@ -93,12 +123,14 @@ class GeneratePromptsView(APIView):
             pass
 
         try:
+            profile = _approved_profile_context(request)
             prompts = generate_brand_prompts(
                 brand_name=brand_name,
                 brand_url=brand_url,
                 page_content=page_content,
                 meta_description=meta_desc,
                 count=10,
+                **profile,
             )
             return Response({"prompts": prompts})
         except Exception as exc:

@@ -20,6 +20,7 @@ from .views import (
 )
 from .views_batches import BatchDecideView, BatchDetailView, BatchListView
 from .views_community import CommunityRepliesView, CommunityReplyView, CommunityTopicView, CommunityView
+from .views_connectors import ConnectorConnectView, ConnectorDisconnectView, ConnectorListView
 from .views_control import (
     APPROVE,
     REJECT,
@@ -156,6 +157,17 @@ urlpatterns = [
     ),
     path("programs/<str:org_slug>/tracking/", TrackingView.as_view(), name="tracking"),
     path("programs/<str:org_slug>/plan/", PlanView.as_view(), name="plan"),
+    path("programs/<str:org_slug>/connectors/", ConnectorListView.as_view(), name="connectors"),
+    path(
+        "programs/<str:org_slug>/connectors/<str:app>/connect/",
+        ConnectorConnectView.as_view(),
+        name="connector-connect",
+    ),
+    path(
+        "programs/<str:org_slug>/connectors/<str:app>/disconnect/",
+        ConnectorDisconnectView.as_view(),
+        name="connector-disconnect",
+    ),
     path("programs/<str:org_slug>/runs/", RunListView.as_view(), name="runs"),
     path("programs/<str:org_slug>/agent-status/", AgentStatusView.as_view(), name="agent-status"),
     path("programs/<str:org_slug>/runs/<int:run_id>/", RunDetailView.as_view(), name="run"),

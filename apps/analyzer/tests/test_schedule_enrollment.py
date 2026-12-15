@@ -86,6 +86,21 @@ class AutoEnrollmentTests(TestCase):
         org.save()
         self.assertEqual(ScheduledAnalysis.objects.filter(organization=org).count(), 1)
 
+    def test_changing_the_website_moves_the_schedule_to_it(self):
+        """The schedule keeps its own copy of the address; it must follow the brand,
+        or re-analyses keep checking the old site."""
+        org = Organization.objects.create(name="E", url="https://old.example", owner_email=OWNER)
+        ScheduledAnalysis.objects.filter(organization=org).update(frequency="monthly", is_active=False)
+        org.url = "https://new.example"
+        org.name = "E renamed"
+        org.save()
+        schedule = ScheduledAnalysis.objects.get(organization=org)
+        self.assertEqual(schedule.url, "https://new.example")
+        self.assertEqual(schedule.brand_name, "E renamed")
+        # Cadence and pause state are the user's and stay as they were.
+        self.assertEqual(schedule.frequency, "monthly")
+        self.assertFalse(schedule.is_active)
+
     def test_enroll_is_idempotent_and_preserves_user_cadence(self):
         org = Organization.objects.create(name="D", url="https://d.example", owner_email=OWNER)
         ScheduledAnalysis.objects.filter(organization=org).update(frequency="monthly")

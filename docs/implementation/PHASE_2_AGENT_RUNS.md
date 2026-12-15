@@ -192,7 +192,9 @@ Month rollover, weekly tracking from the scheduler, the Calendar, Approvals, the
 Remaining:
 
 - [x] Agent mode UI: Runs tab with routine switch and weekday, Run now, run history and each run's steps.
-- [ ] 2b connectors (Composio provider, `connector_action` channel, integration views off `AllowAny`).
+- [x] 2b connectors, read side (2026-12-14): `services/connectors/` (Composio provider behind `ConnectorProvider`, per-brand user id, read-only enforced from the provider's own tags), endpoints `programs/<slug>/connectors/`, chat tools `list_connected_apps`, `find_app_actions`, `read_from_app` (kind `app`, chat only), "More apps" on the Integrations page. Needs `COMPOSIO_API_KEY`; without it nothing is offered.
+- [ ] 2b connectors, write side: a `connector_action` channel so writes to an app go through a draft and the owner's approval.
+- [ ] Move the older integration views off `AllowAny` with a client-sent email.
 
 ## 8. Out of scope
 
