@@ -13,8 +13,15 @@ from unittest.mock import patch
 
 from django.test import TestCase
 
-from apps.analyzer.models import AnalysisRun, BacklinkProduct, BacklinkProvider, Competitor
+from apps.analyzer.models import (
+    AnalysisRun,
+    BacklinkProduct,
+    BacklinkProfileCache,
+    BacklinkProvider,
+    Competitor,
+)
 from apps.analyzer.services import backlink_explorer as bx
+from apps.integrations.services.dataforseo import DataForSEOError
 from apps.organizations.models import Organization
 
 DFS = "apps.integrations.services.dataforseo"
@@ -157,6 +164,42 @@ class CompareTests(_Base):
         gap = body["gap"][0]
         self.assertEqual((gap["domain"], gap["backlinks"]), ("dir.example", [3]))
         self.assertFalse(gap["offer"]["ai_cited"])
+
+
+class ComparePartialTests(_Base):
+    """A refused extra (bands, link gap, one competitor) must not hide the whole Overview."""
+
+    @patch(f"{DFS}.fetch_domain_intersection", side_effect=DataForSEOError("40501 invalid field"))
+    @patch(f"{DFS}.fetch_referring_domain_count", side_effect=DataForSEOError("40501 invalid field"))
+    @patch(f"{DFS}.fetch_backlink_history", return_value=[])
+    @patch(f"{DFS}.fetch_backlink_summary", return_value={"referring_domains": 20, "backlinks": 50})
+    def test_failed_bands_and_gap_leave_the_rest(self, *_mocks):
+        response = self._get("compare/")
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual([r["domain"] for r in body["rows"]], ["acme.com", "rival.io"])
+        self.assertIsNone(body["rows"][0]["bands"])
+        self.assertEqual(body["gap"], [])
+        self.assertTrue(body["gap_unavailable"])
+
+    @patch(f"{DFS}.fetch_domain_intersection", return_value=[])
+    @patch(f"{DFS}.fetch_referring_domain_count", return_value=1)
+    @patch(f"{DFS}.fetch_backlink_history", return_value=[])
+    @patch(f"{DFS}.fetch_backlink_summary")
+    def test_a_failing_competitor_is_skipped_but_the_brand_is_not(self, summary, *_mocks):
+        def by_domain(domain, *a, **k):
+            if domain == "rival.io":
+                raise DataForSEOError("40400 not found")
+            return {"referring_domains": 5, "backlinks": 9}
+
+        summary.side_effect = by_domain
+        body = self._get("compare/").json()
+        self.assertEqual([r["domain"] for r in body["rows"]], ["acme.com"])
+        self.assertEqual(body["unavailable"], ["rival.io"])
+
+        summary.side_effect = DataForSEOError("40200 payment required")
+        BacklinkProfileCache.objects.all().delete()
+        self.assertEqual(self._get("compare/").status_code, 502)
 
 
 class DemoModeTests(_Base):
