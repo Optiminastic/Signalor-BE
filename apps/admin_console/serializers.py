@@ -70,6 +70,32 @@ def _required(message: str) -> dict:
     return {"required": message, "null": message, "blank": message}
 
 
+SPAM_UNKNOWN = {"na", "n/a", "n.a.", "-", "unknown", "none"}
+
+
+class SpamScoreField(serializers.Field):
+    """Spam score 0-100, or "N/A" (and NA, -, unknown) for not known, which is saved as null."""
+
+    # null (the import preview handing back an N/A row) means not known too; an empty
+    # string from the form is still "required".
+
+    def to_internal_value(self, data):
+        if data is None or (isinstance(data, str) and data.strip().lower() in SPAM_UNKNOWN):
+            return None
+        if isinstance(data, str) and not data.strip():
+            self.fail("required")
+        try:
+            value = int(str(data).strip())
+        except (TypeError, ValueError):
+            raise serializers.ValidationError("Enter a number from 0 to 100, or N/A if unknown.") from None
+        if not 0 <= value <= 100:
+            raise serializers.ValidationError("Enter a number from 0 to 100, or N/A if unknown.")
+        return value
+
+    def to_representation(self, value):
+        return value
+
+
 class BacklinkDomainRequestSerializer(serializers.Serializer):
     domain = serializers.CharField(max_length=255)
     title = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
@@ -79,7 +105,8 @@ class BacklinkDomainRequestSerializer(serializers.Serializer):
     # "Link type" in the console: the link's rel attribute.
     link_rel = serializers.ChoiceField(choices=tuple(LINK_RELS), error_messages=_required("Choose Follow, NoFollow, Sponsored or UGC."))
     domain_type = serializers.ChoiceField(choices=tuple(DOMAIN_TYPES), error_messages=_required("Choose one."))
-    spam_score = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
+    # A number, or N/A when the vendor doesn't know it (stored as null); never left empty.
+    spam_score = SpamScoreField(allow_null=True, error_messages=_required("Enter a number from 0 to 100, or N/A if unknown."))
     domain_authority = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
     domain_rank = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
     monthly_traffic = serializers.IntegerField(min_value=0, max_value=2_000_000_000, error_messages=_required("Enter monthly organic visitors, e.g. 12000."))
@@ -92,8 +119,7 @@ class BacklinkDomainRequestSerializer(serializers.Serializer):
     country = serializers.RegexField(r"^[A-Za-z]{2}$", required=False, allow_blank=True, default="")
     language = serializers.RegexField(r"^[a-z]{2,3}$", required=False, default="en")
     wholesale = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0)
-    # Optional: a domain without one is kept but not shown to customers until it's priced.
-    retail = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0, required=False, allow_null=True, default=None)
+    # No customer price field: it's always our cost plus the commission (backlink_catalog.customer_price).
     currency = serializers.ChoiceField(choices=DOMAIN_CURRENCIES, default="USD")
     lead_time_days = serializers.IntegerField(min_value=1, max_value=120, default=7)
 
@@ -107,8 +133,6 @@ class BacklinkDomainRequestSerializer(serializers.Serializer):
         return tags
 
     def validate(self, attrs):
-        if attrs.get("retail") is not None and attrs["retail"] < attrs["wholesale"]:
-            raise serializers.ValidationError({"retail": "must be at least our cost."})
         attrs["country"] = attrs.get("country", "").upper()
         attrs["do_follow"] = attrs["link_rel"] == "follow"
         return attrs
@@ -153,7 +177,6 @@ FIELD_LABELS = {
     "country": "Country",
     "language": "Language",
     "wholesale": "Our cost",
-    "retail": "Customer price",
     "currency": "Currency",
     "lead_time_days": "Delivery days",
     "file": "File",

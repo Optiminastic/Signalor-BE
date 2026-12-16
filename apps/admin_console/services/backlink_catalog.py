@@ -10,8 +10,9 @@ integration sends when a customer orders.
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
+from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 
@@ -29,6 +30,16 @@ def has_integration(slug: str) -> bool:
 
 def _cents(amount: Decimal) -> int:
     return int((amount * 100).quantize(Decimal("1")))
+
+
+def customer_price(cost: Decimal) -> Decimal:
+    """What customers pay for a domain: our cost plus the commission, to the cent.
+
+    Staff never type a customer price; it always follows the cost, so the margin
+    is the same on every domain and changes in one place (BACKLINK_COMMISSION_PCT).
+    """
+    rate = Decimal(100 + settings.BACKLINK_COMMISSION_PCT) / 100
+    return (cost * rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 # Console routes under /backlinks/ that a vendor slug must not shadow.
@@ -64,8 +75,7 @@ def _new_product(vendor: BacklinkProvider, row: dict, actor: str) -> BacklinkPro
         country=row.get("country", ""),
         do_follow=row.get("do_follow", True),
         wholesale_price_cents=_cents(row["wholesale"]),
-        # 0 = not priced yet: kept off the customer catalog until a price is set.
-        retail_price_cents=_cents(row["retail"]) if row.get("retail") is not None else 0,
+        retail_price_cents=_cents(customer_price(row["wholesale"])),
         currency=row.get("currency", "USD"),
         lead_time_days=row.get("lead_time_days", 7),
         extras={
@@ -194,7 +204,7 @@ def update_domain(vendor_slug: str, product_id: int, data: dict, *, actor: str, 
 
     The domain must belong to ``vendor_slug``: an id from another vendor is a 404.
     Past orders keep the price they were placed at (stored on the order).
-    Clearing the customer price takes the domain off the customer catalog.
+    The customer price is recomputed from the cost (cost plus commission).
     """
     with transaction.atomic():
         product = (
@@ -228,7 +238,7 @@ def update_domain(vendor_slug: str, product_id: int, data: dict, *, actor: str, 
         product.country = data.get("country", "")
         product.do_follow = data["do_follow"]
         product.wholesale_price_cents = _cents(data["wholesale"])
-        product.retail_price_cents = _cents(data["retail"]) if data.get("retail") is not None else 0
+        product.retail_price_cents = _cents(customer_price(data["wholesale"]))
         product.currency = data.get("currency", "USD")
         product.lead_time_days = data.get("lead_time_days", 7)
         product.extras = {

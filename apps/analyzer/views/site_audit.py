@@ -10,6 +10,7 @@ from rest_framework.views import APIView
 from core.permissions.throttling import PollingThrottle
 
 from ..models import AnalysisRun
+from ..services.competitor_choices import without_removed
 from ..services.own_brand import without_brand
 from ..services.site_audit_links import link_codoseo_checks, site_errors_from_findings
 
@@ -22,7 +23,7 @@ def _overview(run: AnalysisRun) -> dict | None:
     ov = {k: v for k, v in run.site_audit.items() if k != "details"}
     if ov.get("leaderboard"):
         # Runs saved before the Site Audit dropped the brand from its own rivals.
-        ov["leaderboard"] = without_brand(ov["leaderboard"])
+        ov["leaderboard"] = without_removed(run.organization, without_brand(ov["leaderboard"]))
     if ov.get("errors"):
         ov["errors"] = site_errors_from_findings(run, ov["errors"])
     return ov
