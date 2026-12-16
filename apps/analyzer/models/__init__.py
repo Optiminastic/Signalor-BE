@@ -36,6 +36,7 @@ from .commerce import (  # noqa: F401
 )
 from .competitors import (  # noqa: F401
     Competitor,
+    CompetitorChoice,
 )
 from .crawl import (  # noqa: F401
     CrawlerHit,

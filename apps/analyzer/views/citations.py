@@ -383,6 +383,8 @@ class CitationSourcesView(APIView):
                 "total_citations": counts["total"] or 0,
                 "brand_citations": counts["brand"] or 0,
                 "competitor_citations": counts["rival"] or 0,
+                # `domains` is the top 40; this counts every cited site.
+                "total_domains": qs.order_by().values("domain").distinct().count(),
                 "domains": domains,
                 "your_pages": your_pages,
                 "rival_pages": rival_pages,

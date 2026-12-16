@@ -151,23 +151,25 @@ class ParserTests(TestCase):
         )
         self.assertEqual(
             (first["wholesale"], first["retail"], first["currency"], first["lead_time_days"]),
-            ("2600.00", None, "INR", 7),
+            ("2600.00", "3380.00", "INR", 7),  # cost + 30%
         )
         self.assertEqual(
             (second["link_rel"], second["domain_type"], second["lead_time_days"]),
             ("follow", "business_corporate", 10),
         )
         self.assertEqual(
-            (third["link_rel"], third["do_follow"], third["retail"]), ("nofollow", False, "4000.00")
+            (third["link_rel"], third["do_follow"]), ("nofollow", False)
         )
         self.assertEqual(r["skipped"], 2)  # the blank row and the repeated header
         self.assertEqual(
             [(e["row"], e["domain"]) for e in r["errors"]], [(7, "not a domain"), (8, "value-design.net")]
         )
 
-    def test_customer_price_only_comes_from_the_file(self):
+    def test_customer_price_is_always_cost_plus_commission(self):
         rows = self.parse(xlsx(PRICE_LIST))["rows"]
-        self.assertEqual([r["retail"] for r in rows], [None, None, "4000.00"])
+        # The third row's own Customer price column (4000) is ignored.
+        for r in rows:
+            self.assertEqual(Decimal(r["retail"]), (Decimal(r["wholesale"]) * Decimal("1.30")).quantize(Decimal("0.01")))
 
     def test_required_cells(self):
         r = self.parse(
@@ -329,7 +331,7 @@ class ParserTests(TestCase):
             "a.csv",
             currency="INR",
         )["rows"][0]
-        self.assertEqual((row["currency"], row["wholesale"], row["retail"]), ("INR", "100.00", None))
+        self.assertEqual((row["currency"], row["wholesale"], row["retail"]), ("INR", "100.00", "130.00"))
 
     def test_old_vendor_lists_say_what_is_missing(self):
         old = [
@@ -397,7 +399,7 @@ class ImportApiTests(TestCase):
         )
         res = self.client.post(PREVIEW, {"file": f}, format="multipart")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertIsNone(res.json()["rows"][0]["retail"])
+        self.assertEqual(res.json()["rows"][0]["retail"], "1.30")
 
     def test_bulk_add_saves_and_skips_what_the_vendor_already_sells(self):
         rows = self.preview().json()["rows"]
@@ -409,8 +411,8 @@ class ImportApiTests(TestCase):
         self.assertEqual((res.json()["added"], res.json()["skipped"]), (2, ["kalatublog.com"]))
         p = BacklinkProduct.objects.get(domain="value-design.net")
         self.assertEqual(
-            (p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 0, "INR")
-        )  # no customer price in the file: saved unpriced
+            (p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 338000, "INR")
+        )  # customer price = cost + 30%
         self.assertEqual(
             (p.extras["link_rel"], p.extras["domain_type"], p.domain_rank),
             ("follow", "business_corporate", 58),
@@ -419,7 +421,7 @@ class ImportApiTests(TestCase):
 
     def test_bulk_rows_are_validated_again(self):
         rows = self.preview().json()["rows"]
-        rows[1]["retail"] = "1.00"  # tampered after the preview
+        rows[1]["wholesale"] = "-1"  # tampered after the preview
         res = self.client.post(bulk_url("gp_sites"), {"domains": rows}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertIn("Row 2", res.json()["detail"])
@@ -441,3 +443,67 @@ class ImportApiTests(TestCase):
         )
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(res.json()["domains_added"], 3)
+
+
+class CountryAndNumberTests(TestCase):
+    HEAD = "site,link type,domain type,da,dr,spam score,organic traffic,country,niches,cost\n"
+
+    def parse(self, body: str) -> dict:
+        from apps.admin_console.services import backlink_import
+
+        return backlink_import.parse((self.HEAD + body).encode(), "a.csv")
+
+    def test_country_names_become_codes(self):
+        rows = self.parse(
+            "a.com,follow,news,50,40,1,5000,United States,tech,10\n"
+            "b.com,follow,news,50,40,1,5000,United Kingdom,tech,10\n"
+            "c.com,follow,news,50,40,1,5000,Pakistan,tech,10\n"
+            "d.com,follow,news,50,40,1,5000,in,tech,10\n"
+            "e.com,follow,news,50,40,1,5000,USA,tech,10\n"
+        )["rows"]
+        self.assertEqual([r.get("country") for r in rows], ["US", "GB", "PK", "IN", "US"])
+
+    def test_unknown_country_is_left_blank_not_guessed(self):
+        row = self.parse("a.com,follow,news,50,40,1,5000,Atlantis,tech,10\n")["rows"][0]
+        self.assertEqual(row.get("country", ""), "")
+
+    def test_spam_score_na_imports_without_a_score(self):
+        rows = self.parse(
+            "a.com,follow,news,50,40,N/A,5000,India,tech,10\n"
+            "b.com,follow,news,50,40,na,5000,India,tech,10\n"
+            "c.com,follow,news,50,40,-,5000,India,tech,10\n"
+        )["rows"]
+        self.assertEqual([r["spam_score"] for r in rows], [None, None, None])
+
+    def test_empty_spam_score_is_still_required(self):
+        r = self.parse("a.com,follow,news,50,40,,5000,India,tech,10\n")
+        self.assertEqual(r["rows"], [])
+        self.assertIn("Spam score", r["errors"][0]["message"])
+
+    def test_other_text_in_a_number_cell_says_which_cell(self):
+        r = self.parse("a.com,follow,news,N/A,40,1,5000,India,tech,10\n")
+        self.assertEqual(r["errors"][0]["message"], "DA is \u201cN/A\u201d. Enter a number (it's required).")
+
+    def test_na_spam_score_is_saved_as_unknown(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+
+        from apps.analyzer.models.backlinks import BacklinkProduct, BacklinkProvider
+
+        staff = get_user_model().objects.create_user(username="ops", email="ops@optiminastic.com", password="x" * 12, is_staff=True)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"AdminToken {issue_token(staff)}")
+        BacklinkProvider.objects.create(slug="acme", display_name="Acme")
+        rows = self.parse("a.com,follow,news,50,40,N/A,5000,India,tech,10\n")["rows"]
+        self.assertEqual(client.post(bulk_url("acme"), {"domains": rows}, format="json").status_code, 201)
+        self.assertIsNone(BacklinkProduct.objects.get().extras["spam_score"])
+
+
+class CountryCodeTests(TestCase):
+    def test_lookup(self):
+        from apps.admin_console.countries import country_code
+
+        self.assertEqual(
+            [country_code(x) for x in ["Mexico", "mexico ", "Russia", "UAE", "Côte d'Ivoire", "ZZ", ""]],
+            ["MX", "MX", "RU", "AE", "CI", "", ""],
+        )

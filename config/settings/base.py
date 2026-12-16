@@ -583,6 +583,9 @@ CORS_ALLOW_HEADERS = (
 # ── Satellite blog network (shared Neon DB) ───────────────────────────────────
 # Domains of our 5 external Next.js blog sites (category == site). Used to build
 # the live backlink URL (``<domain>/blog/<slug>``) shown in "Our backlinks".
+# Our commission on every backlink domain: customer price = our cost x (1 + this / 100).
+BACKLINK_COMMISSION_PCT = int(os.getenv("BACKLINK_COMMISSION_PCT", "30"))
+
 SATELLITE_SITES = {
     "research": os.getenv("SATELLITE_SITE_RESEARCH_URL", "https://brightsfindings.com").rstrip("/"),
     "listicals": os.getenv("SATELLITE_SITE_LISTICALS_URL", "https://thepickpost.com").rstrip("/"),
