@@ -17,6 +17,13 @@ from .draft_views import (
     PageSectionPagesView,
     PageSectionsView,
 )
+from .enhancer_views import (
+    EditCheckView,
+    EditUndoView,
+    EnhancementApplyView,
+    EnhancementDetailView,
+    EnhancementListView,
+)
 from .publish_views import DraftPublishView, PublicationCheckView, PublicationListView, PublishTargetsView
 from .sow_views import MasterSowView
 from .views import (
@@ -525,6 +532,27 @@ urlpatterns = [
         "runs/s/<str:slug>/content/publish/targets/",
         PublishTargetsView.as_view(),
         name="content-publish-targets",
+    ),
+    path("runs/s/<str:slug>/content/enhancer/", EnhancementListView.as_view(), name="content-enhancer"),
+    path(
+        "runs/s/<str:slug>/content/enhancer/<int:enhancement_id>/",
+        EnhancementDetailView.as_view(),
+        name="content-enhancer-detail",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/<int:enhancement_id>/edits/",
+        EnhancementApplyView.as_view(),
+        name="content-enhancer-apply",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/edits/<int:edit_id>/undo/",
+        EditUndoView.as_view(),
+        name="content-enhancer-undo",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/edits/<int:edit_id>/check/",
+        EditCheckView.as_view(),
+        name="content-enhancer-check",
     ),
     path(
         "runs/s/<str:slug>/content/publications/",
