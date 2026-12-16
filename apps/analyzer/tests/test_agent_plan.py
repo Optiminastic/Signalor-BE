@@ -133,3 +133,49 @@ class AgentRefreshRateLimitTests(TestCase):
     def test_non_owner_cannot_refresh(self):
         res = self.client.post(self.url, {"email": STRANGER}, content_type="application/json")
         self.assertEqual(res.status_code, 404)
+
+
+class PromptGapGroupTests(TestCase):
+    """#11: an on-site "Win the AI query" page is Content; "Get mentioned on <domain>" stays Off-page."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="Acme", url="https://acme.example", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(
+            organization=org,
+            url="https://acme.example",
+            email=OWNER,
+            run_type="single_page",
+            status="complete",
+        )
+        self.win = self._rec("ai_visibility", "geo_prompt_lost", 'Win the AI query: "Cognizant vs Accenture"')
+        self.mention = self._rec("entity", "geo_citation_gap", "Get mentioned on reverbico.com")
+        self.url = reverse("analyzer:agent-plan", args=[self.run.slug])
+
+    def _rec(self, pillar, code, title):
+        return Recommendation.objects.create(
+            analysis_run=self.run, pillar=pillar, category=pillar, finding_code=code, priority="high",
+            title=title, description="d", action="a", xp_reward=20,
+        )  # fmt: skip
+
+    def _by_title(self):
+        self.client.get(self.url, {"email": OWNER})  # materialize
+        body = self.client.get(self.url, {"email": OWNER}).json()
+        return {a["title"]: a for g in body["groups"] for a in g["actions"]}
+
+    def test_prompt_gap_is_content_and_a_draft(self):
+        win = self._by_title()['Win the AI query: "Cognizant vs Accenture"']
+        self.assertEqual((win["group"], win["kind"]), ("Content", "draft"))
+
+    def test_third_party_mention_stays_off_page(self):
+        mention = self._by_title()["Get mentioned on reverbico.com"]
+        self.assertEqual((mention["group"], mention["kind"]), ("Off-page", "open"))
+
+    def test_the_raw_pillar_is_unchanged(self):
+        self.assertEqual(
+            self._by_title()['Win the AI query: "Cognizant vs Accenture"']["pillar"], "ai_visibility"
+        )
+
+    def test_new_prompt_gap_action_is_a_content_type(self):
+        self._by_title()
+        action = UserAction.objects.get(recommendation=self.win)
+        self.assertEqual(action.action_type, UserAction.ActionType.ADD_STRUCTURE)

@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from .action_sync import PILLAR_GROUP, PILLAR_KIND, materialize_run_actions
+from .action_sync import PILLAR_GROUP, PILLAR_KIND, display_pillar, materialize_run_actions
 from .models import ScheduledAnalysis, UserAction
 
 DAILY_PLAN_SIZE = 5
@@ -71,13 +71,14 @@ def _sort_key(action: UserAction):
 def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> dict:
     rec = action.recommendation
     pillar = rec.pillar if rec else ""
+    shown = display_pillar(pillar, rec.finding_code if rec else "")
     return {
         "action_id": action.id,
         "recommendation_id": rec.id if rec else None,
         "title": action.title,
         "description": action.description,
         "pillar": pillar,
-        "group": PILLAR_GROUP.get(pillar, "On-site"),
+        "group": PILLAR_GROUP.get(shown, "On-site"),
         "priority": rec.priority if rec else "medium",
         "rank": rec.daily_priority_rank if rec else 0,
         "is_top_fix": rec.is_top_fix if rec else False,
@@ -89,7 +90,7 @@ def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> d
             "minutes": rec.estimated_minutes if rec else 0,
         },
         "status": action.status,
-        "kind": PILLAR_KIND.get(pillar, "open"),
+        "kind": PILLAR_KIND.get(shown, "open"),
         # Part of a deliverable on the brand's Plan (its contracted scope of work).
         "in_sow": action.id in sow_ids,
     }
