@@ -42,6 +42,10 @@ SITEONE_RPS = 10
 SITEONE_WORKERS = 5
 LIBRECRAWL_START_GRACE_SEC = 30  # a crawl that has not started by then never will
 LIBRECRAWL_DELAY_SEC = 0.5
+# What a browser sends for an image. LibreCrawl asks for "*/*", and some CDNs and image servers
+# answer that with 406 although the image loads fine, which read as a broken image. The trailing
+# wildcard keeps every page acceptable, so this one header is safe for the whole crawl.
+IMAGE_ACCEPT = "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"
 LIBRECRAWL_BUDGET_SEC = 75  # then stop and keep the partial results (keeps the audit under 2 min)
 LIBRECRAWL_STOP_POLLS = 15  # seconds to wait for a stopped crawl to wind down
 LIGHTHOUSE_BUDGET_SEC = 100  # then stop and keep the pages already tested
@@ -434,17 +438,32 @@ def _failed_audits(out: Path) -> list[dict]:
 # ── LibreCrawl (its local web app's API) ───────────────────────────────────
 
 
+def _with_accept(headers_text: str) -> str:
+    """Header lines for LibreCrawl, with the image Accept added unless one is already set."""
+    lines = [ln for ln in (headers_text or "").splitlines() if ln.strip()]
+    if not any(ln.split(":", 1)[0].strip().lower() == "accept" for ln in lines):
+        lines.append(f"Accept: {IMAGE_ACCEPT}")
+    return "\n".join(lines)
+
+
+def librecrawl_settings(settings: dict, max_pages: int) -> dict:
+    """LibreCrawl's settings for one audit crawl, without changing the ones passed in."""
+    out = dict(settings)
+    # LibreCrawl's default limit is 5 million URLs; cap this session's crawl at the page budget.
+    out["maxUrls"] = max_pages
+    # Its 1 s delay per worker (5 workers) made a 200-page site take ~3.5 minutes, mostly link
+    # checks. 0.5 s is about 10 requests/s, the same pace as SiteOne.
+    out["crawlDelay"] = LIBRECRAWL_DELAY_SEC
+    out["customHeaders"] = _with_accept(out.get("customHeaders", ""))
+    return out
+
+
 @timed
 def librecrawl(part: dict, url: str, folder: Path, opts: dict) -> None:
     s = requests.Session()
     s.get(LIBRECRAWL + "/", timeout=20)
-    # LibreCrawl's default limit is 5 million URLs; cap this session's crawl at the page budget.
     settings = s.get(LIBRECRAWL + "/api/get_settings", timeout=20).json()
-    settings = settings.get("settings", settings)
-    settings["maxUrls"] = opts["max_pages"]
-    # Its 1 s delay per worker (5 workers) made a 200-page site take ~3.5 minutes, mostly link
-    # checks. 0.5 s is about 10 requests/s, the same pace as SiteOne.
-    settings["crawlDelay"] = LIBRECRAWL_DELAY_SEC
+    settings = librecrawl_settings(settings.get("settings", settings), opts["max_pages"])
     saved = s.post(LIBRECRAWL + "/api/save_settings", json=settings, timeout=20).json()
     if not saved.get("success"):
         raise RuntimeError(
