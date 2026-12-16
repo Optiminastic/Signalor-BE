@@ -596,7 +596,7 @@ class ExportPDFView(APIView):
                 },
                 {
                     "label": "Share of voice",
-                    "help": "Share of AI answers that name the brand (the brand only)",
+                    "help": "The brand's mentions as a share of all tracked brands' mentions",
                     "value": kpis["share_of_voice"]["value"],
                     "unit": "%",
                 },

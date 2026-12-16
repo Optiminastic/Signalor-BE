@@ -143,6 +143,7 @@ def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
     """The four answer KPIs for one set of answers (pure apart from the citation lookup)."""
     naming = [a for a in answers if a["brand_mentioned"]]
     rival = _competitor_mentions(answers, competitors)
+    competitive = _pct(len(naming), len(naming) + rival) if (naming or rival) else None
     sentiment = (
         _round(sum(SENTIMENT_POINTS.get(a["sentiment"], 50.0) for a in naming) / len(naming))
         if naming
@@ -150,11 +151,11 @@ def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
     )
     return {
         "ai_visibility": _pct(len(naming), len(answers)),
-        # The KPI card's share of voice counts only the brand: answers that name it / all
-        # answers (by product decision, so it equals AI visibility).
-        "share_of_voice": _pct(len(naming), len(answers)),
-        # The brand's mentions against its tracked competitors' (the score's input).
-        "competitive_share_of_voice": (_pct(len(naming), len(naming) + rival) if (naming or rival) else None),
+        # The brand's mentions among everyone's: the number the Overview leaderboard shows
+        # beside each brand. With answers but no mention of anyone it is a measured zero.
+        "share_of_voice": competitive if competitive is not None else _pct(0, len(answers)),
+        # Same figure, but null when nobody is mentioned (the score leaves the input out).
+        "competitive_share_of_voice": competitive,
         "citation_share": _citation_share([a["id"] for a in answers]) if answers else None,
         "sentiment": sentiment,
         "answers": len(answers),
