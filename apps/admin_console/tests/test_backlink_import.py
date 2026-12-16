@@ -151,23 +151,25 @@ class ParserTests(TestCase):
         )
         self.assertEqual(
             (first["wholesale"], first["retail"], first["currency"], first["lead_time_days"]),
-            ("2600.00", None, "INR", 7),
+            ("2600.00", "3380.00", "INR", 7),  # cost + 30%
         )
         self.assertEqual(
             (second["link_rel"], second["domain_type"], second["lead_time_days"]),
             ("follow", "business_corporate", 10),
         )
         self.assertEqual(
-            (third["link_rel"], third["do_follow"], third["retail"]), ("nofollow", False, "4000.00")
+            (third["link_rel"], third["do_follow"]), ("nofollow", False)
         )
         self.assertEqual(r["skipped"], 2)  # the blank row and the repeated header
         self.assertEqual(
             [(e["row"], e["domain"]) for e in r["errors"]], [(7, "not a domain"), (8, "value-design.net")]
         )
 
-    def test_customer_price_only_comes_from_the_file(self):
+    def test_customer_price_is_always_cost_plus_commission(self):
         rows = self.parse(xlsx(PRICE_LIST))["rows"]
-        self.assertEqual([r["retail"] for r in rows], [None, None, "4000.00"])
+        # The third row's own Customer price column (4000) is ignored.
+        for r in rows:
+            self.assertEqual(Decimal(r["retail"]), (Decimal(r["wholesale"]) * Decimal("1.30")).quantize(Decimal("0.01")))
 
     def test_required_cells(self):
         r = self.parse(
@@ -329,7 +331,7 @@ class ParserTests(TestCase):
             "a.csv",
             currency="INR",
         )["rows"][0]
-        self.assertEqual((row["currency"], row["wholesale"], row["retail"]), ("INR", "100.00", None))
+        self.assertEqual((row["currency"], row["wholesale"], row["retail"]), ("INR", "100.00", "130.00"))
 
     def test_old_vendor_lists_say_what_is_missing(self):
         old = [
@@ -397,7 +399,7 @@ class ImportApiTests(TestCase):
         )
         res = self.client.post(PREVIEW, {"file": f}, format="multipart")
         self.assertEqual(res.status_code, 200, res.content)
-        self.assertIsNone(res.json()["rows"][0]["retail"])
+        self.assertEqual(res.json()["rows"][0]["retail"], "1.30")
 
     def test_bulk_add_saves_and_skips_what_the_vendor_already_sells(self):
         rows = self.preview().json()["rows"]
@@ -409,8 +411,8 @@ class ImportApiTests(TestCase):
         self.assertEqual((res.json()["added"], res.json()["skipped"]), (2, ["kalatublog.com"]))
         p = BacklinkProduct.objects.get(domain="value-design.net")
         self.assertEqual(
-            (p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 0, "INR")
-        )  # no customer price in the file: saved unpriced
+            (p.wholesale_price_cents, p.retail_price_cents, p.currency), (260000, 338000, "INR")
+        )  # customer price = cost + 30%
         self.assertEqual(
             (p.extras["link_rel"], p.extras["domain_type"], p.domain_rank),
             ("follow", "business_corporate", 58),
@@ -419,7 +421,7 @@ class ImportApiTests(TestCase):
 
     def test_bulk_rows_are_validated_again(self):
         rows = self.preview().json()["rows"]
-        rows[1]["retail"] = "1.00"  # tampered after the preview
+        rows[1]["wholesale"] = "-1"  # tampered after the preview
         res = self.client.post(bulk_url("gp_sites"), {"domains": rows}, format="json")
         self.assertEqual(res.status_code, 400)
         self.assertIn("Row 2", res.json()["detail"])

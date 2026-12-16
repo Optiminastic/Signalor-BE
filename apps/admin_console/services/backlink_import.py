@@ -3,13 +3,13 @@
 The template (``admin/public/backlink-domains-template.xlsx``) has::
 
     Site | Link type | Domain type | DA | DR | Spam score | Organic traffic | Country | Niches |
-    Our cost | Currency | Customer price | Delivery days
+    Our cost | Currency | Delivery days
 
 Columns are matched by header name, with common synonyms, so vendor price lists
 with their own headings (Site, DA, NO OF LINKS, cost...) work too. Required per
-row: site, link type, domain type, DA, DR, spam score, organic traffic, niches and our cost. The customer price is
-optional and only ever comes from the row: without one the domain is kept but
-not shown to customers until it's priced, and has no margin.
+row: site, link type, domain type, DA, DR, spam score, organic traffic, niches and our cost. There is no
+customer price column: the customer price is always our cost plus the commission
+(BACKLINK_COMMISSION_PCT). A Customer price column in an older sheet is ignored.
 
 Parsing is read-only: it returns validated rows and per-row errors. Writing
 happens in ``backlink_catalog`` after the admin has seen the preview.
@@ -31,6 +31,7 @@ from xml.etree import ElementTree as ET
 from shared.exceptions import ValidationError
 
 from ..backlink_fields import DOMAIN_TYPES
+from .backlink_catalog import customer_price
 
 MAX_FILE_BYTES = 1024 * 1024  # 1 MB: a 1,000-row price list is ~60 KB
 MAX_PART_BYTES = 20 * 1024 * 1024  # any single uncompressed xlsx part
@@ -332,7 +333,6 @@ def parse(
             skipped += 1  # a header row repeated part-way down
             continue
         cost, cur = _money(values.get("wholesale", ""), currency)
-        retail, _ = _money(values.get("retail", ""), cur)
         if values.get("currency"):
             code = values["currency"].strip().upper()
             cur = _ALIASES.get(code, code)
@@ -369,7 +369,6 @@ def parse(
             "link_rel": rel,
             "domain_type": domain_type,
             "wholesale": str(cost) if cost is not None else "",
-            "retail": str(retail) if retail is not None else None,
             "currency": cur,
             "lead_time_days": _int(values.get("lead_time_days", "")) or lead_time_days,
             "niche_tags": [
@@ -408,7 +407,8 @@ def parse(
             )
             continue
         seen.add(key)
-        rows.append(to_json(clean))
+        # Customer price for the preview only; saving recomputes it from the cost.
+        rows.append(to_json(clean) | {"retail": str(customer_price(clean["wholesale"]))})
     return {"rows": rows, "errors": errors[:200], "error_count": len(errors), "skipped": skipped}
 
 

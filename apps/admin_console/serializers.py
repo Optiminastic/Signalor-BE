@@ -92,8 +92,7 @@ class BacklinkDomainRequestSerializer(serializers.Serializer):
     country = serializers.RegexField(r"^[A-Za-z]{2}$", required=False, allow_blank=True, default="")
     language = serializers.RegexField(r"^[a-z]{2,3}$", required=False, default="en")
     wholesale = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0)
-    # Optional: a domain without one is kept but not shown to customers until it's priced.
-    retail = serializers.DecimalField(max_digits=9, decimal_places=2, min_value=0, required=False, allow_null=True, default=None)
+    # No customer price field: it's always our cost plus the commission (backlink_catalog.customer_price).
     currency = serializers.ChoiceField(choices=DOMAIN_CURRENCIES, default="USD")
     lead_time_days = serializers.IntegerField(min_value=1, max_value=120, default=7)
 
@@ -107,8 +106,6 @@ class BacklinkDomainRequestSerializer(serializers.Serializer):
         return tags
 
     def validate(self, attrs):
-        if attrs.get("retail") is not None and attrs["retail"] < attrs["wholesale"]:
-            raise serializers.ValidationError({"retail": "must be at least our cost."})
         attrs["country"] = attrs.get("country", "").upper()
         attrs["do_follow"] = attrs["link_rel"] == "follow"
         return attrs
@@ -153,7 +150,6 @@ FIELD_LABELS = {
     "country": "Country",
     "language": "Language",
     "wholesale": "Our cost",
-    "retail": "Customer price",
     "currency": "Currency",
     "lead_time_days": "Delivery days",
     "file": "File",
