@@ -8,9 +8,12 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.text import get_valid_filename
 from rest_framework import status
+from rest_framework.parsers import MultiPartParser
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -31,9 +34,13 @@ from .services import (
     llms_txt,
     page_enhancer,
     page_section_audit,
+    wireframe_enhance,
+    wireframe_sheet,
 )
 
 TITLE_MAX = 300
+WIREFRAME_MAX_BYTES = 2 * 1024 * 1024
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MARKDOWN_MAX = 60_000
 
 _NOT_FOUND = Response({"detail": "Brand not found for this account.", "code": "not_found"}, status=404)
@@ -602,3 +609,33 @@ class ContentDraftWordPressView(APIView):
         except content_publish.PushError as exc:
             return Response({"detail": str(exc)}, status=exc.status)
         return Response(_detail(draft))
+
+
+class ContentWireframeView(APIView):
+    """POST runs/s/<slug>/content/wireframe/ (multipart: file=.xlsx) -> the workbook back, rewritten in place.
+
+    Owners and agency admins only (it costs an LLM call). Only text cells in the Copy column
+    change; layout, styles, merged cells and other sheets are kept.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+    parser_classes = [MultiPartParser]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        upload = request.FILES.get("file")
+        if upload is None or not upload.name.lower().endswith(".xlsx"):
+            return Response({"detail": "Upload an Excel file (.xlsx)."}, status=400)
+        if upload.size > WIREFRAME_MAX_BYTES:
+            return Response({"detail": "Keep the wireframe under 2 MB."}, status=413)
+        try:
+            data = wireframe_enhance.enhance_wireframe(run, upload.read())
+        except (wireframe_sheet.WireframeError, page_enhancer.PageEnhancerError) as exc:
+            return Response({"detail": str(exc)}, status=400)
+        stem = get_valid_filename(upload.name.rsplit(".", 1)[0]) or "wireframe"
+        response = HttpResponse(data, content_type=XLSX_TYPE)
+        response["Content-Disposition"] = f'attachment; filename="{stem}-enhanced.xlsx"'
+        return response
