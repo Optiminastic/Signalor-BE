@@ -443,3 +443,41 @@ class ImportApiTests(TestCase):
         )
         self.assertEqual(res.status_code, 201, res.content)
         self.assertEqual(res.json()["domains_added"], 3)
+
+
+class CountryAndNumberTests(TestCase):
+    HEAD = "site,link type,domain type,da,dr,spam score,organic traffic,country,niches,cost\n"
+
+    def parse(self, body: str) -> dict:
+        from apps.admin_console.services import backlink_import
+
+        return backlink_import.parse((self.HEAD + body).encode(), "a.csv")
+
+    def test_country_names_become_codes(self):
+        rows = self.parse(
+            "a.com,follow,news,50,40,1,5000,United States,tech,10\n"
+            "b.com,follow,news,50,40,1,5000,United Kingdom,tech,10\n"
+            "c.com,follow,news,50,40,1,5000,Pakistan,tech,10\n"
+            "d.com,follow,news,50,40,1,5000,in,tech,10\n"
+            "e.com,follow,news,50,40,1,5000,USA,tech,10\n"
+        )["rows"]
+        self.assertEqual([r.get("country") for r in rows], ["US", "GB", "PK", "IN", "US"])
+
+    def test_unknown_country_is_left_blank_not_guessed(self):
+        row = self.parse("a.com,follow,news,50,40,1,5000,Atlantis,tech,10\n")["rows"][0]
+        self.assertEqual(row.get("country", ""), "")
+
+    def test_not_a_number_says_which_cell(self):
+        r = self.parse("a.com,follow,news,50,40,N/A,5000,India,tech,10\n")
+        self.assertEqual(r["rows"], [])
+        self.assertEqual(r["errors"][0]["message"], "Spam score is \u201cN/A\u201d. Enter a number (it's required).")
+
+
+class CountryCodeTests(TestCase):
+    def test_lookup(self):
+        from apps.admin_console.countries import country_code
+
+        self.assertEqual(
+            [country_code(x) for x in ["Mexico", "mexico ", "Russia", "UAE", "Côte d'Ivoire", "ZZ", ""]],
+            ["MX", "MX", "RU", "AE", "CI", "", ""],
+        )
