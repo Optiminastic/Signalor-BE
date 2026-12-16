@@ -70,7 +70,15 @@ class GroupingTests(CitedUrlsCase):
         )
         self.assertEqual(
             report["summary"],
-            {"citations": 3, "owned": 1, "competitor": 1, "third_party": 1, "urls": 3, "domains": 3},
+            {
+                "citations": 3,
+                "owned": 1,
+                "competitor": 1,
+                "third_party": 1,
+                "pages": {"owned": 1, "competitor": 1, "third_party": 1},
+                "urls": 3,
+                "domains": 3,
+            },
         )
 
     def test_engines_and_prompts_that_cite_it(self):
@@ -154,6 +162,7 @@ class WhatCountsTests(CitedUrlsCase):
         report = self.report()
         self.assertEqual(len(report["urls"]), cu.MAX_ROWS)
         self.assertEqual(report["summary"]["urls"], cu.MAX_ROWS + 5)
+        self.assertEqual(report["total_rows"], cu.MAX_ROWS + 5)
 
 
 class ViewTests(CitedUrlsCase):

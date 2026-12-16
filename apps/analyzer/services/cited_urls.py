@@ -15,7 +15,7 @@ from ..models import AnalysisRun, PromptCitation, PromptResult
 from .answer_metrics import norm_domain
 from .prompt_kpis import NON_AI_ENGINES, Window
 
-MAX_ROWS = 200
+MAX_ROWS = 500
 SAMPLE_PROMPTS = 3
 TRACKING_PREFIXES = ("utm_",)
 
@@ -147,14 +147,17 @@ def _row(page: _Page, compared: bool) -> dict:
 
 
 def _summary(current: list[_Page]) -> dict:
-    by_kind: dict[str, int] = defaultdict(int)
+    """Citations and cited pages in the period, in total and by whose page it is."""
+    citations: dict[str, int] = defaultdict(int)
+    pages: dict[str, int] = defaultdict(int)
     for page in current:
-        by_kind[page.kind] += page.now
+        citations[page.kind] += page.now
+        pages[page.kind] += 1
+    kinds = ("owned", "competitor", "third_party")
     return {
         "citations": sum(p.now for p in current),
-        "owned": by_kind["owned"],
-        "competitor": by_kind["competitor"],
-        "third_party": by_kind["third_party"],
+        **{kind: citations[kind] for kind in kinds},
+        "pages": {kind: pages[kind] for kind in kinds},
         "urls": len(current),
         "domains": len({p.domain for p in current}),
     }
@@ -171,5 +174,7 @@ def cited_urls(run: AnalysisRun, window: Window) -> dict:
         "period": {"start": window.start.isoformat(), "end": window.end.isoformat()},
         "compared": compared,
         "summary": _summary(current),
+        # Pages cited now or lost since the previous period; `urls` lists the first MAX_ROWS.
+        "total_rows": len(ordered),
         "urls": [_row(p, compared) for p in ordered[:MAX_ROWS]],
     }
