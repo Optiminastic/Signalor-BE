@@ -63,6 +63,7 @@ from .prompts import (  # noqa: F401
     PromptTrack,
     PromptWikipediaDraft,
 )
+from .publications import ArticlePublication  # noqa: F401
 from .rank import (  # noqa: F401
     RankAudit,
     RankQuery,
@@ -114,6 +115,7 @@ __all__ = [
     "CitationOutreach",
     "DomainCategory",
     "Competitor",
+    "ArticlePublication",
     "ArticleTemplate",
     "ContentDraft",
     "ContentGap",

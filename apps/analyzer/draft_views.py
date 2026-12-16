@@ -110,6 +110,7 @@ def _detail(d: ContentDraft) -> dict:
         "translations": [
             {"id": t.id, "language": t.language, "status": t.status} for t in d.translations.all()
         ],
+        "publications": [_publication(p) for p in d.publications.select_related("draft")[:10]],
     }
 
 
@@ -118,6 +119,12 @@ def _author(d: ContentDraft) -> dict | None:
     profile = BrandProfile.objects.filter(organization_id=d.organization_id).only("author").first()
     author = (profile.author if profile else None) or {}
     return {"name": author["name"], "bio": author.get("bio", "")} if author.get("name") else None
+
+
+def _publication(p) -> dict:
+    from .publish_views import publication_json  # it imports this module
+
+    return publication_json(p)
 
 
 def _article_setup(run, data) -> tuple[dict, Response | None]:

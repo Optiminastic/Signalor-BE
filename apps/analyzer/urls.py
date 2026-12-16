@@ -17,6 +17,7 @@ from .draft_views import (
     PageSectionPagesView,
     PageSectionsView,
 )
+from .publish_views import DraftPublishView, PublicationCheckView, PublicationListView, PublishTargetsView
 from .sow_views import MasterSowView
 from .views import (
     AchievementsView,
@@ -519,8 +520,26 @@ urlpatterns = [
         ContentGapDraftView.as_view(),
         name="content-gap-draft",
     ),
+    path("runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"),
     path(
-        "runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"
+        "runs/s/<str:slug>/content/publish/targets/",
+        PublishTargetsView.as_view(),
+        name="content-publish-targets",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publications/",
+        PublicationListView.as_view(),
+        name="content-publications",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publications/<int:publication_id>/check/",
+        PublicationCheckView.as_view(),
+        name="content-publication-check",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/publications/",
+        DraftPublishView.as_view(),
+        name="content-draft-publications",
     ),
     path(
         "runs/s/<str:slug>/content/templates/<int:template_id>/",
