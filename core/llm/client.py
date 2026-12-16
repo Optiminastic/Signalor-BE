@@ -42,11 +42,12 @@ WEB_SEARCH_TIMEOUT_SEC = 120
 INTERACTIVE_TIMEOUT_SEC = 25
 
 # Default models.
-# OpenRouter model IDs change over time: "google/gemini-2.0-flash-001" was
-# delisted (HTTP 404 "No endpoints found"), so we route to 2.5-flash. Override
-# via OPENROUTER_GEMINI_MODEL if it's delisted again. Keep in sync with
-# apps/analyzer/auto_fix.py.
-GEMINI_MODEL = os.getenv("OPENROUTER_GEMINI_MODEL", "google/gemini-2.5-flash")
+# OpenRouter model IDs change over time: "google/gemini-2.0-flash-001" and then
+# "google/gemini-2.5-flash" were delisted (HTTP 404 "no provider serves this
+# model"), so we route to 3.8-flash. Override via OPENROUTER_GEMINI_MODEL if it's
+# delisted again. Still used where Gemini's own answer matters (the Gemini
+# answer engine, rotation); general cheap work runs on Claude Haiku (see TIERS).
+GEMINI_MODEL = os.getenv("OPENROUTER_GEMINI_MODEL", "google/gemini-3.8-flash")
 # Claude Opus — used for high-quality generation (blog idea/title/content). Routed
 # through OpenRouter like every other provider (no direct Anthropic SDK). The id is
 # hardcoded so it works out of the box; if this ever stops working on your
@@ -56,11 +57,10 @@ _OPUS_MODEL_DEFAULT = "anthropic/claude-opus-4.1"
 OPUS_MODEL = os.getenv("OPENROUTER_OPUS_MODEL", "").strip() or _OPUS_MODEL_DEFAULT
 # Claude Sonnet — routed through OpenRouter. Override via OPENROUTER_SONNET_MODEL.
 SONNET_MODEL = os.getenv("OPENROUTER_SONNET_MODEL", "anthropic/claude-sonnet-4.5")
-# Claude Haiku — the fast "claude" engine for Prompt Track. The old
-# ``claude-3.5-haiku`` slug was retired on OpenRouter (HTTP 404 "No endpoints
-# found"); ``claude-haiku-4.5`` is the current, available id. Override via
-# OPENROUTER_HAIKU_MODEL.
-HAIKU_MODEL = os.getenv("OPENROUTER_HAIKU_MODEL", "").strip() or "anthropic/claude-haiku-4.5"
+# Claude Haiku — the fast "claude" engine for Prompt Track and the cheap and
+# medium tiers. ``claude-3.5-haiku`` was retired on OpenRouter; ``claude-haiku-5.5``
+# is current, and cheaper than 4.5 was. Override via OPENROUTER_HAIKU_MODEL.
+HAIKU_MODEL = os.getenv("OPENROUTER_HAIKU_MODEL", "").strip() or "anthropic/claude-haiku-5.5"
 # Answer-engine additions for prompt tracking — all served through the same
 # OpenRouter key. Ids are env-overridable like the Claude/Gemini ones above.
 DEEPSEEK_MODEL = os.getenv("OPENROUTER_DEEPSEEK_MODEL", "deepseek/deepseek-chat")
@@ -211,8 +211,8 @@ MODEL_ORDER = ["gemini", "gpt", "claude"]
 # reuse the same model-id + OPENROUTER_*_MODEL env plumbing (one source of truth).
 # Opus is intentionally not a tier default -- reach it via preferred_provider="opus".
 TIERS = {
-    "cheap": os.getenv("LLM_TIER_CHEAP", "gemini"),  # google/gemini-2.5-flash
-    "medium": os.getenv("LLM_TIER_MEDIUM", "claude"),  # anthropic/claude-haiku-4.5
+    "cheap": os.getenv("LLM_TIER_CHEAP", "claude"),  # anthropic/claude-haiku-5.5
+    "medium": os.getenv("LLM_TIER_MEDIUM", "claude"),  # anthropic/claude-haiku-5.5
     "strong": os.getenv("LLM_TIER_STRONG", "sonnet"),  # anthropic/claude-sonnet-4.5
 }
 

@@ -4,7 +4,7 @@ import logging
 from collections.abc import Mapping
 
 from django.conf import settings
-from django.db import connection, transaction
+from django.db import connection, models, transaction
 from rest_framework import status
 from rest_framework.exceptions import APIException
 from rest_framework.permissions import AllowAny
@@ -390,3 +390,55 @@ class BrandProfileReviewView(APIView):
         profile.last_verified_at = timezone.now()
         profile.save(update_fields=["status", "last_verified_at", "updated_at"])
         return Response(BrandProfileSerializer(profile).data)
+
+
+class PlatformBrandsView(APIView):
+    """GET /api/organizations/platform/ -> {viewer, brands} for the signed-in caller.
+
+    ``viewer`` says whether the verified caller is a platform viewer (Signalor staff
+    listed in ``PLATFORM_VIEWER_EMAILS``). Only then are ``brands`` filled: every
+    customer's brand with its owner, newest first, optionally filtered by ``?q=`` on
+    brand name, website or owner email. Anyone else gets ``viewer: false`` and no
+    brands, so the website can ask without knowing in advance.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+    LIMIT = 500
+    # With ``?page_size=`` (one of these) and ``?page=``, one page plus the total.
+    PAGE_SIZES = (25, 50, 100)
+
+    def get(self, request):
+        from core.auth.identity import verified_email
+        from core.auth.platform_viewer import is_platform_viewer
+
+        if not verified_email(request):
+            return Response({"error": "Authentication required."}, status=status.HTTP_401_UNAUTHORIZED)
+        # While viewing as a customer the request's email is the customer's; the
+        # staff member is kept on ``viewer``.
+        caller = getattr(request.user, "viewer", "") or verified_email(request)
+        if not is_platform_viewer(caller):
+            return Response({"viewer": False, "brands": []})
+        orgs = Organization.objects.order_by("-created_at")
+        query = (request.query_params.get("q") or "").strip()
+        if query:
+            orgs = orgs.filter(
+                models.Q(name__icontains=query)
+                | models.Q(url__icontains=query)
+                | models.Q(owner_email__icontains=query)
+            )
+        size, page = self._paging(request.query_params)
+        start = (page - 1) * size if size else 0
+        rows = orgs[start : start + size] if size else orgs[: self.LIMIT]
+        brands = OrganizationSerializer(rows, many=True).data
+        return Response({"viewer": True, "brands": brands, "total": orgs.count()})
+
+    @classmethod
+    def _paging(cls, params) -> tuple[int, int]:
+        """(page size, page) from the query; size 0 means the unpaged list."""
+        try:
+            size = int(params.get("page_size", 0))
+            page = max(1, int(params.get("page", 1)))
+        except (TypeError, ValueError):
+            return 0, 1
+        return (size, page) if size in cls.PAGE_SIZES else (0, 1)

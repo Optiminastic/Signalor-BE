@@ -1,6 +1,8 @@
 """Public 'Let's get your website growing' lead capture.
 
-POST /api/growth-leads/ — public (AllowAny), throttled per IP. Persists the
+POST /api/growth-leads/ — public (AllowAny), throttled per IP. Same spam checks
+as the Contact sales form (see lead_checks): bots and same-day repeats get a normal
+success reply but nothing is saved or emailed. Persists the
 enquiry to the GrowthLead table AND best-effort emails the sales inbox so the
 team is notified. Email failure never fails the request — the row is saved.
 
@@ -12,44 +14,35 @@ stamps lead_id / created_at / status / services.
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlsplit
+import uuid
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import EmailMessage
-from django.core.validators import URLValidator
 from rest_framework import serializers, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from core.permissions.throttling import AuthSendThrottle
+from core.permissions.throttling import AuthSendThrottle, LeadFormThrottle
 
 from .enterprise import _default_from, _sales_inbox
+from .lead_checks import (
+    count_links,
+    has_letter,
+    is_bot_submission,
+    is_disposable_email,
+    is_recent_duplicate,
+    looks_like_spam_text,
+    normalize_website,
+)
 from .models import GrowthLead
 
 logger = logging.getLogger("apps")
 
+# Goals may mention a couple of pages; more than that is link spam.
+MAX_GOAL_LINKS = 2
+
 ALL_SERVICES = [GrowthLead.Service.SEO, GrowthLead.Service.GEO, GrowthLead.Service.AEO]
-
-_url_validator = URLValidator(schemes=["http", "https"])
-
-
-def normalize_website(raw: str) -> str:
-    """Accept 'acme.com' or 'https://acme.com/'; return a validated http(s) URL.
-
-    Raises DjangoValidationError if the result isn't a public-looking URL.
-    """
-    value = (raw or "").strip()
-    if not value:
-        raise DjangoValidationError("Website URL is required.")
-    if "://" not in value:
-        value = f"https://{value}"
-    _url_validator(value)
-    host = urlsplit(value).hostname or ""
-    # URLValidator accepts "localhost" and bare IPs; a lead form wants a domain.
-    if "." not in host or host.replace(".", "").isdigit():
-        raise DjangoValidationError("Enter a valid website URL.")
-    return value
 
 
 def expand_services(service: str) -> list[str]:
@@ -78,12 +71,25 @@ class GrowthLeadCreateSerializer(serializers.ModelSerializer):
         }
 
     def validate_full_name(self, value: str) -> str:
-        if len(value) < 2:
+        if len(value) < 2 or not has_letter(value) or looks_like_spam_text(value):
             raise serializers.ValidationError("Enter your full name.")
         return value
 
+    def validate_company_name(self, value: str) -> str:
+        if not has_letter(value) or looks_like_spam_text(value):
+            raise serializers.ValidationError("Enter your company or brand name.")
+        return value
+
     def validate_email(self, value: str) -> str:
-        return value.strip().lower()
+        email = value.strip().lower()
+        if is_disposable_email(email):
+            raise serializers.ValidationError("Use your work email address.")
+        return email
+
+    def validate_goals(self, value: str) -> str:
+        if count_links(value) > MAX_GOAL_LINKS or "<" in value:
+            raise serializers.ValidationError("Include at most 2 links and no HTML.")
+        return value
 
     def validate_website(self, value: str) -> str:
         try:
@@ -135,12 +141,35 @@ class GrowthLeadCreateView(APIView):
     """POST /api/growth-leads/ — capture a website-growth enquiry."""
 
     permission_classes = [AllowAny]
-    throttle_classes = [AuthSendThrottle]
+    throttle_classes = [AuthSendThrottle, LeadFormThrottle]
 
     def post(self, request):
+        if is_bot_submission(request.data):
+            logger.info("growth_leads: dropped bot submission")
+            return _quiet_accept()
         serializer = GrowthLeadCreateSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        if is_recent_duplicate(GrowthLead, serializer.validated_data["email"]):
+            logger.info("growth_leads: dropped duplicate submission")
+            return _quiet_accept()
         lead = serializer.save()
         _notify_sales(lead)
         body = GrowthLeadResponseSerializer(lead).data
         return Response({"ok": True, **body}, status=status.HTTP_201_CREATED)
+
+
+def _quiet_accept() -> Response:
+    """The normal success reply for a dropped submission, so a spammer can't tell.
+
+    Nothing is saved or emailed; the website needs a lead id and timestamp to show
+    its thank-you state, so fresh ones are made up here.
+    """
+    from django.utils import timezone
+
+    body = {
+        "ok": True,
+        "lead_id": str(uuid.uuid4()),
+        "status": GrowthLead.Status.NEW,
+        "created_at": timezone.now().isoformat(),
+    }
+    return Response(body, status=status.HTTP_201_CREATED)

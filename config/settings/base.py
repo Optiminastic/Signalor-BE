@@ -252,6 +252,9 @@ REST_FRAMEWORK = {
         "polling": "120/minute",
         # Auth-adjacent: email/OTP sends, password resets. Per-IP.
         "auth_send": "10/minute",
+        # Public lead forms (Contact sales): per visitor IP. Real prospects send one;
+        # a bot looping the form gets cut off after a handful.
+        "lead_form": "5/hour",
         # Onboarding write — per-email cap on /organizations/onboard/. Stops
         # rotating-IP attackers from creating dupes for a single email.
         "onboard_email": "5/hour",
@@ -281,6 +284,13 @@ BETTER_AUTH_JWKS_URL = os.getenv("BETTER_AUTH_JWKS_URL", "").strip()
 BETTER_AUTH_ISSUER = os.getenv("BETTER_AUTH_ISSUER", "").strip()
 BETTER_AUTH_AUDIENCE = os.getenv("BETTER_AUTH_AUDIENCE", "").strip()
 BETTER_AUTH_EMAIL_CLAIM = os.getenv("BETTER_AUTH_EMAIL_CLAIM", "email").strip()
+
+# Signalor staff accounts that may open ANY customer's dashboard, read-only. Comma-separated
+# emails; empty (the default) means nobody. Set only in the server's environment so the
+# power can't be granted from inside the app. See core/auth/platform_viewer.py.
+PLATFORM_VIEWER_EMAILS = [
+    e.strip().lower() for e in os.getenv("PLATFORM_VIEWER_EMAILS", "").split(",") if e.strip()
+]
 BETTER_AUTH_JWT_ALGORITHMS = [
     a.strip() for a in os.getenv("BETTER_AUTH_JWT_ALGORITHMS", "EdDSA").split(",") if a.strip()
 ]
@@ -420,6 +430,9 @@ GROWTH_RECHECK_WORKERS = int(os.getenv("GROWTH_RECHECK_WORKERS", 4))
 # - findings: site and setup problems become "Website fix" to-dos on the Calendar.
 GROWTH_AGENT_ROUTINES_ENABLED = os.getenv("GROWTH_AGENT_ROUTINES_ENABLED", "false").lower() == "true"
 GROWTH_FINDINGS_ENABLED = os.getenv("GROWTH_FINDINGS_ENABLED", "false").lower() == "true"
+# More apps (Webflow, Notion, Google Docs, HubSpot, ...) through Composio, which holds
+# every OAuth token. Unset: the "More apps" section and the agent's app tools are not offered.
+COMPOSIO_API_KEY = os.getenv("COMPOSIO_API_KEY", "")
 # Gmail outreach (server-side OAuth callback on this backend; add it to the Google
 # Cloud OAuth client's redirect URIs). The app URL is where the browser returns.
 GROWTH_GMAIL_REDIRECT_URI = os.getenv(
@@ -553,7 +566,13 @@ CORS_ALLOWED_ORIGINS = [
 # the preflight (OPTIONS 200) but blocks the actual request — the FE then shows
 # "Cannot reach the server." Extend the defaults rather than replace them.
 # X-Outreach-Key is the same story for the public benchmark page (views/outreach).
-CORS_ALLOW_HEADERS = (*default_cors_headers, "x-onboarding-token", "x-outreach-key", "x-vendor-token")
+CORS_ALLOW_HEADERS = (
+    *default_cors_headers,
+    "x-onboarding-token",
+    "x-outreach-key",
+    "x-vendor-token",
+    "x-view-as-owner",
+)
 
 # ── Satellite blog network (shared Neon DB) ───────────────────────────────────
 # Domains of our 5 external Next.js blog sites (category == site). Used to build

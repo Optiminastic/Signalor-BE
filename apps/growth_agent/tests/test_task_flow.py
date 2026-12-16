@@ -72,6 +72,13 @@ class PositionTests(SimpleTestCase):
         self.assertFalse(task_flow.is_working("awaiting_approval", "awaiting_approval", True))
         self.assertFalse(task_flow.is_working("planned", "", False))
 
+    def test_a_task_waiting_for_a_tool_is_not_working_even_while_rechecked(self):
+        # The hourly re-check queues it briefly; that must not read as "working on it now".
+        self.assertFalse(task_flow.is_working("planned", "", True, waiting=True))
+        pos = at("planned", payload={"waiting_for": "Connect WordPress"}, queued=True)
+        self.assertEqual((pos.stage, pos.step), ("drafting", "connect_tool"))
+        self.assertIn("Connect WordPress", pos.note)
+
 
 # The test settings use a dummy cache; "queued to draft" lives in the cache, so use a real one here.
 LOCMEM = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "task-flow"}}

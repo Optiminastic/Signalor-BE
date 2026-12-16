@@ -61,6 +61,12 @@ class AuthSendThrottle(UserRateThrottle):
     scope = "auth_send"
 
 
+class LeadFormThrottle(UserRateThrottle):
+    """Public lead forms (Contact sales). Anonymous, so keyed per IP."""
+
+    scope = "lead_form"
+
+
 class CheapReadsMixin:
     """For views whose GET is a cheap read the dashboard loads on many pages, while
     their writes (create, start, generate) stay strictly limited.
