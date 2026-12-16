@@ -175,3 +175,14 @@ class ViewTests(CitedUrlsCase):
         self.assertEqual(APIClient().get("/api/analyzer/runs/s/nope/cited-urls/").status_code, 404)
         with signed_in("stranger@other.com"):
             self.assertEqual(self.get().status_code, 404)
+
+
+class CitationSourcesTotalTests(CitedUrlsCase):
+    def test_total_domains_counts_every_site_not_just_the_top_40(self):
+        for i in range(45):
+            self.answer(f"https://site{i}.com/a")
+        self.answer("https://site0.com/b")
+        res = APIClient().get(f"/api/analyzer/runs/s/{self.run.slug}/citations/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.json()["domains"]), 40)
+        self.assertEqual(res.json()["total_domains"], 45)
