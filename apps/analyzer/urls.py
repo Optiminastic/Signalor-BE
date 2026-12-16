@@ -143,6 +143,7 @@ from .views import (
     WeeklyTestEmailView,
     WorkerHealthView,
 )
+from .views.cited_urls import CitedUrlsView
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.onboarding_profile import OnboardingBrandProfileView
 from .views.platform_activity import PlatformActivityView
@@ -279,6 +280,7 @@ urlpatterns = [
     path("runs/s/<str:slug>/top-sources/", TopSourcesView.as_view(), name="top-sources"),
     path("runs/s/<str:slug>/citation-trend/", CitationTrendView.as_view(), name="citation-trend"),
     path("runs/s/<str:slug>/citations/", CitationSourcesView.as_view(), name="citation-sources"),
+    path("runs/s/<str:slug>/cited-urls/", CitedUrlsView.as_view(), name="cited-urls"),
     path(
         "runs/s/<str:slug>/ai-recommendation-summary/",
         AiRecommendationSummaryView.as_view(),
