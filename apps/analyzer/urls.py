@@ -145,6 +145,7 @@ from .views import (
 )
 from .views.cited_urls import CitedUrlsView
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
+from .views.notifications import NotificationsView
 from .views.onboarding_profile import OnboardingBrandProfileView
 from .views.platform_activity import PlatformActivityView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
@@ -152,6 +153,7 @@ from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 app_name = "analyzer"
 
 urlpatterns = [
+    path("notifications/", NotificationsView.as_view(), name="notifications"),
     path("onboarding/brand-profile/", OnboardingBrandProfileView.as_view(), name="onboarding-brand-profile"),
     path("platform/activity/", PlatformActivityView.as_view(), name="platform-activity"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
