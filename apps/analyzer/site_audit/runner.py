@@ -22,8 +22,9 @@ from ..models import (
     RunScore,
 )
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
+from ..services import competitor_choices
 from ..services.score_engine import ScoreInputs, compute_score
-from . import mapping, wording
+from . import mapping, rivals, wording
 from .client import SiteAuditClient, SiteAuditError
 
 logger = logging.getLogger("apps")
@@ -56,14 +57,16 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
     """Replace this run's competitors, prompts and recommendations with the audit's.
 
     Findings the catalogue does not cover get plain wording first (wording.py, which may
-    ask the model), so that call happens before the transaction opens.
+    ask the model), so that call happens before the transaction opens. So does the
+    check of which named brands are direct competitors (rivals.py).
     """
     recs = wording.reword(mapping.recommendations(snap))
-    _write_results(run, snap, recs)
+    direct = rivals.direct_competitors(snap, [c["name"] for c in mapping.competitors(snap)])
+    _write_results(run, snap, recs, direct)
 
 
 @transaction.atomic
-def _write_results(run: AnalysisRun, snap: dict, recs: list[dict]) -> None:
+def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[str] | None = None) -> None:
     """All of it in one transaction; replacing (not adding) keeps a retried task from writing twice."""
     run.recommendations.all().delete()
     run.competitors.all().delete()
@@ -74,11 +77,17 @@ def _write_results(run: AnalysisRun, snap: dict, recs: list[dict]) -> None:
             Competitor(
                 analysis_run=run, name=c["name"], url=c["url"], relevance_score=round(c["visibility"] or 0)
             )
-            for c in mapping.competitors(snap)
+            for c in competitor_choices.apply(
+                run.organization, rivals.keep_direct(mapping.competitors(snap), direct)
+            )
         ]
     )
     save_prompts(run, snap)  # after competitors: citations are classified against them
     overview = mapping.overview(snap)
+    if overview.get("leaderboard"):
+        overview["leaderboard"] = competitor_choices.without_removed(
+            run.organization, rivals.keep_direct(overview["leaderboard"], direct)
+        )
     save_score(run, overview)
     # Full engine results ride along under "details"; the Overview endpoint leaves them out.
     run.site_audit = {**overview, "details": mapping.details(snap)}
