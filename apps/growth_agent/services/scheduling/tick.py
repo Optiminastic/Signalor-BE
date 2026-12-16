@@ -104,6 +104,7 @@ def _periodic_steps(program: GrowthProgram) -> list[tuple[str, object]]:
     """The brand's daily and weekly checks, in order. Imported here: they pull in
     heavy modules the scheduler process doesn't need."""
     from .. import weekly_summary  # noqa: PLC0415
+    from ..business_profile import profile as business_profile  # noqa: PLC0415
     from ..findings import collect as findings  # noqa: PLC0415
     from ..guest_posts import finder as guest_finder  # noqa: PLC0415
     from ..indexing.weekly import weekly_round  # noqa: PLC0415
@@ -141,6 +142,7 @@ def _periodic_steps(program: GrowthProgram) -> list[tuple[str, object]]:
         ("prompt_presence", lambda: prompt_presence.weekly(program)),
         # Site and setup problems become to-dos on the Calendar, and close when fixed.
         ("findings", lambda: findings.from_stored(program)),
+        ("business_profile", lambda: business_profile.weekly(program)),
         ("weekly_summary", lambda: weekly_summary.post(program)),
     ]
 
