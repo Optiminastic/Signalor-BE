@@ -92,6 +92,20 @@ class PlatformViewerTests(TestCase):
         )
         self.assertEqual(APIClient().get("/api/organizations/platform/").status_code, 401)
 
+    def test_all_brands_list_pages(self):
+        for i in range(28):
+            Organization.objects.create(
+                name=f"Brand {i}", url=f"https://b{i}.test", owner_email=f"o{i}@c.test"
+            )
+        api = self._client(VIEWER)
+        first = api.get("/api/organizations/platform/", {"page": 1, "page_size": 25}).json()
+        second = api.get("/api/organizations/platform/", {"page": 2, "page_size": 25}).json()
+        self.assertEqual((first["total"], len(first["brands"]), len(second["brands"])), (30, 25, 5))
+        ids = [b["id"] for b in first["brands"] + second["brands"]]
+        self.assertEqual(len(set(ids)), 30)
+        unpaged = api.get("/api/organizations/platform/", {"page_size": 7}).json()
+        self.assertEqual(len(unpaged["brands"]), 30)
+
     @override_settings(PLATFORM_VIEWER_EMAILS=[])
     def test_nobody_is_a_viewer_unless_listed(self):
         self.assertEqual(self._client(VIEWER, view_as=OWNER).get("/api/organizations/").status_code, 403)
