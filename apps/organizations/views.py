@@ -405,6 +405,8 @@ class PlatformBrandsView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [PollingThrottle]
     LIMIT = 500
+    # With ``?page_size=`` (one of these) and ``?page=``, one page plus the total.
+    PAGE_SIZES = (25, 50, 100)
 
     def get(self, request):
         from core.auth.identity import verified_email
@@ -425,5 +427,18 @@ class PlatformBrandsView(APIView):
                 | models.Q(url__icontains=query)
                 | models.Q(owner_email__icontains=query)
             )
-        brands = OrganizationSerializer(orgs[: self.LIMIT], many=True).data
-        return Response({"viewer": True, "brands": brands})
+        size, page = self._paging(request.query_params)
+        start = (page - 1) * size if size else 0
+        rows = orgs[start : start + size] if size else orgs[: self.LIMIT]
+        brands = OrganizationSerializer(rows, many=True).data
+        return Response({"viewer": True, "brands": brands, "total": orgs.count()})
+
+    @classmethod
+    def _paging(cls, params) -> tuple[int, int]:
+        """(page size, page) from the query; size 0 means the unpaged list."""
+        try:
+            size = int(params.get("page_size", 0))
+            page = max(1, int(params.get("page", 1)))
+        except (TypeError, ValueError):
+            return 0, 1
+        return (size, page) if size in cls.PAGE_SIZES else (0, 1)
