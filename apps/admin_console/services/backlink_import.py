@@ -3,13 +3,13 @@
 The template (``admin/public/backlink-domains-template.xlsx``) has::
 
     Site | Link type | Domain type | DA | DR | Spam score | Organic traffic | Country | Niches |
-    Our cost | Currency | Customer price | Delivery days
+    Our cost | Currency | Delivery days
 
 Columns are matched by header name, with common synonyms, so vendor price lists
 with their own headings (Site, DA, NO OF LINKS, cost...) work too. Required per
-row: site, link type, domain type, DA, DR, spam score, organic traffic, niches and our cost. The customer price is
-optional and only ever comes from the row: without one the domain is kept but
-not shown to customers until it's priced, and has no margin.
+row: site, link type, domain type, DA, DR, spam score, organic traffic, niches and our cost. There is no
+customer price column: the customer price is always our cost plus the commission
+(BACKLINK_COMMISSION_PCT). A Customer price column in an older sheet is ignored.
 
 Parsing is read-only: it returns validated rows and per-row errors. Writing
 happens in ``backlink_catalog`` after the admin has seen the preview.
@@ -31,6 +31,8 @@ from xml.etree import ElementTree as ET
 from shared.exceptions import ValidationError
 
 from ..backlink_fields import DOMAIN_TYPES
+from ..countries import country_code
+from .backlink_catalog import customer_price
 
 MAX_FILE_BYTES = 1024 * 1024  # 1 MB: a 1,000-row price list is ~60 KB
 MAX_PART_BYTES = 20 * 1024 * 1024  # any single uncompressed xlsx part
@@ -142,6 +144,12 @@ DOMAIN_TYPE_ALIASES.update(
         "shopping": "ecommerce_retail",
     }
 )
+NUMBER_LABELS = {
+    "domain_authority": "DA",
+    "domain_rank": "DR",
+    "monthly_traffic": "Organic traffic",
+    "spam_score": "Spam score",
+}
 DOMAIN_TYPE_HELP = "Use one of the domain types in the template, e.g. News & Media or Niche Blogs."
 
 _SYMBOLS = {"$": "USD", "₹": "INR", "£": "GBP", "€": "EUR"}
@@ -309,7 +317,7 @@ def parse(
     lead_time_days: int = 7,
 ) -> dict:
     """Validated domain rows plus row errors. Writes nothing."""
-    from ..serializers import BacklinkDomainRequestSerializer, first_error
+    from ..serializers import SPAM_UNKNOWN, BacklinkDomainRequestSerializer, first_error
 
     grid = read_grid(data, filename)
     header_at = next((i for i, row in enumerate(grid[:10]) if "domain" in _header_map(row).values()), None)
@@ -332,7 +340,6 @@ def parse(
             skipped += 1  # a header row repeated part-way down
             continue
         cost, cur = _money(values.get("wholesale", ""), currency)
-        retail, _ = _money(values.get("retail", ""), cur)
         if values.get("currency"):
             code = values["currency"].strip().upper()
             cur = _ALIASES.get(code, code)
@@ -369,19 +376,28 @@ def parse(
             "link_rel": rel,
             "domain_type": domain_type,
             "wholesale": str(cost) if cost is not None else "",
-            "retail": str(retail) if retail is not None else None,
             "currency": cur,
             "lead_time_days": _int(values.get("lead_time_days", "")) or lead_time_days,
             "niche_tags": [
                 t.strip().lower() for t in re.split(r"[,;/|]", values.get("niche_tags", "")) if t.strip()
             ][:10],
         }
+        not_a_number = ""
         for field in ("domain_authority", "domain_rank", "monthly_traffic", "spam_score"):
-            n = _int(values.get(field, ""))
+            raw = values.get(field, "").strip()
+            n = _int(raw)
             if n is not None:
                 payload[field] = n
-        if values.get("country"):
-            payload["country"] = values["country"].strip()[:2]
+            elif field == "spam_score" and raw.lower() in SPAM_UNKNOWN:
+                payload[field] = "N/A"  # not known: saved without a spam score
+            elif raw and not not_a_number:
+                not_a_number = f"{NUMBER_LABELS[field]} is \u201c{raw[:20]}\u201d. Enter a number{' or N/A' if field == 'spam_score' else ''} (it's required)."
+        if not_a_number:
+            errors.append({"row": line, "domain": values.get("domain", "")[:120], "message": not_a_number})
+            continue
+        # "United States" -> US; an unrecognised country is left blank (it's optional).
+        if values.get("country") and country_code(values["country"]):
+            payload["country"] = country_code(values["country"])
         if values.get("sku"):
             payload["sku"] = values["sku"].strip()
         title = values.get("title") or values.get("links") or ""
@@ -408,7 +424,8 @@ def parse(
             )
             continue
         seen.add(key)
-        rows.append(to_json(clean))
+        # Customer price for the preview only; saving recomputes it from the cost.
+        rows.append(to_json(clean) | {"retail": str(customer_price(clean["wholesale"]))})
     return {"rows": rows, "errors": errors[:200], "error_count": len(errors), "skipped": skipped}
 
 
