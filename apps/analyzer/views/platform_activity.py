@@ -27,6 +27,10 @@ from core.auth.platform_viewer import is_platform_viewer
 from core.permissions.throttling import PollingThrottle
 
 LIMIT = 30
+# What the full Activity page can show per page; anything else falls back to LIMIT.
+PAGE_SIZES = (25, 50, 100)
+# How far back paging can go, so a deep page never loads whole tables.
+MAX_EVENTS = 1000
 RUNNING = {
     AnalysisRun.Status.PENDING,
     AnalysisRun.Status.CRAWLING,
@@ -52,21 +56,56 @@ def _run_event(run: AnalysisRun) -> dict:
     return _event(kind, run.updated_at, run.organization.owner_email, run.organization)
 
 
-def recent_activity(staff: set[str]) -> list[dict]:
-    """The latest ``LIMIT`` events across all customers, newest first."""
-    signups = AccountProfile.objects.order_by("-created_at")[:LIMIT]
-    brands = Organization.objects.order_by("-created_at")[:LIMIT]
+def _sources(staff: set[str]):
+    """The three event sources, newest first, with staff accounts left out."""
+    staff_list = sorted(staff)
+    signups = AccountProfile.objects.exclude(email__in=staff_list).order_by("-created_at")
+    brands = Organization.objects.exclude(owner_email__in=staff_list).order_by("-created_at")
     runs = (
         AnalysisRun.objects.filter(organization__isnull=False)
+        .exclude(organization__owner_email__in=staff_list)
         .select_related("organization")
-        .order_by("-updated_at")[:LIMIT]
+        .order_by("-updated_at")
     )
-    events = [_event("signup", p.created_at, p.email) for p in signups]
-    events += [_event("brand", o.created_at, o.owner_email, o) for o in brands]
-    events += [_run_event(r) for r in runs]
+    return signups, brands, runs
+
+
+def activity_page(staff: set[str], page: int = 1, size: int = LIMIT) -> dict:
+    """One page of events across all customers, newest first, plus the total.
+
+    Each source is cut at ``page * size`` rows, which is enough to know the newest
+    ``page * size`` merged events, so a page never loads a whole table.
+    """
+    depth = min(page * size, MAX_EVENTS)
+    signups, brands, runs = _sources(staff)
+    events = [_event("signup", p.created_at, p.email) for p in signups[:depth]]
+    events += [_event("brand", o.created_at, o.owner_email, o) for o in brands[:depth]]
+    events += [_run_event(r) for r in runs[:depth]]
     events = [e for e in events if e["email"].lower() not in staff]
     events.sort(key=lambda e: e["at"], reverse=True)
-    return events[:LIMIT]
+    total = min(signups.count() + brands.count() + runs.count(), MAX_EVENTS)
+    start = (page - 1) * size
+    return {"events": events[start : start + size], "page": page, "page_size": size, "total": total}
+
+
+def recent_activity(staff: set[str]) -> list[dict]:
+    """The latest ``LIMIT`` events across all customers, newest first."""
+    return activity_page(staff)["events"]
+
+
+def _paging(params) -> tuple[int, int]:
+    """Page and page size from the query string, kept to sane values."""
+    try:
+        size = int(params.get("page_size", LIMIT))
+    except (TypeError, ValueError):
+        size = LIMIT
+    if size not in PAGE_SIZES:
+        size = LIMIT
+    try:
+        page = max(1, int(params.get("page", 1)))
+    except (TypeError, ValueError):
+        page = 1
+    return min(page, max(1, MAX_EVENTS // size)), size
 
 
 class PlatformActivityView(APIView):
@@ -85,4 +124,5 @@ class PlatformActivityView(APIView):
         from django.conf import settings
 
         staff = {e.lower() for e in settings.PLATFORM_VIEWER_EMAILS}
-        return Response({"events": recent_activity(staff)})
+        page, size = _paging(request.query_params)
+        return Response(activity_page(staff, page, size))

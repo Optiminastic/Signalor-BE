@@ -39,14 +39,14 @@ class PlatformActivityTests(TestCase):
         for state in (AnalysisRun.Status.COMPLETE, AnalysisRun.Status.FAILED, AnalysisRun.Status.CRAWLING):
             AnalysisRun.objects.create(organization=self.org, url=self.org.url, status=state)
 
-    def _get(self, email: str = ""):
+    def _get(self, email: str = "", query: str = ""):
         api = APIClient()
         if email:
             token = jwt.encode(
                 {"email": email, "sub": "u", "exp": int(time.time()) + 60}, self.key, algorithm="EdDSA"
             )
             api.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
-        return api.get(URL)
+        return api.get(f"{URL}{query}")
 
     def test_needs_a_login(self):
         self.assertEqual(self._get().status_code, 401)
@@ -67,3 +67,19 @@ class PlatformActivityTests(TestCase):
     def test_staff_accounts_are_left_out(self):
         emails = {e["email"] for e in self._get(VIEWER).json()["events"]}
         self.assertNotIn(VIEWER, emails)
+
+    def test_pages_through_everything_without_repeats(self):
+        for i in range(30):
+            AccountProfile.objects.create(email=f"user{i}@customer.test")
+        first = self._get(VIEWER, "?page=1&page_size=25").json()
+        second = self._get(VIEWER, "?page=2&page_size=25").json()
+        self.assertEqual(first["total"], 35)  # 31 sign-ups, 1 brand, 3 analyses; staff left out
+        self.assertEqual((len(first["events"]), len(second["events"])), (25, 10))
+        self.assertEqual((first["page"], second["page"], first["page_size"]), (1, 2, 25))
+        keys = [(e["kind"], e["at"], e["email"]) for e in first["events"] + second["events"]]
+        self.assertEqual(len(set(keys)), 35)
+        self.assertLessEqual(second["events"][0]["at"], first["events"][-1]["at"])
+
+    def test_odd_page_sizes_fall_back_to_the_default(self):
+        body = self._get(VIEWER, "?page=abc&page_size=7").json()
+        self.assertEqual((body["page"], body["page_size"]), (1, 30))
