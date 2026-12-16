@@ -467,10 +467,36 @@ class CountryAndNumberTests(TestCase):
         row = self.parse("a.com,follow,news,50,40,1,5000,Atlantis,tech,10\n")["rows"][0]
         self.assertEqual(row.get("country", ""), "")
 
-    def test_not_a_number_says_which_cell(self):
-        r = self.parse("a.com,follow,news,50,40,N/A,5000,India,tech,10\n")
+    def test_spam_score_na_imports_without_a_score(self):
+        rows = self.parse(
+            "a.com,follow,news,50,40,N/A,5000,India,tech,10\n"
+            "b.com,follow,news,50,40,na,5000,India,tech,10\n"
+            "c.com,follow,news,50,40,-,5000,India,tech,10\n"
+        )["rows"]
+        self.assertEqual([r["spam_score"] for r in rows], [None, None, None])
+
+    def test_empty_spam_score_is_still_required(self):
+        r = self.parse("a.com,follow,news,50,40,,5000,India,tech,10\n")
         self.assertEqual(r["rows"], [])
-        self.assertEqual(r["errors"][0]["message"], "Spam score is \u201cN/A\u201d. Enter a number (it's required).")
+        self.assertIn("Spam score", r["errors"][0]["message"])
+
+    def test_other_text_in_a_number_cell_says_which_cell(self):
+        r = self.parse("a.com,follow,news,N/A,40,1,5000,India,tech,10\n")
+        self.assertEqual(r["errors"][0]["message"], "DA is \u201cN/A\u201d. Enter a number (it's required).")
+
+    def test_na_spam_score_is_saved_as_unknown(self):
+        from django.contrib.auth import get_user_model
+        from rest_framework.test import APIClient
+
+        from apps.analyzer.models.backlinks import BacklinkProduct, BacklinkProvider
+
+        staff = get_user_model().objects.create_user(username="ops", email="ops@optiminastic.com", password="x" * 12, is_staff=True)
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION=f"AdminToken {issue_token(staff)}")
+        BacklinkProvider.objects.create(slug="acme", display_name="Acme")
+        rows = self.parse("a.com,follow,news,50,40,N/A,5000,India,tech,10\n")["rows"]
+        self.assertEqual(client.post(bulk_url("acme"), {"domains": rows}, format="json").status_code, 201)
+        self.assertIsNone(BacklinkProduct.objects.get().extras["spam_score"])
 
 
 class CountryCodeTests(TestCase):

@@ -317,7 +317,7 @@ def parse(
     lead_time_days: int = 7,
 ) -> dict:
     """Validated domain rows plus row errors. Writes nothing."""
-    from ..serializers import BacklinkDomainRequestSerializer, first_error
+    from ..serializers import SPAM_UNKNOWN, BacklinkDomainRequestSerializer, first_error
 
     grid = read_grid(data, filename)
     header_at = next((i for i, row in enumerate(grid[:10]) if "domain" in _header_map(row).values()), None)
@@ -388,8 +388,10 @@ def parse(
             n = _int(raw)
             if n is not None:
                 payload[field] = n
+            elif field == "spam_score" and raw.lower() in SPAM_UNKNOWN:
+                payload[field] = "N/A"  # not known: saved without a spam score
             elif raw and not not_a_number:
-                not_a_number = f"{NUMBER_LABELS[field]} is \u201c{raw[:20]}\u201d. Enter a number (it's required)."
+                not_a_number = f"{NUMBER_LABELS[field]} is \u201c{raw[:20]}\u201d. Enter a number{' or N/A' if field == 'spam_score' else ''} (it's required)."
         if not_a_number:
             errors.append({"row": line, "domain": values.get("domain", "")[:120], "message": not_a_number})
             continue

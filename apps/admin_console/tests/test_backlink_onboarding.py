@@ -105,7 +105,8 @@ class OnboardingTests(TestCase):
             (row(spam_score=101), "Spam score:"),
             (row(niche_tags=[]), "Niches: Add at least one niche"),
             (row(niche_tags=["  "]), "Niches:"),
-            (row(spam_score=None), "Spam score: Enter a number"),
+            (row(spam_score=""), "Spam score: Enter a number"),  # the form's empty box
+            (row(spam_score="abc"), "Spam score: Enter a number"),
             (row(monthly_traffic=None), "Organic traffic: Enter monthly"),
             ({k: v for k, v in row().items() if k != "spam_score"}, "Spam score:"),
             ({k: v for k, v in row().items() if k != "niche_tags"}, "Niches: Add at least one niche"),
