@@ -16,6 +16,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.utils import timezone
 
+from ..action_sync import display_pillar
 from ..models import AnalysisRun, PlanDeliverable, PlanDeliverableAction, UserAction
 from .overview_kpis import brand_visibility
 
@@ -50,8 +51,10 @@ RESPONSIBILITY = {
 
 def pillar_for(action: UserAction) -> str:
     rec = action.recommendation
-    if rec is not None and (rec.pillar or "").lower() in RECOMMENDATION_PILLAR:
-        return RECOMMENDATION_PILLAR[rec.pillar.lower()]
+    if rec is not None:
+        shown = display_pillar((rec.pillar or "").lower(), rec.finding_code or "")
+        if shown in RECOMMENDATION_PILLAR:
+            return RECOMMENDATION_PILLAR[shown]
     return ACTION_TYPE_PILLAR.get(action.action_type, P.OFF_PAGE)
 
 

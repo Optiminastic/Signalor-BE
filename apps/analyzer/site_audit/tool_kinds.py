@@ -126,6 +126,7 @@ SITEONE_KIND = _patterns(
     (r"description .*duplicity", "description_duplicate"),
     (r"more than \d+ requests|transfer-size budget|large inline SVGs", "heavy_page"),
     (r"HTML structural issues", "html_errors"),
+    (r"without <h1>", "h1_missing"),
     (r"multiple <h1>", "h1_multiple"),
     (r"skipped heading levels", "heading_order"),
     (r"unnamed links/buttons", "accessibility_labels"),

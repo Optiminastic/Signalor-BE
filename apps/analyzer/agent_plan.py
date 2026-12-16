@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 from django.core.cache import cache
 from django.utils import timezone
 
-from .action_sync import PILLAR_GROUP, PILLAR_KIND, materialize_run_actions
+from .action_sync import PILLAR_GROUP, PILLAR_KIND, display_pillar, materialize_run_actions
 from .models import ScheduledAnalysis, UserAction
 
 DAILY_PLAN_SIZE = 5
@@ -68,16 +68,17 @@ def _sort_key(action: UserAction):
     return (0 if is_top else 1, rank_sort, priority)
 
 
-def _action_dict(action: UserAction) -> dict:
+def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> dict:
     rec = action.recommendation
     pillar = rec.pillar if rec else ""
+    shown = display_pillar(pillar, rec.finding_code if rec else "")
     return {
         "action_id": action.id,
         "recommendation_id": rec.id if rec else None,
         "title": action.title,
         "description": action.description,
         "pillar": pillar,
-        "group": PILLAR_GROUP.get(pillar, "On-site"),
+        "group": PILLAR_GROUP.get(shown, "On-site"),
         "priority": rec.priority if rec else "medium",
         "rank": rec.daily_priority_rank if rec else 0,
         "is_top_fix": rec.is_top_fix if rec else False,
@@ -89,8 +90,21 @@ def _action_dict(action: UserAction) -> dict:
             "minutes": rec.estimated_minutes if rec else 0,
         },
         "status": action.status,
-        "kind": PILLAR_KIND.get(pillar, "open"),
+        "kind": PILLAR_KIND.get(shown, "open"),
+        # Part of a deliverable on the brand's Plan (its contracted scope of work).
+        "in_sow": action.id in sow_ids,
     }
+
+
+def sow_action_ids(run) -> frozenset[int]:
+    """Ids of the run's actions linked to a live Plan deliverable."""
+    from .models import PlanDeliverableAction
+
+    return frozenset(
+        PlanDeliverableAction.objects.filter(
+            user_action__analysis_run=run, deliverable__deleted_at__isnull=True
+        ).values_list("user_action_id", flat=True)
+    )
 
 
 def _ai_visibility(run) -> float | None:
@@ -147,9 +161,10 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     # Show the full ranked backlog grouped by display bucket (not just the top N):
     # the Growth Agent is the brand's whole task list for the run, ranked, with the
     # top ``DAILY_PLAN_SIZE`` called out as today's focus.
+    sow_ids = sow_action_ids(run)
     groups: dict[str, list] = {}
     for action in open_actions:
-        d = _action_dict(action)
+        d = _action_dict(action, sow_ids)
         groups.setdefault(d["group"], []).append(d)
 
     # Group display order: Content, On-site, Off-page.
@@ -157,7 +172,7 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     ordered_groups = sorted(groups.items(), key=lambda kv: order.get(kv[0], 9))
 
     top_fix = next(
-        (_action_dict(a) for a in open_actions if a.recommendation and a.recommendation.is_top_fix),
+        (_action_dict(a, sow_ids) for a in open_actions if a.recommendation and a.recommendation.is_top_fix),
         None,
     )
 

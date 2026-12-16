@@ -22,6 +22,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import PlanDeliverable, PlanDeliverableAction, UserAction
+from .services.geo_tasks import CODE_PROMPT_LOST
 
 logger = logging.getLogger("apps")
 
@@ -47,6 +48,19 @@ PILLAR_GROUP = {
     "entity": "Off-page",
     "ai_visibility": "Off-page",
 }
+
+# Findings the analyzer files under an off-page pillar although the work is a page on the
+# brand's own site. "Win the AI query" asks for an answer-first page, so it is Content;
+# "Get mentioned on <domain>" really is third-party and stays Off-page. The stored pillar
+# is left alone (scoring, re-checks and attribution read it); only where the task is
+# shown, and what kind of work it is, follow this.
+ON_SITE_CONTENT_FINDINGS = frozenset({CODE_PROMPT_LOST})
+
+
+def display_pillar(pillar: str, finding_code: str) -> str:
+    """The pillar a task is grouped and typed by: its own, unless it is on-site content work."""
+    return "content" if finding_code in ON_SITE_CONTENT_FINDINGS else pillar
+
 
 # CTA style per pillar: on-page fixes are actionable ("draft"), off-page ones are
 # review/monitor ("open"). Cosmetic — the button drives a task status transition.
@@ -205,7 +219,9 @@ def materialize_run_actions(run, owner_email: str) -> tuple[int, int]:
                 user_email=owner_email,
                 analysis_run=run,
                 recommendation=rec,
-                action_type=PILLAR_ACTION_TYPE.get(rec.pillar, UserAction.ActionType.ADD_STRUCTURE),
+                action_type=PILLAR_ACTION_TYPE.get(
+                    display_pillar(rec.pillar, rec.finding_code), UserAction.ActionType.ADD_STRUCTURE
+                ),
                 title=rec.title[:255],
                 description=rec.description,
                 points_value=rec.xp_reward or 10,

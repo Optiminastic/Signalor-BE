@@ -215,6 +215,28 @@ def fetch_search_volume(keywords: Iterable[str], *, location_code: int = 2840) -
     return out
 
 
+def fetch_keyword_difficulty(keywords: Iterable[str], *, location_code: int = 2840) -> dict[str, int]:
+    """
+    DataForSEO Labs — Bulk Keyword Difficulty (0-100, how hard it is to rank in
+    Google's top 10). Returns ``{keyword_lower: difficulty}`` for terms it scored.
+    """
+    eligible = sorted({k.strip().lower() for k in keywords if is_volume_eligible(k)})
+    if not eligible:
+        return {}
+    out: dict[str, int] = {}
+    for start in range(0, len(eligible), KEYWORD_BATCH_SIZE):
+        batch = eligible[start : start + KEYWORD_BATCH_SIZE]
+        body = _post(
+            "/dataforseo_labs/google/bulk_keyword_difficulty/live",
+            [{"keywords": batch, "location_code": location_code, "language_code": "en"}],
+        )
+        for item in _extract_items(body):
+            term = (item.get("keyword") or "").strip().lower()
+            if term and item.get("keyword_difficulty") is not None:
+                out[term] = int(item["keyword_difficulty"])
+    return out
+
+
 def _normalize_target(domain: str) -> str:
     """Strip scheme, www., trailing slash. DataForSEO Labs expects bare domain."""
     d = (domain or "").strip().lower()

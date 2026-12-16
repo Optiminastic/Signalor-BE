@@ -13,12 +13,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from apps.integrations.services import dataforseo
 
 from .backlink_profile import _cached, _date, _int, bare_domain, get_overview
+
+logger = logging.getLogger("apps")
 
 PAGE_SIZE = 50
 MAX_PAGE = 200  # DataForSEO caps offset; 200 x 50 = 10,000 rows
@@ -344,13 +348,18 @@ MAX_COMPARE = 5  # the brand and up to four competitors
 def authority_bands(domain: str, total: int) -> dict[str, int]:
     """Referring domains per authority band. Four counted calls; 0-20 is the remainder."""
 
+    def count(band: str) -> int:
+        low, high = BANDS[band]
+        return dataforseo.fetch_referring_domain_count(
+            domain, _joined([["rank", ">=", low], ["rank", "<=", high]])
+        )
+
     def fetch() -> dict:
-        out = {}
-        for band, (low, high) in list(BANDS.items())[:-1]:
-            out[band] = dataforseo.fetch_referring_domain_count(
-                domain, _joined([["rank", ">=", low], ["rank", "<=", high]])
-            )
-        return out
+        # The four counts are independent HTTP calls (no database use), so run them
+        # together: the Overview's first load of the day is otherwise ~4x slower.
+        bands = list(BANDS)[:-1]
+        with ThreadPoolExecutor(max_workers=len(bands)) as pool:
+            return dict(zip(bands, pool.map(count, bands), strict=True))
 
     counted, _ = _cached(domain, "bands", fetch)
     return {**counted, "0-20": max(total - sum(counted.values()), 0)}
@@ -383,22 +392,60 @@ def link_gap(brand: str, competitors: list[str], limit: int = 10) -> list[dict]:
     return sorted(rows, key=lambda r: -r["authority"])[:limit]
 
 
+def _bands_or_none(domain: str, total: int) -> dict[str, int] | None:
+    """Authority bands, or None when DataForSEO refuses them (the rest still shows)."""
+    try:
+        return authority_bands(domain, total)
+    except dataforseo.DataForSEOError as exc:
+        logger.warning("backlink compare: authority bands failed for %s: %s", domain, exc)
+        return None
+
+
+def _gap_or_none(brand: str, rivals: list[str]) -> list[dict] | None:
+    """The link gap, or None when the intersection lookup fails."""
+    try:
+        return link_gap(brand, rivals)
+    except dataforseo.DataForSEOError as exc:
+        logger.warning("backlink compare: link gap failed for %s vs %s: %s", brand, rivals, exc)
+        return None
+
+
+def _compare_rows(picked: list[dict]) -> tuple[list[dict], list[str]]:
+    """One row per domain. The brand's own failure fails the request; a competitor
+    that can't be fetched is left out and named, so one bad domain can't hide the page."""
+    rows, skipped = [], []
+    for t in picked:
+        try:
+            overview = get_overview(t["domain"])
+        except dataforseo.DataForSEOError as exc:
+            if t.get("is_brand"):
+                raise
+            logger.warning("backlink compare: overview failed for %s: %s", t["domain"], exc)
+            skipped.append(t["domain"])
+            continue
+        total = overview["summary"]["referring_domains"]
+        rows.append({**t, **overview, "bands": _bands_or_none(t["domain"], total)})
+    return rows, skipped
+
+
 def compare(targets: list[dict]) -> dict:
     """The comparison overview: headline numbers, 12 months, link mix, authority bands
-    for each domain, and the link gap (with our offers) for the brand."""
+    for each domain, and the link gap (with our offers) for the brand. Parts that
+    DataForSEO refuses come back empty and flagged instead of failing the whole page."""
     from .marketplace import offers_for
 
-    picked = targets[:MAX_COMPARE]
-    rows = []
-    for t in picked:
-        overview = get_overview(t["domain"])
-        total = overview["summary"]["referring_domains"]
-        rows.append({**t, **overview, "bands": authority_bands(t["domain"], total)})
-    brand = next((t["domain"] for t in picked if t.get("is_brand")), "")
-    rivals = [t["domain"] for t in picked if not t.get("is_brand")]
-    gap = link_gap(brand, rivals)
-    offers = offers_for([g["domain"] for g in gap])
-    for g in gap:
+    rows, skipped = _compare_rows(targets[:MAX_COMPARE])
+    brand = next((r["domain"] for r in rows if r.get("is_brand")), "")
+    rivals = [r["domain"] for r in rows if not r.get("is_brand")]
+    gap = _gap_or_none(brand, rivals)
+    offers = offers_for([g["domain"] for g in gap or []])
+    for g in gap or []:
         offer = offers.get(g["domain"])
         g["offer"] = {**offer, "ai_cited": False} if offer else None
-    return {"rows": rows, "gap": gap, "gap_targets": rivals}
+    return {
+        "rows": rows,
+        "gap": gap or [],
+        "gap_targets": rivals,
+        "gap_unavailable": gap is None,
+        "unavailable": skipped,
+    }

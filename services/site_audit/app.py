@@ -5,7 +5,7 @@ full audit finishes in about 2 minutes at the default limits (100 pages). The jo
 carries one overall percent (0-100) and the Overview numbers (overview.py).
 
 A JSON-only API for the signalor.ai backend (Docker, see Dockerfile):
-  POST /api/start, GET /api/job/<id>, GET /health
+  POST /api/start, GET /api/job/<id>, POST /api/page-html, GET /health
 Settings come from the environment:
   SITE_AUDIT_HOST / SITE_AUDIT_PORT   where to listen (default 127.0.0.1:8040)
   SITE_AUDIT_RUNS_DIR                 where run files go (default ./runs)
@@ -138,11 +138,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, NOT_FOUND)
         return self._send(200, json.dumps(snapshot(job)).encode())
 
+    def _page_html(self) -> None:
+        """POST /api/page-html {url} -> {"html": ...}: one page's content, for the Page Enhancer."""
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            return self._send(400, b'{"error":"invalid JSON"}')
+        url = (body.get("url") or "").strip()
+        if not url.startswith(("http://", "https://")) or "." not in (urlparse(url).hostname or ""):
+            return self._send(400, b'{"error":"send a full page URL"}')
+        try:
+            html = engines.page_html(url)
+        except Exception:  # noqa: BLE001 - any tool failure is "could not read"
+            return self._send(502, b'{"error":"the page could not be read"}')
+        return self._send(200, json.dumps({"html": html}).encode())
+
     def do_POST(self) -> None:
-        if self.path != "/api/start":
+        if self.path not in ("/api/start", "/api/page-html"):
             return self._send(404, NOT_FOUND)
         if not self._authorized():
             return self._send(401, UNAUTHORIZED)
+        if self.path == "/api/page-html":
+            return self._page_html()
         if MAX_RUNNING and running_count() >= MAX_RUNNING:
             self.send_response(429)
             self.send_header("Retry-After", str(RETRY_AFTER_SEC))

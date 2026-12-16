@@ -3,7 +3,7 @@
 from datetime import timedelta
 from unittest import mock
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -219,3 +219,18 @@ class CreateDeliverableTests(PlanTests):
         self.action("Add Organization schema")
         self.get_plan()  # re-syncs from Actions
         self.assertIn("Hand-planned", [d["title"] for d in self.get_plan()["deliverables"]])
+
+
+class PillarForPromptGapTests(SimpleTestCase):
+    """#11: the Plan tab files a prompt gap under Content, a third-party mention under Off-Page."""
+
+    @staticmethod
+    def _action(pillar, code):
+        rec = Recommendation(pillar=pillar, finding_code=code)
+        return UserAction(recommendation=rec, action_type=UserAction.ActionType.BUILD_BACKLINKS)
+
+    def test_prompt_gap_is_content_even_for_an_old_backlinks_action(self):
+        self.assertEqual(plan.pillar_for(self._action("ai_visibility", "geo_prompt_lost")), "content")
+
+    def test_third_party_mention_is_off_page(self):
+        self.assertEqual(plan.pillar_for(self._action("entity", "geo_citation_gap")), "off_page")

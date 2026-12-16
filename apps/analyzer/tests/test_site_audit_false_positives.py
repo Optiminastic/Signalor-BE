@@ -66,6 +66,41 @@ class H1Tests(SimpleTestCase):
         self.assertTrue(any(code.startswith("sa:librecrawl:") for code in _codes(job)))
 
 
+class OverlappingH1ReportTests(SimpleTestCase):
+    """#09: three tools reporting "no H1" / "many H1s" are two findings, not three or more."""
+
+    def setUp(self):
+        none, many = "https://ltm.com/no-heading", "https://ltm.com/many-headings"
+        job = _job(
+            [
+                {**_page(none), "h1": [], "issues": ["h1_missing"]},
+                _page(many, issues=["h1_multiple"], h1=["a", "b", "c"]),
+            ],
+            [_issue("Missing H1 Tag", [none]), _issue("Multiple H1 Tags", [many])],
+        )
+        job["codoseo"]["checks"]["h1_missing"] = {"severity": "warning", "category": "OnPage"}
+        job["siteone"] = {
+            "status": "done",
+            "findings": [
+                {"aplCode": "h1-none", "status": "WARNING", "text": "5 page(s) without <h1> heading"},
+                {"aplCode": "h1-many", "status": "WARNING", "text": "31 page(s) with multiple <h1>"},
+            ],
+        }
+        self.recs = _codes(job)
+
+    def test_there_is_one_missing_h1_and_one_multiple_h1_finding(self):
+        h1 = {c for c in self.recs if "h1" in c and c != "sa:h1_duplicate"}
+        self.assertEqual(h1, {"sa:h1_missing", "sa:h1_multiple"})
+
+    def test_no_tool_specific_copy_of_either_is_left(self):
+        self.assertFalse([c for c in self.recs if c.startswith(("sa:siteone:", "sa:librecrawl:"))])
+
+    def test_missing_h1_keeps_the_page_with_zero_tags_and_not_the_multi_h1_page(self):
+        text = self.recs["sa:h1_missing"]["description"]
+        self.assertIn("https://ltm.com/no-heading", text)
+        self.assertNotIn("https://ltm.com/many-headings", text)
+
+
 class ImageTests(SimpleTestCase):
     """#02: 406 is our request being refused, not a broken image."""
 

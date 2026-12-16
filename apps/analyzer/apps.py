@@ -56,6 +56,13 @@ class AnalyzerConfig(AppConfig):
                 replace_existing=True,
                 misfire_grace_time=3600,
             )
+            scheduler.add_job(
+                lambda: call_command("write_due_content"),
+                trigger=CronTrigger(minute=15),
+                id="content_calendar_write_due",
+                replace_existing=True,
+                misfire_grace_time=3600,
+            )
             scheduler.start()
             logger.info("Weekly email scheduler started — fires every Friday at 09:00 UTC")
         except Exception:

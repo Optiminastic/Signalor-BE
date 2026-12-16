@@ -12,6 +12,7 @@ import requests
 from django.conf import settings
 
 REQUEST_TIMEOUT_SEC = 30
+PAGE_HTML_TIMEOUT_SEC = 75  # the service gives SiteOne 60 s for one page
 POLL_SEC = 3
 RUN_DEADLINE_SEC = 600  # an audit is ~2 minutes; past this something is stuck
 BUSY_RETRY_LIMIT = 40  # x Retry-After (30 s) = 20 minutes waiting for a free slot
@@ -65,6 +66,21 @@ class SiteAuditClient:
                 raise SiteAuditError(f"Site Audit refused to start ({resp.status_code}): {resp.text[:200]}")
             return resp.json()["id"]
         raise SiteAuditError("Site Audit stayed busy; no free slot to start the audit")
+
+    def page_html(self, url: str) -> str:
+        """One page's content as the audit crawler (SiteOne) reads it, scripts and styles removed."""
+        try:
+            resp = requests.post(
+                f"{self.base_url}/api/page-html",
+                json={"url": url},
+                headers=self._headers(),
+                timeout=PAGE_HTML_TIMEOUT_SEC,
+            )
+        except requests.RequestException as exc:
+            raise SiteAuditError("Site Audit could not be reached") from exc
+        if resp.status_code != 200:
+            raise SiteAuditError(f"Site Audit could not read the page ({resp.status_code})")
+        return resp.json().get("html") or ""
 
     def job(self, job_id: str) -> dict:
         resp = requests.get(
