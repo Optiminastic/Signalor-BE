@@ -145,12 +145,14 @@ from .views import (
 )
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.notifications import NotificationsView
+from .views.platform_activity import PlatformActivityView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 
 app_name = "analyzer"
 
 urlpatterns = [
     path("notifications/", NotificationsView.as_view(), name="notifications"),
+    path("platform/activity/", PlatformActivityView.as_view(), name="platform-activity"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
     path("health/worker/", WorkerHealthView.as_view(), name="worker-health-check"),
     path("tools/domain-rating/", DomainRatingFreeView.as_view(), name="domain-rating-free"),

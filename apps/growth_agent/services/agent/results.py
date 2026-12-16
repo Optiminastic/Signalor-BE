@@ -26,6 +26,7 @@ class ToolKind(StrEnum):
     READ = "read"  # reads the brand's data; changes nothing
     CHECK = "check"  # starts a paid or slow check (ranks, keywords, social)
     PLAN = "plan"  # adds new work to the month plan
+    APP = "app"  # reads the brand's connected apps (Webflow, Notion, ...); chat only
     WEB = "web"  # reads the open web (only when the owner turns on Search)
     DRAFT = "draft"  # writes drafts now (model cost); each still needs the owner's approval to send
     EDIT = "edit"  # changes the owner's existing tasks (skip, restore, move)

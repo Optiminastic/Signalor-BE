@@ -111,7 +111,8 @@ class GrowthTaskSerializer(serializers.ModelSerializer):
 
         action = actions.latest_action(task)
         queued = task.id in self.context.get("queued", set())
-        return is_working(task.status, action.state if action else "", queued)
+        waiting = bool((task.result_payload or {}).get("waiting_for"))
+        return is_working(task.status, action.state if action else "", queued, waiting=waiting)
 
     class Meta:
         model = GrowthTask

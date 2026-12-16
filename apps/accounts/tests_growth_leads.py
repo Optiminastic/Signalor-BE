@@ -24,6 +24,9 @@ VALID = {
     "website": "acme.com",
     "service": "geo",
     "goals": "Show up in ChatGPT answers for our category.",
+    # Filled in over 9 seconds, with the hidden trap field left empty: a person.
+    "elapsed_ms": 9000,
+    "company_url": "",
 }
 
 
@@ -61,7 +64,8 @@ class GrowthLeadCreateTests(TestCase):
         self.assertEqual(GrowthLead.objects.get().goals, "")
 
     def test_rejects_missing_required_fields(self):
-        res = self.client.post(URL, {}, format="json")
+        # A person who sent the form empty (a bot would be dropped before this).
+        res = self.client.post(URL, {"elapsed_ms": 9000}, format="json")
         self.assertEqual(res.status_code, 400)
         for field in ("full_name", "email", "company_name", "website", "service"):
             self.assertIn(field, res.data)
@@ -121,3 +125,52 @@ class HelperTests(TestCase):
     def test_expand_services(self):
         self.assertEqual(expand_services("seo"), ["seo"])
         self.assertEqual(expand_services("all"), ["seo", "geo", "aeo"])
+
+
+@patch("apps.accounts.growth_leads.EmailMessage")
+class GrowthLeadSpamTests(TestCase):
+    """Bots and repeats are dropped quietly; junk is refused with a message."""
+
+    def setUp(self):
+        self.client = APIClient()
+
+    def _post(self, **changes):
+        return self.client.post(URL, {**VALID, **changes}, format="json")
+
+    def test_trap_field_filled_is_dropped_quietly(self, mock_email):
+        res = self._post(company_url="http://spam.test")
+        self.assertEqual(res.status_code, 201)
+        self.assertTrue(res.data["ok"])
+        uuid.UUID(str(res.data["lead_id"]))
+        self.assertFalse(GrowthLead.objects.exists())
+        mock_email.assert_not_called()
+
+    def test_too_fast_or_missing_fill_time_is_dropped_quietly(self, mock_email):
+        self.assertEqual(self._post(elapsed_ms=800).status_code, 201)
+        body = {k: v for k, v in VALID.items() if k != "elapsed_ms"}
+        self.assertEqual(self.client.post(URL, body, format="json").status_code, 201)
+        self.assertFalse(GrowthLead.objects.exists())
+        mock_email.assert_not_called()
+
+    def test_same_email_twice_in_a_day_saves_once(self, mock_email):
+        self.assertEqual(self._post().status_code, 201)
+        self.assertEqual(self._post(email="ADA@acme.com").status_code, 201)
+        self.assertEqual(GrowthLead.objects.count(), 1)
+        mock_email.return_value.send.assert_called_once()
+
+    def test_junk_names_are_refused(self, _):
+        for field, junk in (
+            ("full_name", "7281846350"),
+            ("full_name", "<b>x</b>"),
+            ("company_name", "12345"),
+        ):
+            res = self._post(**{field: junk})
+            self.assertEqual(res.status_code, 400, (field, junk))
+            self.assertIn(field, res.data)
+        self.assertFalse(GrowthLead.objects.exists())
+
+    def test_link_spam_and_html_in_goals_are_refused(self, _):
+        links = "see https://a.test https://b.test https://c.test"
+        self.assertEqual(self._post(goals=links).status_code, 400)
+        self.assertEqual(self._post(goals="<script>x</script>").status_code, 400)
+        self.assertEqual(self._post(goals="our site https://acme.com").status_code, 201)
