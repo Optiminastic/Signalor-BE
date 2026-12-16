@@ -21,7 +21,7 @@ from apps.accounts import credits
 
 logger = logging.getLogger(__name__)
 
-PAGE_SIZE = 25
+PAGE_SIZE = 50
 MAX_PAGE_SIZE = 50
 SORTS = {"authority", "traffic", "price_low", "price_high", "domain"}
 CLOSED_WITHOUT_DELIVERY = {"rejected", "cancelled", "refunded"}

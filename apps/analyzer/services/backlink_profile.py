@@ -56,11 +56,16 @@ def profile_domains(run: AnalysisRun) -> list[dict]:
     return out
 
 
+EMPTY_CACHE_TTL = timedelta(hours=1)
+
+
 def _cached(domain: str, section: str, fetch) -> tuple[object, str]:
-    """(payload, fetched_at ISO) from the cache when fresh, else from ``fetch()``."""
+    """(payload, fetched_at ISO) from the cache when fresh, else from ``fetch()``.
+    An empty answer is kept only an hour, so a brand isn't stuck with it for a day."""
     row = BacklinkProfileCache.objects.filter(domain=domain, section=section).first()
     now = timezone.now()
-    if row and now - row.fetched_at < CACHE_TTL:
+    ttl = CACHE_TTL if (row and row.payload) else EMPTY_CACHE_TTL
+    if row and now - row.fetched_at < ttl:
         return row.payload, row.fetched_at.isoformat()
     payload = fetch()
     BacklinkProfileCache.objects.update_or_create(
