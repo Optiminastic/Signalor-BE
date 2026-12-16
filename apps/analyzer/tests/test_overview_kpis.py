@@ -59,7 +59,7 @@ class FormulaTests(KpiCase):
         self.answer(text="no names here")
         k = self.kpis()
         self.assertEqual(k["ai_visibility"]["value"], 25.0)  # 1 of 4 answers
-        self.assertEqual(k["share_of_voice"]["value"], 25.0)  # brand only: 1 of 4 answers
+        self.assertEqual(k["share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
         self.assertEqual(k["competitive_share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
         self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 cited source on our site / 4 cited sources
         self.assertEqual(k["sentiment"]["value"], 100.0)  # the one naming answer is positive
@@ -76,19 +76,22 @@ class FormulaTests(KpiCase):
         for name in ("ai_visibility", "share_of_voice", "citation_share", "sentiment"):
             self.assertIsNone(k[name]["value"], name)
 
-    def test_share_of_voice_counts_only_the_brand(self):
+    def test_share_of_voice_is_the_brand_among_all_brand_mentions(self):
         Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
         self.answer(text="Brand and Rival", named=True)
         self.answer(text="Rival only")
         k = self.kpis()
-        # Rival's mentions do not change the card: 1 of 2 answers name the brand.
-        self.assertEqual(k["share_of_voice"]["value"], 50.0)
-        self.assertEqual(k["share_of_voice"]["value"], k["ai_visibility"]["value"])
+        # Visibility is 1 of 2 answers. Share of voice is the brand's 1 mention among
+        # 3 (1 brand + 2 rival), the same number the Overview leaderboard shows.
+        self.assertEqual(k["ai_visibility"]["value"], 50.0)
+        self.assertEqual(k["share_of_voice"]["value"], 33.3)
+        self.assertEqual(k["share_of_voice"]["value"], k["competitive_share_of_voice"]["value"])
 
     def test_no_brand_and_no_rival_mentions_leaves_competitive_share_null(self):
         self.answer(text="no names")
         self.assertIsNone(self.kpis()["competitive_share_of_voice"]["value"])
-        self.assertEqual(self.kpis()["share_of_voice"]["value"], 0.0)  # measured: a real zero
+        # Nobody is named, but answers were measured: the card shows a real zero.
+        self.assertEqual(self.kpis()["share_of_voice"]["value"], 0.0)
         self.assertEqual(self.kpis()["ai_visibility"]["value"], 0.0)  # measured: a real zero
 
 
