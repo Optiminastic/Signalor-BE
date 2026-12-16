@@ -27,6 +27,7 @@ from .services import (
     content_drafts,
     content_gaps,
     content_page,
+    content_publish,
     llms_txt,
     page_enhancer,
     page_section_audit,
@@ -98,6 +99,7 @@ def _detail(d: ContentDraft) -> dict:
         "funnel": d.funnel or {},
         "has_faq": bool(d.faq),
         "published_at": d.published_at.isoformat() if d.published_at else None,
+        "cms_edit_url": d.cms_edit_url,
         "author": _author(d),
         "error": d.error,
     }
@@ -579,4 +581,24 @@ class ContentDraftPublishView(APIView):
         draft.published_url = url[:500]
         draft.published_at = timezone.now()
         draft.save(update_fields=["status", "published_url", "published_at", "updated_at"])
+        return Response(_detail(draft))
+
+
+class ContentDraftWordPressView(APIView):
+    """POST runs/s/<slug>/content/drafts/<id>/wordpress/ → send a finished page to the brand's WordPress as a draft."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug, draft_id):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        draft = ContentDraft.objects.filter(pk=draft_id, organization_id=run.organization_id).first()
+        if draft is None:
+            return Response({"detail": "Draft not found."}, status=404)
+        try:
+            content_publish.push_to_wordpress(draft)
+        except content_publish.PushError as exc:
+            return Response({"detail": str(exc)}, status=exc.status)
         return Response(_detail(draft))

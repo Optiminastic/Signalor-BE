@@ -6,6 +6,7 @@ from .draft_views import (
     ContentDraftDetailView,
     ContentDraftListView,
     ContentDraftPublishView,
+    ContentDraftWordPressView,
     ContentDraftWriteView,
     ContentGapDismissView,
     ContentGapDraftView,
@@ -501,6 +502,11 @@ urlpatterns = [
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/publish/",
         ContentDraftPublishView.as_view(),
         name="content-draft-publish",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/wordpress/",
+        ContentDraftWordPressView.as_view(),
+        name="content-draft-wordpress",
     ),
     path("runs/s/<str:slug>/content/gaps/", ContentGapListView.as_view(), name="content-gaps"),
     path(

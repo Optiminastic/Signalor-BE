@@ -47,6 +47,8 @@ class ContentDraft(models.Model):
     search_volume = models.IntegerField(null=True, blank=True)
     keyword_difficulty = models.IntegerField(null=True, blank=True)
     published_url = models.URLField(max_length=500, blank=True, default="")
+    # Where the page was sent as a draft in the brand's CMS (WordPress edit screen).
+    cms_edit_url = models.URLField(max_length=500, blank=True, default="")
     published_at = models.DateTimeField(null=True, blank=True)
     title = models.CharField(max_length=300, blank=True, default="")
     meta_description = models.CharField(max_length=300, blank=True, default="")
