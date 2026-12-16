@@ -47,7 +47,7 @@ from .crawl import (  # noqa: F401
     SitemapAuditPage,
     TechnicalCheck,
 )
-from .drafts import ContentDraft, ContentGap, ContentPageAudit  # noqa: F401
+from .drafts import ArticleTemplate, ContentDraft, ContentGap, ContentPageAudit  # noqa: F401
 from .infra import (  # noqa: F401
     ChatMessage,
     LLMResponseCache,
@@ -114,6 +114,7 @@ __all__ = [
     "CitationOutreach",
     "DomainCategory",
     "Competitor",
+    "ArticleTemplate",
     "ContentDraft",
     "ContentGap",
     "ContentPageAudit",

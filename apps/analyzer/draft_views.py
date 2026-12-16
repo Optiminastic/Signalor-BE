@@ -21,8 +21,9 @@ from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
 from .access import accessible_org_ids, writable_org_ids
 from .agent_plan import sow_action_ids
-from .models import AnalysisRun, ContentDraft, ContentGap, UserAction
+from .models import AnalysisRun, ArticleTemplate, ContentDraft, ContentGap, UserAction
 from .services import (
+    article_settings,
     content_calendar,
     content_drafts,
     content_gaps,
@@ -82,6 +83,10 @@ def _summary(d: ContentDraft, sow_ids: frozenset[int] = frozenset()) -> dict:
         "keyword_difficulty": d.keyword_difficulty,
         "funnel": d.funnel or {},
         "published_url": d.published_url,
+        "language": d.language or "en",
+        "template_id": d.template_id,
+        "translation_of": d.translation_of_id,
+        "is_article": bool(d.settings),
         "created_at": d.created_at.isoformat(),
         "updated_at": d.updated_at.isoformat(),
     }
@@ -100,6 +105,11 @@ def _detail(d: ContentDraft) -> dict:
         "published_at": d.published_at.isoformat() if d.published_at else None,
         "author": _author(d),
         "error": d.error,
+        "settings": d.settings or {},
+        "extras": d.extras or {},
+        "translations": [
+            {"id": t.id, "language": t.language, "status": t.status} for t in d.translations.all()
+        ],
     }
 
 
@@ -108,6 +118,41 @@ def _author(d: ContentDraft) -> dict | None:
     profile = BrandProfile.objects.filter(organization_id=d.organization_id).only("author").first()
     author = (profile.author if profile else None) or {}
     return {"name": author["name"], "bio": author.get("bio", "")} if author.get("name") else None
+
+
+def _article_setup(run, data) -> tuple[dict, Response | None]:
+    """Template and settings for an article ({} keeps the plain Content page draft).
+
+    The template's settings, then any changes for this one article, validated and
+    copied onto the draft so later template edits don't change it."""
+    template_id, raw = data.get("template_id"), data.get("settings")
+    if template_id in (None, "") and raw is None:
+        return {}, None
+    template = None
+    if template_id not in (None, ""):
+        try:
+            template = ArticleTemplate.objects.filter(
+                pk=int(template_id), organization_id=run.organization_id
+            ).first()
+        except (TypeError, ValueError):
+            template = None
+        if template is None:
+            return {}, Response({"detail": "Template not found for this brand."}, status=404)
+    if raw is not None and not isinstance(raw, dict):
+        return {}, Response({"detail": "Settings must be an object.", "code": "bad_settings"}, status=400)
+    try:
+        settings = article_settings.parse_settings(
+            article_settings.merge(template.settings if template else {}, raw or {})
+        )
+    except article_settings.SettingsError as exc:
+        return {}, Response({"detail": str(exc), "code": "bad_settings"}, status=400)
+    keyword = " ".join(str(data.get("keyword") or "").split())[:200]
+    return {
+        "template": template,
+        "settings": settings.model_dump(),
+        "language": settings.content.language,
+        "keyword": keyword,
+    }, None
 
 
 class ContentDraftListView(APIView):
@@ -158,12 +203,16 @@ class ContentDraftListView(APIView):
             if not topic:
                 return Response({"detail": "Give an action_id or a topic."}, status=400)
 
+        setup, err = _article_setup(run, request.data)
+        if err:
+            return err
         draft = ContentDraft.objects.create(
             organization_id=run.organization_id,
             analysis_run=run,
             action=action,
             topic=topic,
             created_by=email,
+            **setup,
         )
         content_drafts.start_generation(draft.id)
         return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)

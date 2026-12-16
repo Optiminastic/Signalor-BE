@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .agent_views import AgentPlanRefreshView, AgentPlanView
+from .article_views import ArticleTemplateDetailView, ArticleTemplateListView
 from .draft_views import (
     ContentCalendarView,
     ContentDraftDetailView,
@@ -517,6 +518,14 @@ urlpatterns = [
         "runs/s/<str:slug>/content/gaps/<int:gap_id>/draft/",
         ContentGapDraftView.as_view(),
         name="content-gap-draft",
+    ),
+    path(
+        "runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"
+    ),
+    path(
+        "runs/s/<str:slug>/content/templates/<int:template_id>/",
+        ArticleTemplateDetailView.as_view(),
+        name="content-template-detail",
     ),
     path("runs/s/<str:slug>/content/drafts/", ContentDraftListView.as_view(), name="content-drafts"),
     path(

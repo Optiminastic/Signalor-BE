@@ -153,8 +153,11 @@ def grounded_knowledge(org, knowledge: str) -> str:
 
 
 def generate_draft(draft_id: int) -> None:
-    draft = ContentDraft.objects.select_related("organization").get(pk=draft_id)
+    draft = ContentDraft.objects.select_related("organization", "translation_of").get(pk=draft_id)
     org = draft.organization
+    if draft.settings or draft.translation_of_id:
+        _generate_article(draft)
+        return
     try:
         knowledge = grounded_knowledge(org, brand_facts(org, draft.topic, KNOWLEDGE_CHARS))
         brand_name = display_name(org)
@@ -192,6 +195,17 @@ def generate_draft(draft_id: int) -> None:
     except Exception:  # noqa: BLE001 - a failed draft must say so, not stay "generating"
         logger.exception("content draft %s failed", draft_id)
         _fail(draft, "Writing the draft failed. Try again.")
+
+
+def _generate_article(draft: ContentDraft) -> None:
+    """An article written from a template, or a translation of one (services.article_jobs)."""
+    from . import article_jobs  # it imports helpers from this module
+
+    try:
+        article_jobs.generate(draft)
+    except Exception:  # noqa: BLE001 - a failed article must say so, not stay "generating"
+        logger.exception("article %s failed", draft.pk)
+        _fail(draft, "Writing the article failed. Try again.")
 
 
 def _set_keyword(draft: ContentDraft, primary: str) -> None:
