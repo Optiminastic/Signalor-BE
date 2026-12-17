@@ -9,11 +9,13 @@ from .draft_views import (
     ContentDraftDetailView,
     ContentDraftListView,
     ContentDraftPublishView,
+    ContentDraftWordPressView,
     ContentDraftWriteView,
     ContentGapDismissView,
     ContentGapDraftView,
     ContentGapListView,
     ContentGapRefreshView,
+    ContentWireframeView,
     LlmsTxtDraftView,
     PageEnhanceView,
     PageSectionPagesView,
@@ -497,6 +499,7 @@ urlpatterns = [
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
     path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
     path("runs/s/<str:slug>/content/sections/", PageSectionsView.as_view(), name="content-sections"),
+    path("runs/s/<str:slug>/content/wireframe/", ContentWireframeView.as_view(), name="content-wireframe"),
     path(
         "runs/s/<str:slug>/content/sections/pages/",
         PageSectionPagesView.as_view(),
@@ -523,6 +526,11 @@ urlpatterns = [
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/publish/",
         ContentDraftPublishView.as_view(),
         name="content-draft-publish",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/wordpress/",
+        ContentDraftWordPressView.as_view(),
+        name="content-draft-wordpress",
     ),
     path("runs/s/<str:slug>/content/gaps/", ContentGapListView.as_view(), name="content-gaps"),
     path(

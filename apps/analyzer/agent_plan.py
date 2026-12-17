@@ -14,6 +14,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 from django.core.cache import cache
+from django.db.models import Q
 from django.utils import timezone
 
 from .action_sync import PILLAR_GROUP, PILLAR_KIND, display_pillar, materialize_run_actions
@@ -51,6 +52,9 @@ def mark_refreshed(run) -> None:
 _PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
 _OPEN_STATUSES = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
 _DONE_STATUSES = (UserAction.ActionStatus.COMPLETED, UserAction.ActionStatus.VERIFIED)
+
+# Site audit findings about the page heading, e.g. sa:h1_missing, sa:h1_multiple.
+H1_FINDING_PREFIX = "sa:h1_"
 
 
 def _sort_key(action: UserAction):
@@ -131,6 +135,17 @@ def _brief(run) -> dict:
     }
 
 
+def first_wins(run) -> dict:
+    """What the brand has finished so far that First 3 Wins cannot see for itself.
+
+    ``h1_or_schema_fixed``: one H1 or schema action is done (completed or verified).
+    """
+    fixed = UserAction.objects.filter(analysis_run=run, status__in=_DONE_STATUSES).filter(
+        Q(recommendation__pillar="schema") | Q(recommendation__finding_code__startswith=H1_FINDING_PREFIX)
+    )
+    return {"h1_or_schema_fixed": fixed.exists()}
+
+
 def actions_ready(run) -> bool:
     """True once the run's Actions exist (old runs and old mode: always)."""
     from .models import PipelineJob
@@ -183,6 +198,7 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
         "brief": _brief(run),
         "top_fix": top_fix,
         "groups": [{"pillar": name, "actions": items} for name, items in ordered_groups],
+        "wins": first_wins(run),
         "counts": {
             "today": min(DAILY_PLAN_SIZE, len(open_actions)),
             "backlog": len(open_actions),
