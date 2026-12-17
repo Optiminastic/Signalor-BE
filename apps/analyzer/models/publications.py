@@ -15,6 +15,7 @@ class ArticlePublication(models.Model):
         WIX = "wix", "Wix"
         HUBSPOT = "hubspot", "HubSpot"
         GHOST = "ghost", "Ghost"
+        WEBHOOK = "webhook", "Webhook"
 
     class Mode(models.TextChoices):
         DRAFT = "draft", "Draft"

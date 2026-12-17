@@ -72,6 +72,7 @@ KEYED = (
     ("wix", "Wix", False),
     ("hubspot", "HubSpot", True),
     ("ghost", "Ghost", True),
+    ("webhook", "Webhook", False),
 )
 
 

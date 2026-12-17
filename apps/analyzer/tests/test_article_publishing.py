@@ -172,6 +172,7 @@ class AccessTests(Base):
                 "wix": False,
                 "hubspot": False,
                 "ghost": False,
+                "webhook": False,
             },
         )
         self.send(platform="wordpress")

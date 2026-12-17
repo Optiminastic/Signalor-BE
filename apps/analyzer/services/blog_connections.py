@@ -1,5 +1,5 @@
 """Connect a blog for Content articles with the owner's own key: Webflow, Wix,
-HubSpot or Ghost.
+HubSpot or Ghost; or the owner's own webhook (we make its signing secret).
 
 The key is checked with the platform first (network, outside any transaction),
 then stored encrypted; only its last 4 characters are ever shown. When the
@@ -10,17 +10,18 @@ picked, the choices are returned for the owner to pick from.
 from __future__ import annotations
 
 import re
+import secrets
 from dataclasses import asdict, dataclass
 from urllib.parse import urlparse
 
 from django.db import transaction
 
 from apps.integrations.models import Integration
-from apps.integrations.services import ghost_admin, hubspot_blog, webflow_cms, wix_blog
+from apps.integrations.services import article_webhook, ghost_admin, hubspot_blog, webflow_cms, wix_blog
 from apps.integrations.services.publish_errors import AccessRefused, PublishFailed, PublishUncertain
 
 from .article_publishing import KEYED
-from .article_senders_blogs import ghost_site
+from .article_senders_blogs import ghost_site, public_http
 
 LABELS = {platform: label for platform, label, _ in KEYED}
 KEY_MAX = 500
@@ -31,6 +32,7 @@ NEEDS = {
     "wix": "a Wix API key with Manage Blog and Manage Ricos Documents permissions",
     "hubspot": "a HubSpot service key with the blog post scopes",
     "ghost": "the Admin API key of a Ghost custom integration",
+    "webhook": "an https address that answers the test request with a 2xx status",
 }
 
 
@@ -98,26 +100,35 @@ def _ghost(req: ConnectRequest) -> dict:
     return {"admin_url": site.admin_url, "name": title or urlparse(site.admin_url).netloc}
 
 
-CHECKS = {"webflow": _webflow, "wix": _wix, "hubspot": _hubspot, "ghost": _ghost}
+def _webhook(req: ConnectRequest) -> dict:
+    url = req.site.strip()
+    article_webhook.ping(public_http(url), url, req.key)
+    return {"url": url, "name": urlparse(url).netloc}
+
+
+CHECKS = {"webflow": _webflow, "wix": _wix, "hubspot": _hubspot, "ghost": _ghost, "webhook": _webhook}
 
 
 def _checked(req: ConnectRequest) -> dict:
     label = LABELS[req.platform]
     try:
         return CHECKS[req.platform](req)
-    except AccessRefused as exc:
-        raise ConnectError(f"{label} didn't accept that key. It needs {NEEDS[req.platform]}.") from exc
-    except PublishFailed as exc:
-        raise ConnectError(str(exc)) from exc
     except PublishUncertain as exc:
         raise ConnectError(f"{label} didn't answer in time. Try again.", 502) from exc
+    except PublishFailed as exc:
+        if req.platform == "webhook":
+            raise ConnectError(f"The test request failed: {exc} It must answer with a 2xx status.") from exc
+        if isinstance(exc, AccessRefused):
+            raise ConnectError(f"{label} didn't accept that key. It needs {NEEDS[req.platform]}.") from exc
+        raise ConnectError(str(exc)) from exc
 
 
 def connect(org, req: ConnectRequest) -> dict:
     """Check the key with the platform, then store it; returns the saved details shown to the owner."""
     if req.platform not in CHECKS:
-        raise ConnectError("Pick Webflow, Wix, HubSpot or Ghost.")
-    key = req.key.strip()
+        raise ConnectError("Pick Webflow, Wix, HubSpot, Ghost or a webhook.")
+    # A webhook's key is its signing secret, made here and shown once.
+    key = secrets.token_urlsafe(32) if req.platform == "webhook" else req.key.strip()
     if not key or len(key) > KEY_MAX:
         raise ConnectError(f"Paste {NEEDS[req.platform]}.")
     meta = _checked(ConnectRequest(req.platform, key, req.site.strip(), req.choice.strip()))
@@ -129,7 +140,10 @@ def connect(org, req: ConnectRequest) -> dict:
         account.is_active = True
         account.metadata = {**meta, "key_hint": key[-HINT_LENGTH:]}
         account.save()
-    return {"platform": req.platform, "name": meta.get("name", ""), "key_hint": key[-HINT_LENGTH:]}
+    saved = {"platform": req.platform, "name": meta.get("name", ""), "key_hint": key[-HINT_LENGTH:]}
+    if req.platform == "webhook":
+        saved["secret"] = key  # shown once, to check the signature
+    return saved
 
 
 def disconnect(org, platform: str) -> bool:

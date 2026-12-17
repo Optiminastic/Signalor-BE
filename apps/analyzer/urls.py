@@ -26,6 +26,7 @@ from .enhancer_views import (
     EnhancementDetailView,
     EnhancementListView,
 )
+from .export_views import ArticleExportView
 from .publish_views import DraftPublishView, PublicationCheckView, PublicationListView, PublishTargetsView
 from .sow_views import MasterSowView
 from .views import (
@@ -540,6 +541,11 @@ urlpatterns = [
         name="content-gap-draft",
     ),
     path("runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"),
+    path(
+        "runs/s/<str:slug>/content/export/",
+        ArticleExportView.as_view(),
+        name="content-article-export",
+    ),
     path(
         "runs/s/<str:slug>/content/publish/connect/",
         BlogConnectView.as_view(),

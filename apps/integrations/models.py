@@ -54,6 +54,9 @@ class Integration(models.Model):
         WIX = "wix", "Wix"
         HUBSPOT = "hubspot", "HubSpot"
         GHOST = "ghost", "Ghost"
+        # The owner's own endpoint for Content articles: the address in metadata,
+        # the signing secret (made by us) in access_token_encrypted.
+        WEBHOOK = "webhook", "Webhook"
 
     organization = models.ForeignKey(
         "organizations.Organization",

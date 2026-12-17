@@ -5,6 +5,7 @@ Run: python manage.py test apps.analyzer.tests.test_blog_publishing --settings=c
 
 from datetime import UTC, timedelta
 from unittest import mock
+from xml.etree import ElementTree
 
 import jwt
 import requests
@@ -15,6 +16,7 @@ from rest_framework.test import APIClient
 from apps.analyzer.models import AnalysisRun, ArticlePublication, ContentDraft
 from apps.analyzer.services import article_publishing
 from apps.integrations.models import Integration
+from apps.integrations.services import article_webhook
 from apps.organizations.models import Organization
 
 OWNER, STRANGER = "owner@example.test", "stranger@example.test"
@@ -235,7 +237,7 @@ class ConnectTests(Base):
     def test_disconnect_and_the_target_list(self):
         self.account("hubspot", blog_id="77", name="News")
         targets = {t["platform"]: t for t in article_publishing.targets(self.org)}
-        self.assertEqual(len(targets), 7)
+        self.assertEqual(len(targets), 8)
         self.assertTrue(targets["hubspot"]["connected"])
         self.assertFalse(targets["webflow"]["can_schedule"] or targets["wix"]["can_schedule"])
         res = self.client.delete(f"{self.base}publish/connect/hubspot/?email={OWNER}")
@@ -438,3 +440,91 @@ class GhostSendTests(Base):
         self.assertEqual(sent["status"], "scheduled")
         self.assertTrue(sent["published_at"].startswith(when.astimezone(UTC).strftime("%Y-%m-%dT%H:%M")))
         self.assertEqual(pub.status, "done")
+
+
+class WebhookTests(Base):
+    def connect_hook(self, http, url="https://hooks.bandra.example/signalor"):
+        with (
+            mock.patch("apps.analyzer.services.article_senders_blogs.validate_public_url"),
+            mock.patch("apps.analyzer.services.article_senders_blogs.guarded_session", return_value=http),
+        ):
+            return self.client.post(
+                f"{self.base}publish/connect/",
+                {"email": OWNER, "platform": "webhook", "site": url},
+                format="json",
+            )
+
+    def test_connect_pings_and_shows_the_secret_once(self):
+        http = FakeHttp([("post", "hooks.bandra.example", resp(200, {}))])
+        res = self.connect_hook(http)
+        self.assertEqual(res.status_code, 200)
+        secret = res.json()["secret"]
+        acc = Integration.objects.get(provider="webhook")
+        self.assertEqual(acc.get_access_token(), secret)
+        self.assertNotIn(secret, str(acc.metadata))
+        _, _, kwargs = http.calls[0]
+        self.assertFalse(kwargs["allow_redirects"])
+        stamp = kwargs["headers"]["X-Signalor-Signature"].split(",")[0].removeprefix("t=")
+        expected = article_webhook.signature(secret, int(stamp), kwargs["data"])
+        self.assertEqual(kwargs["headers"]["X-Signalor-Signature"], expected)
+        targets = self.client.get(f"{self.base}publish/targets/", {"email": OWNER}).json()["targets"]
+        self.assertNotIn(secret, str(targets))
+
+    def test_a_failing_or_plain_http_address_is_refused(self):
+        res = self.connect_hook(FakeHttp([("post", "hooks", resp(500, {"error": "boom"}))]))
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("2xx", res.json()["detail"])
+        res = self.connect_hook(FakeHttp([]), url="http://hooks.bandra.example/x")
+        self.assertIn("https", res.json()["detail"])
+        self.assertFalse(Integration.objects.filter(provider="webhook").exists())
+
+    def test_send_carries_the_article_and_records_the_answer(self):
+        self.account("webhook", url="https://hooks.bandra.example/signalor", name="hooks")
+        answer = {
+            "id": "cms-42",
+            "url": "https://bandra.example/journal/private-dining",
+            "edit_url": "javascript:x",
+        }
+        http = FakeHttp([("post", "hooks.bandra.example", resp(200, answer))])
+        with (
+            mock.patch("apps.analyzer.services.article_senders_blogs.validate_public_url"),
+            mock.patch("apps.analyzer.services.article_senders_blogs.guarded_session", return_value=http),
+        ):
+            pub = self.send("webhook", "live", FakeHttp([]), "article_webhook")
+        self.assertEqual(
+            (pub.status, pub.external_id, pub.url, pub.edit_url),
+            ("done", "cms-42", "https://bandra.example/journal/private-dining", ""),
+        )
+        sent = __import__("json").loads(http.calls[0][2]["data"])
+        self.assertEqual(
+            (sent["event"], sent["article_id"], sent["mode"]), ("article.publish", self.draft.id, "live")
+        )
+        self.assertIn("<h2", sent["html"])
+
+
+class ExportTests(Base):
+    def test_file_has_finished_articles_as_drafts(self):
+        writing = ContentDraft.objects.create(
+            organization=self.org, topic="x", settings={}, status="generating"
+        )
+        self.draft.markdown = "## Menu\n\nUse ]]> carefully & well.\n"
+        self.draft.save()
+        res = self.client.get(
+            f"{self.base}export/", {"email": OWNER, "ids": f"{self.draft.id},{writing.id},abc"}
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()
+        self.assertEqual((data["count"], data["filename"]), (1, "bandra-house-articles.xml"))
+        root = ElementTree.fromstring(data["content"])
+        ns = {"wp": "http://wordpress.org/export/1.2/", "content": "http://purl.org/rss/1.0/modules/content/"}
+        items = root.findall("./channel/item")
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].findtext("wp:status", namespaces=ns), "draft")
+        self.assertEqual(items[0].findtext("wp:post_name", namespaces=ns), "private-dining-in-bandra")
+        self.assertIn("Use ]]&gt; carefully", items[0].findtext("content:encoded", namespaces=ns))
+
+    def test_nothing_finished_and_other_brands(self):
+        res = self.client.get(f"{self.base}export/", {"email": OWNER, "ids": "999999"})
+        self.assertEqual(res.status_code, 400)
+        res = self.client.get(f"{self.base}export/", {"email": STRANGER, "ids": str(self.draft.id)})
+        self.assertEqual(res.status_code, 404)

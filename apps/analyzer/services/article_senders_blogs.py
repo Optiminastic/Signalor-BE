@@ -1,5 +1,5 @@
 """The platform half of publishing for blogs connected with the owner's own key:
-Webflow, Wix, HubSpot and Ghost.
+Webflow, Wix, HubSpot and Ghost, and the owner's own webhook.
 
 Same contract as article_senders: called with a claimed publication, raises
 PublishFailed (nothing new made) or PublishUncertain (a post may exist). A create
@@ -9,7 +9,9 @@ remembered as soon as it exists, so a later failed step never leads to a duplica
 
 from __future__ import annotations
 
-from apps.integrations.services import ghost_admin, hubspot_blog, webflow_cms, wix_blog
+from django.utils import timezone
+
+from apps.integrations.services import article_webhook, ghost_admin, hubspot_blog, webflow_cms, wix_blog
 from apps.integrations.services.publish_errors import PublishFailed, PublishUncertain
 
 from ..models import ArticlePublication
@@ -141,4 +143,45 @@ def ghost(pub: ArticlePublication) -> None:
     mark_done(pub, external_id=post_id, url=url, edit_url=ghost_admin.edit_url(site, post_id))
 
 
-SENDERS = {"webflow": webflow, "wix": wix, "hubspot": hubspot, "ghost": ghost}
+def public_http(url: str):
+    """A guarded session for the owner's own address, after checking it's public https."""
+    if not url.startswith("https://"):
+        raise PublishFailed("Use an https:// address.")
+    try:
+        validate_public_url(url)
+    except SSRFValidationError as exc:
+        raise PublishFailed("That address isn't a public website.") from exc
+    return guarded_session()
+
+
+def webhook_payload(pub: ArticlePublication) -> dict:
+    draft, before = pub.draft, previous(pub)
+    return {
+        "event": "article.publish",
+        "delivery_id": pub.pk,
+        "article_id": draft.pk,
+        "previous_id": before.external_id if before else "",
+        "mode": pub.mode,
+        "title": draft.title,
+        "slug": pub.slug,
+        "meta_description": draft.meta_description,
+        "language": draft.language,
+        "html": markdown_to_html(draft.markdown),
+        "markdown": draft.markdown,
+        "sent_at": timezone.now().isoformat(),
+    }
+
+
+def webhook(pub: ArticlePublication) -> None:
+    _, secret, meta = _account(pub, "Your webhook")
+    url = str(meta.get("url", ""))
+    answer = article_webhook.post(public_http(url), url, secret, webhook_payload(pub))
+    external = str(answer.get("id") or f"signalor-{pub.draft_id}")[:120]
+    live_url = str(answer.get("url") or "") if pub.mode == Pub.Mode.LIVE else ""
+    if not live_url.startswith("https://"):
+        live_url = ""  # only a real web address is shown and checked
+    edit = str(answer.get("edit_url") or "")
+    mark_done(pub, external_id=external, url=live_url, edit_url=edit if edit.startswith("https://") else "")
+
+
+SENDERS = {"webflow": webflow, "wix": wix, "hubspot": hubspot, "ghost": ghost, "webhook": webhook}
