@@ -24,8 +24,8 @@ from .backlink_profile import _cached, _date, _int, bare_domain, get_overview
 
 logger = logging.getLogger("apps")
 
-PAGE_SIZE = 25
-MAX_PAGE = 400  # DataForSEO caps offset; 400 x 25 = 10,000 rows
+PAGE_SIZE = 50
+MAX_PAGE = 200  # DataForSEO caps offset; 200 x 50 = 10,000 rows
 SECTIONS = ("backlinks", "anchors", "domains", "pages")
 SORTS: dict[str, dict[str, str]] = {
     "backlinks": {
