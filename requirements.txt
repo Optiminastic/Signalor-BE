@@ -111,3 +111,6 @@ concurrent-log-handler>=0.9,<1
 # LLM observability: per-call traces, tokens and exact OpenRouter cost.
 # Optional at runtime — pipeline/observability.py no-ops without LANGFUSE_* keys.
 langfuse==4.14.1
+
+# Page Enhancer: pre-launch Excel wireframes are read and written in place.
+openpyxl==3.1.5

@@ -179,3 +179,50 @@ class PromptGapGroupTests(TestCase):
         self._by_title()
         action = UserAction.objects.get(recommendation=self.win)
         self.assertEqual(action.action_type, UserAction.ActionType.ADD_STRUCTURE)
+
+
+class FirstWinsSignalTests(TestCase):
+    """#17: the plan says whether the brand has finished one H1 or schema fix (First 3 Wins)."""
+
+    def setUp(self):
+        org = Organization.objects.create(name="Acme", url="https://acme.example", owner_email=OWNER)
+        self.run = AnalysisRun.objects.create(
+            organization=org,
+            url="https://acme.example",
+            email=OWNER,
+            run_type="single_page",
+            status="complete",
+        )
+        self.url = reverse("analyzer:agent-plan", args=[self.run.slug])
+
+    def _rec(self, pillar, code, title):
+        return Recommendation.objects.create(
+            analysis_run=self.run, pillar=pillar, category=pillar, finding_code=code, priority="high",
+            title=title, description="d", action="a", xp_reward=20,
+        )  # fmt: skip
+
+    def _wins(self, rec=None, status=None):
+        self.client.get(self.url, {"email": OWNER})  # materialize the actions
+        if rec is not None:
+            UserAction.objects.filter(recommendation=rec).update(status=status)
+        return self.client.get(self.url, {"email": OWNER}).json()["wins"]
+
+    def test_nothing_done_is_not_a_win(self):
+        self._rec("content", "sa:h1_missing", "Some pages have no main heading")
+        self.assertEqual(self._wins(), {"h1_or_schema_fixed": False})
+
+    def test_a_finished_h1_fix_is_a_win(self):
+        rec = self._rec("content", "sa:h1_missing", "Some pages have no main heading")
+        self.assertTrue(self._wins(rec, UserAction.ActionStatus.COMPLETED)["h1_or_schema_fixed"])
+
+    def test_a_finished_schema_fix_is_a_win(self):
+        rec = self._rec("schema", "sa:no_structured_data", "Add structured data")
+        self.assertTrue(self._wins(rec, UserAction.ActionStatus.VERIFIED)["h1_or_schema_fixed"])
+
+    def test_another_kind_of_fix_is_not_a_win(self):
+        rec = self._rec("content", "sa:thin_content", "Some pages have very little text")
+        self.assertFalse(self._wins(rec, UserAction.ActionStatus.COMPLETED)["h1_or_schema_fixed"])
+
+    def test_an_h1_action_still_open_is_not_a_win(self):
+        rec = self._rec("content", "sa:h1_multiple", "Some pages have more than one main heading")
+        self.assertFalse(self._wins(rec, UserAction.ActionStatus.IN_PROGRESS)["h1_or_schema_fixed"])

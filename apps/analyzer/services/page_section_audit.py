@@ -218,7 +218,7 @@ def page_score(sections: list[dict]) -> int:
     return round(100 * sum(s["targets_present"] for s in sections) / total)
 
 
-def _context(run: AnalysisRun, url: str, title: str) -> dict:
+def page_context(run: AnalysisRun, url: str, title: str) -> dict:
     org = run.organization
     own = _path(url)
     links: dict[str, str] = {}
@@ -237,7 +237,7 @@ def _context(run: AnalysisRun, url: str, title: str) -> dict:
     }
 
 
-def _check(results: list[dict], context: dict, sections: list[Section]) -> tuple[bool, list[str]]:
+def check_results(results: list[dict], context: dict, sections: list[Section]) -> tuple[bool, list[str]]:
     proposed = [e["proposed"] for s in results for e in s["edits"]]
     if not proposed:
         return True, []
@@ -306,13 +306,13 @@ def audit_page(run: AnalysisRun, url: str) -> dict:
     title, sections = parse_sections(page_html(run, url))
     if not sections:
         raise page_enhancer.PageEnhancerError("Couldn't find any readable content on this page.")
-    context = _context(run, url, title)
+    context = page_context(run, url, title)
     with _scan_trace(run, url):
         return _write_and_save(run, url, (title, sections, context))
 
 
-def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
-    title, sections, context = page
+def plan_results(run: AnalysisRun, context: dict, sections: list[Section]) -> list[dict]:
+    """Ask the writer for each section's rewrites and keep only those that pass every rule."""
     plan = ask_structured(
         build_prompt(context, sections),
         SectionsPlan,
@@ -330,8 +330,13 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "page_text": " ".join(s.text for s in sections),
         "phrase_uses": {},
     }
-    results = [_section_result(s, plans.get(s.index), rules) for s in sections]
-    passed, issues = _check(results, context, sections)
+    return [_section_result(s, plans.get(s.index), rules) for s in sections]
+
+
+def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
+    title, sections, context = page
+    results = plan_results(run, context, sections)
+    passed, issues = check_results(results, context, sections)
     result = {
         "url": url,
         "title": title,
