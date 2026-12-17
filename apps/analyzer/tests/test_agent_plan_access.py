@@ -10,7 +10,7 @@ Run: python manage.py test apps.analyzer.tests.test_agent_plan_access --settings
 from types import SimpleNamespace
 from unittest import mock
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.analyzer.models import AnalysisRun
@@ -41,3 +41,15 @@ class AgentPlanAccessTests(TestCase):
 
     def test_stranger_gets_404(self):
         self.assertEqual(self.plan(STRANGER).status_code, 404)
+
+
+class FirstPageTests(SimpleTestCase):
+    def test_the_first_real_page_is_used(self):
+        from apps.analyzer.agent_plan import _first_page
+
+        rec = mock.Mock(
+            affected_pages=["not a url", {"url": "https://brand.example/a"}, "https://brand.example/b"]
+        )
+        self.assertEqual(_first_page(rec), "https://brand.example/a")
+        self.assertEqual(_first_page(None), "")
+        self.assertEqual(_first_page(mock.Mock(affected_pages=None)), "")

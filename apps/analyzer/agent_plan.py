@@ -97,7 +97,18 @@ def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> d
         "kind": PILLAR_KIND.get(shown, "open"),
         # Part of a deliverable on the brand's Plan (its contracted scope of work).
         "in_sow": action.id in sow_ids,
+        # The first page the finding was seen on, so "Open Page Enhancer" can open it.
+        "page_url": _first_page(rec),
     }
+
+
+def _first_page(rec) -> str:
+    pages = rec.affected_pages if rec and isinstance(rec.affected_pages, list) else []
+    for page in pages:
+        url = page.get("url") if isinstance(page, dict) else page
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            return url[:500]
+    return ""
 
 
 def sow_action_ids(run) -> frozenset[int]:
