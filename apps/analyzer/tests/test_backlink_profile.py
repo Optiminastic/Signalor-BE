@@ -158,6 +158,41 @@ class CacheTests(_Base):
         self.assertEqual(out["rows"][0]["domain"], "blog.example")
 
 
+class EmptyCacheTests(_Base):
+    def _row(self, payload, hours):
+        BacklinkProfileCache.objects.create(
+            domain="acme.com",
+            section="gap:x",
+            payload=payload,
+            fetched_at=timezone.now() - timedelta(hours=hours),
+        )
+
+    def test_an_empty_answer_is_asked_again_after_an_hour(self):
+        self._row([], 2)
+        payload, _ = bp._cached("acme.com", "gap:x", lambda: [{"domain": "blog.example"}])
+        self.assertEqual(payload, [{"domain": "blog.example"}])
+
+    def test_a_full_answer_is_kept_for_a_day(self):
+        self._row([{"domain": "old.example"}], 2)
+        payload, _ = bp._cached("acme.com", "gap:x", lambda: self.fail("should use the cache"))
+        self.assertEqual(payload, [{"domain": "old.example"}])
+
+    def test_the_link_gap_asks_for_sites_linking_to_any_competitor(self):
+        from apps.integrations.services import dataforseo
+
+        with (
+            patch.object(dataforseo, "_post", return_value={"tasks": [{"result": [{"items": []}]}]}) as post,
+            patch.object(dataforseo, "_normalize_target", side_effect=lambda t: t),
+        ):
+            try:
+                dataforseo.fetch_domain_intersection(["a.com", "b.com"], ["acme.com"])
+            except Exception:  # noqa: BLE001 - only the request matters here
+                pass
+        task = post.call_args.args[1][0]
+        self.assertEqual(task["intersection_mode"], "partial")
+        self.assertEqual(task["exclude_targets"], ["acme.com"])
+
+
 class ViewTests(_Base):
     def test_owner_gets_the_brand_profile_by_default(self):
         with (
