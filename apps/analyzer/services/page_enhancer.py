@@ -87,7 +87,13 @@ def parse_blocks(html: str | bytes) -> tuple[str, list[dict]]:
     return title, blocks
 
 
-BLOCKED_STATUSES = (401, 403)
+# 406 and 429 are what bot firewalls (Akamai, Cloudflare) answer an automated reader with.
+BLOCKED_STATUSES = (401, 403, 406, 429)
+REQUEST_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (compatible; SignalorBot/1.0)",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+}
 BLOCKED_MESSAGE = (
     "Your site's firewall blocked our page reader. Allow SignalorBot in your firewall or "
     "Cloudflare bot settings, or connect WordPress or Shopify so we can read the page through it."
@@ -102,7 +108,7 @@ def _fetch_html(url: str) -> bytes:
             resp = session.get(
                 url,
                 timeout=FETCH_TIMEOUT,
-                headers={"User-Agent": "Mozilla/5.0 (compatible; SignalorBot/1.0)"},
+                headers=REQUEST_HEADERS,
             )
         finally:
             session.close()
