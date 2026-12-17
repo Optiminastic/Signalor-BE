@@ -384,6 +384,8 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "check_issues": issues,
         "findings": context.get("findings", []),
         "needs_facts": context.get("needs_facts", []),
+        # Scans saved before this flag never matched actions to sections: rescan to link them.
+        "actions_linked": True,
     }
     save_audit(run, url, result)
     return result

@@ -391,6 +391,7 @@ class ActionLinkTests(PageFindingsTests):
         res, ask = self.scan(self.linked_plan(action.id))
         self.assertIn(f"#{action.id}", ask.call_args.args[0])
         self.assertEqual(res.json()["audit"]["sections"][0]["fixes"], [action.id])
+        self.assertTrue(res.json()["audit"]["actions_linked"])
 
     def test_needs_facts_lists_unfixed_actions_and_drops_fixed_ones(self):
         from apps.analyzer.services.page_section_audit import NeedsFacts
