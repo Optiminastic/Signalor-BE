@@ -375,3 +375,52 @@ class PageFindingsTests(SectionsApiTests):
         self.assertEqual(res.status_code, 200)
         self.assertIn("Remove keyword stuffing", ask.call_args.args[0])
         self.assertEqual(res.json()["audit"]["findings"][0]["title"], "Remove keyword stuffing")
+
+
+class ActionLinkTests(PageFindingsTests):
+    def linked_plan(self, action_id, needs=None):
+        from apps.analyzer.services.page_section_audit import NeedsFacts
+
+        plan = self.plan()
+        plan.sections[0].fixes = [action_id, 999999]
+        plan.needs_facts = needs or []
+        return plan
+
+    def test_a_section_names_only_real_actions_it_fixes(self):
+        action = self.finding(self.run, ["https://bandra.example/"])
+        res, ask = self.scan(self.linked_plan(action.id))
+        self.assertIn(f"#{action.id}", ask.call_args.args[0])
+        self.assertEqual(res.json()["audit"]["sections"][0]["fixes"], [action.id])
+
+    def test_needs_facts_lists_unfixed_actions_and_drops_fixed_ones(self):
+        from apps.analyzer.services.page_section_audit import NeedsFacts
+
+        fixed = self.finding(self.run, ["https://bandra.example/"])
+        open_ = self.finding(self.run, ["https://bandra.example/"], title="Add specs")
+        needs = [
+            NeedsFacts(problem=open_.id, missing="room sizes"),
+            NeedsFacts(problem=fixed.id, missing="x"),
+        ]
+        res, _ = self.scan(self.linked_plan(fixed.id, needs))
+        self.assertEqual(
+            res.json()["audit"]["needs_facts"], [{"action_id": open_.id, "missing": "room sizes"}]
+        )
+
+    def test_actions_with_a_saved_rewrite_are_flagged_in_the_plan(self):
+        from apps.analyzer.agent_plan import rewrite_ready_ids
+
+        action = self.finding(self.run, ["https://bandra.example/"])
+        self.scan(self.linked_plan(action.id))
+        self.assertIn(action.id, rewrite_ready_ids(self.run))
+
+    def test_owner_facts_are_saved_and_given_to_the_writer(self):
+        from apps.analyzer.services.page_findings import with_owner_facts
+
+        url = f"/api/analyzer/runs/s/{self.run.slug}/content/sections/facts/"
+        res = self.client.post(url, {"email": OWNER, "text": "Rooms are 220 sq ft."}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Rooms are 220 sq ft.", with_owner_facts(self.org, "facts"))
+        empty = self.client.post(url, {"email": OWNER, "text": "  "}, format="json")
+        self.assertEqual(empty.status_code, 400)
+        stranger = self.client.post(url, {"email": "stranger@example.test", "text": "x"}, format="json")
+        self.assertIn(stranger.status_code, (403, 404))

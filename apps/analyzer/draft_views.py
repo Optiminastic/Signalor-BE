@@ -468,6 +468,26 @@ class PageSectionPagesView(APIView):
         return Response({"pages": page_section_audit.pages_with_scores(run)})
 
 
+class OwnerFactsView(APIView):
+    """POST runs/s/<slug>/content/sections/facts/ {text} -> save facts the agent asked for.
+
+    Owners and agency admins only. The next Page Enhancer scan reads them, and the fact
+    check accepts them as the brand's own facts."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        try:
+            facts = page_findings.add_owner_fact(run.organization, request.data.get("text"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"facts": len(facts)})
+
+
 class LlmsTxtDraftView(APIView):
     """POST runs/s/<slug>/content/llms-txt/ -> an agent-drafted llms.txt for the brand's site.
 

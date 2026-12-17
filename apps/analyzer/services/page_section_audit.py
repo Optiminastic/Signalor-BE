@@ -38,7 +38,7 @@ from ..models import AnalysisRun, ContentPageAudit
 from ..site_audit.client import SiteAuditClient, SiteAuditError
 from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
-from .page_findings import page_findings
+from .page_findings import page_findings, with_owner_facts
 from .page_sections import Section, parse_sections
 from .section_edit_rules import is_locked, is_quote_section, keep_edit, overused
 
@@ -66,10 +66,19 @@ class SectionPlan(BaseModel):
     primary: list[str] = Field(default_factory=list, description="Buyer phrases this section should contain")
     local: list[str] = Field(default_factory=list, description="Local places this section should name")
     edits: list[BlockEdit] = Field(default_factory=list)
+    fixes: list[int] = Field(
+        default_factory=list, description="Ids of the PROBLEMS this section's edits actually fix"
+    )
+
+
+class NeedsFacts(BaseModel):
+    problem: int = Field(description="A PROBLEM's id that no edit can fix without new facts")
+    missing: str = Field(description="The facts the owner must give, e.g. 'fabric weight and shrinkage'")
 
 
 class SectionsPlan(BaseModel):
     sections: list[SectionPlan] = Field(default_factory=list)
+    needs_facts: list[NeedsFacts] = Field(default_factory=list)
 
 
 def _section_listing(sections: list[Section]) -> str:
@@ -88,7 +97,12 @@ def _section_listing(sections: list[Section]) -> str:
 def build_prompt(context: dict, sections: list[Section]) -> str:
     asked = "\n".join(f"- {p}" for p in context["prompts"]) or "(none tracked yet)"
     links = "\n".join(f"- {path} ({title or 'untitled'})" for path, title in context["links"]) or "(none)"
-    found = "\n".join(f"- {f['title']}: {f['description']}" for f in context.get("findings", [])) or "(none)"
+    found = (
+        "\n".join(
+            f"- #{f['action_id']} {f['title']}: {f['description']}" for f in context.get("findings", [])
+        )
+        or "(none)"
+    )
     return (
         f"Brand: {context['brand']}\nPage on the brand's own site: {context['url']}\n\n"
         "THE PAGE, AS SECTIONS (the brand speaking for itself; trust it over other notes):\n"
@@ -120,6 +134,9 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
         "7. Never invent facts: no new prices, numbers, dates, awards or claims the page or facts don't "
         "state. If a section is already strong, return no edits for it.\n"
         f"8. Never use these generic phrases: {', '.join(page_enhancer.GENERIC_PHRASES)}. No hype, no emoji."
+        "\n9. PROBLEMS: for each section whose edits fix one, list its #id in that section's fixes (only "
+        "when the edits really fix it). A problem that needs facts the page and facts don't give (sizes, "
+        "materials, specs, policies, numbers) goes in needs_facts with what's missing; never invent them."
     )
 
 
@@ -210,6 +227,9 @@ def _section_result(section: Section, plan: SectionPlan | None, rules: dict) -> 
         "targets_total": len(targets),
         "targets_present": present,
         "added": {kind: sum(1 for s in added if s["kind"] == kind) for kind in ("primary", "local", "link")},
+        "fixes": sorted(
+            {i for i in (plan.fixes if plan and edits else []) if i in rules.get("finding_ids", ())}
+        ),
     }
 
 
@@ -235,7 +255,7 @@ def page_context(run: AnalysisRun, url: str, title: str) -> dict:
         "url": url,
         "prompts": page_enhancer._prompts(run),
         "findings": page_findings(run, url),
-        "knowledge": brand_facts(org, title or url, KNOWLEDGE_CHARS),
+        "knowledge": with_owner_facts(org, brand_facts(org, title or url, KNOWLEDGE_CHARS)),
         "links": sorted(links.items()),
         "link_paths": sorted(links),
     }
@@ -329,12 +349,26 @@ def plan_results(run: AnalysisRun, context: dict, sections: list[Section]) -> li
     if plan is None:
         raise page_enhancer.PageEnhancerError("The agent couldn't read this page right now. Try again.")
     plans = {p.section: p for p in plan.sections}
+    finding_ids = {f["action_id"] for f in context.get("findings", [])}
     rules = {
         "allowed_paths": set(context["link_paths"]),
         "page_text": " ".join(s.text for s in sections),
         "phrase_uses": {},
+        "finding_ids": finding_ids,
     }
-    return [_section_result(s, plans.get(s.index), rules) for s in sections]
+    results = [_section_result(s, plans.get(s.index), rules) for s in sections]
+    context["needs_facts"] = _needs_facts(plan, finding_ids, results)
+    return results
+
+
+def _needs_facts(plan: SectionsPlan, finding_ids: set[int], results: list[dict]) -> list[dict]:
+    """Problems no kept edit fixes and the writer said need the owner's facts (one per problem)."""
+    fixed = {i for r in results for i in r["fixes"]}
+    out: dict[int, str] = {}
+    for need in plan.needs_facts:
+        if need.problem in finding_ids and need.problem not in fixed and need.missing.strip():
+            out.setdefault(need.problem, " ".join(need.missing.split())[:200])
+    return [{"action_id": k, "missing": v} for k, v in out.items()]
 
 
 def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
@@ -349,6 +383,7 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "check_passed": passed,
         "check_issues": issues,
         "findings": context.get("findings", []),
+        "needs_facts": context.get("needs_facts", []),
     }
     save_audit(run, url, result)
     return result

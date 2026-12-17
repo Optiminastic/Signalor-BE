@@ -18,6 +18,7 @@ from .draft_views import (
     ContentGapRefreshView,
     ContentWireframeView,
     LlmsTxtDraftView,
+    OwnerFactsView,
     PageEnhanceView,
     PageSectionPagesView,
     PageSectionsView,
@@ -500,6 +501,7 @@ urlpatterns = [
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
     path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
     path("runs/s/<str:slug>/content/sections/", PageSectionsView.as_view(), name="content-sections"),
+    path("runs/s/<str:slug>/content/sections/facts/", OwnerFactsView.as_view(), name="content-owner-facts"),
     path("runs/s/<str:slug>/content/wireframe/", ContentWireframeView.as_view(), name="content-wireframe"),
     path(
         "runs/s/<str:slug>/content/sections/pages/",
