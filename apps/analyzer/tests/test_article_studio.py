@@ -282,6 +282,35 @@ class WriterTests(TestCase):
         self.assertEqual(draft.funnel, {"awareness": 50, "evaluation": 30, "decision": 20})
         self.assertIn("https://bandra.example/rooms", draft.extras["links"])
 
+    def test_long_meta_is_cut_and_a_missing_brand_is_asked_for_again(self):
+        long_meta = "Plan a quiet private dinner by the sea. " * 6
+        nameless = _studio(
+            meta_description=long_meta,
+            sections=[
+                StudioSection(heading=f"S{i}", paragraphs=[" ".join(["Quiet dinners by the sea."] * 20)])
+                for i in range(4)
+            ],
+        )
+        named = _studio(meta_description=long_meta)
+        draft = self.draft(parse_settings({}).model_dump())
+        with (
+            mock.patch.object(article_writer, "ask_structured", side_effect=[nameless, named]) as ask,
+            mock.patch.object(article_writer, "knowledge_for", return_value="facts"),
+            mock.patch.object(article_writer, "internal_pages", return_value=[]),
+        ):
+            written = article_writer.write(draft)
+        self.assertEqual(ask.call_count, 2)
+        self.assertIn("never named Bandra House", ask.call_args_list[1].args[0])
+        self.assertIn("Bandra House", written.markdown)
+        self.assertLessEqual(len(written.article.meta_description), 160)
+        self.assertTrue(written.article.meta_description.endswith("."))
+
+    def test_fit_meta_keeps_short_text_and_cuts_at_a_word(self):
+        self.assertEqual(article_writer.fit_meta("Short one."), "Short one.")
+        cut = article_writer.fit_meta("word " * 60)
+        self.assertLessEqual(len(cut), 160)
+        self.assertTrue(cut.endswith("word."))
+
     def test_unchecked_outside_link_is_dropped(self):
         article = _studio(conclusion="See [a study](https://made-up.example/study).")
         draft = self.run_writer(self.draft({"structure": {"conclusion": True}}), article, reachable=False)

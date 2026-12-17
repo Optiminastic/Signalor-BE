@@ -22,6 +22,7 @@ from core.llm.structured import ask_structured
 
 from ..models import ContentDraft
 from . import content_page
+from .article_writer import fit_meta
 
 PURPOSE = "content-article-revise"
 INSTRUCTION_MAX_CHARS = 1000
@@ -85,7 +86,7 @@ def propose(draft: ContentDraft, instruction: str) -> dict:
         "instruction": instruction,
         "summary": plan.summary.strip()[:300],
         "title": (plan.title.strip() or draft.title)[:TITLE_MAX],
-        "meta_description": plan.meta_description.strip()[:META_MAX],
+        "meta_description": fit_meta(plan.meta_description),
         "markdown": plan.markdown,
         "check_passed": verdict.passed,
         "check_issues": list(verdict.issues),

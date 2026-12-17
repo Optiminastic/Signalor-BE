@@ -16,6 +16,7 @@ import requests
 from django.conf import settings as django_settings
 from pydantic import BaseModel
 
+from apps.growth_agent.services.execution.article import render_markdown
 from apps.growth_agent.services.execution.brand import (
     brand_card,
     brand_facts,
@@ -149,7 +150,33 @@ def build_prompt(
         build_topic_prompt(topic, brand, knowledge)
         + "\n\nARTICLE SETTINGS (these override the section and FAQ counts above):\n"
         + "\n".join(lines)
+        + f"\n- Name {brand} in the opening answer and again in the conclusion, where it fits naturally."
+        + f"\n- Meta description: 150 to {META_LIMIT} characters, one or two plain sentences."
     )
+
+
+META_LIMIT = 160
+BRAND_RETRY = (
+    "\n\nIMPORTANT: your last draft never named {brand}. This article exists to make {brand} visible: "
+    "name {brand} in the opening answer and in the conclusion, using only facts from the knowledge."
+)
+
+
+def fit_meta(text: str, limit: int = META_LIMIT) -> str:
+    """The meta description within ``limit`` characters, cut at a sentence end or else a word."""
+    text = " ".join(text.split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if end >= limit // 2:
+        return cut[: end + 1]
+    words = cut[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:-–— ")
+    return words + "."
+
+
+def _names_brand(article: StudioDraft, brand: str) -> bool:
+    return not brand or brand.lower() in render_markdown(article, {}).lower()
 
 
 def knowledge_for(draft: ContentDraft, s: ArticleSettings) -> str:
@@ -264,13 +291,9 @@ class Written:
     extras: dict
 
 
-def write(draft: ContentDraft) -> Written | None:
-    s = parse_settings(draft.settings)
-    org = draft.organization
-    knowledge = knowledge_for(draft, s)
-    pages = internal_pages(draft) if s.linking.internal_links else []
-    article = ask_structured(
-        build_prompt(draft, s, display_name(org), knowledge, pages),
+def _ask(prompt: str, org) -> StudioDraft | None:
+    return ask_structured(
+        prompt,
         StudioDraft,
         system=brand_card(org) or None,
         tier=WRITER_TIER,
@@ -278,8 +301,21 @@ def write(draft: ContentDraft) -> Written | None:
         temperature=0.4,
         purpose=PURPOSE,
     )
+
+
+def write(draft: ContentDraft) -> Written | None:
+    s = parse_settings(draft.settings)
+    org = draft.organization
+    knowledge = knowledge_for(draft, s)
+    pages = internal_pages(draft) if s.linking.internal_links else []
+    brand = display_name(org)
+    prompt = build_prompt(draft, s, brand, knowledge, pages)
+    article = _ask(prompt, org)
+    if article is not None and not _names_brand(article, brand):
+        article = _ask(prompt + BRAND_RETRY.format(brand=brand), org) or article
     if article is None:
         return None
+    article.meta_description = fit_meta(article.meta_description)
     known = {normalize_url(u) for u in pages}
     allowed = set(pages) | (external_links(article, known) if s.linking.external_links else set())
     video = find_video(draft.keyword or draft.topic, s.content.language) if s.videos.youtube else None
