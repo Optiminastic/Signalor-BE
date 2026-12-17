@@ -5,6 +5,7 @@ from .article_views import ArticleTemplateDetailView, ArticleTemplateListView
 from .blog_connect_views import BlogConnectView, BlogDisconnectView
 from .calendar_views import ArticleCalendarView, ArticleScheduleView
 from .draft_views import (
+    ArticleProposedEditView,
     ContentCalendarView,
     ContentDraftDetailView,
     ContentDraftListView,
@@ -615,6 +616,11 @@ urlpatterns = [
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/",
         ContentDraftDetailView.as_view(),
         name="content-draft-detail",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/proposed-edit/",
+        ArticleProposedEditView.as_view(),
+        name="content-draft-proposed-edit",
     ),
     path("runs/s/<str:slug>/content/page/", ContentPageFieldsView.as_view(), name="content-page-fields"),
     path(

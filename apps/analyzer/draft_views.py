@@ -278,6 +278,35 @@ class ContentDraftListView(APIView):
         return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
 
 
+class ArticleProposedEditView(APIView):
+    """POST runs/s/<slug>/content/drafts/<id>/proposed-edit/ {id, decision: keep|discard}.
+
+    Keeps or discards the Agent's pending edit of the article, by that edit's id only.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug, draft_id):
+        from .services import article_revise
+
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        decision = str(request.data.get("decision") or "")
+        if decision not in ("keep", "discard"):
+            return Response({"detail": "decision must be keep or discard."}, status=400)
+        try:
+            draft = article_revise.decide(
+                draft_id, run.organization_id, str(request.data.get("id") or ""), keep=decision == "keep"
+            )
+        except LookupError:
+            return Response({"detail": "Draft not found."}, status=404)
+        except article_revise.ReviseError as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response(_detail(draft))
+
+
 class ContentDraftDetailView(APIView):
     """GET   runs/s/<slug>/content/drafts/<id>/ → one draft (poll while generating).
     PATCH runs/s/<slug>/content/drafts/<id>/ {title?, markdown?} → save edits.

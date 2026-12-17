@@ -275,6 +275,8 @@ class AgentConversation(models.Model):
     program = models.ForeignKey(GrowthProgram, on_delete=models.CASCADE, related_name="conversations")
     public_id = models.CharField(max_length=16, unique=True, default=new_conversation_id, editable=False)
     title = models.CharField(max_length=CONVERSATION_TITLE_CHARS, blank=True, default="")
+    # The Content Studio article this chat edits ("Edit with Agent"); checked against the brand on use.
+    article_id = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

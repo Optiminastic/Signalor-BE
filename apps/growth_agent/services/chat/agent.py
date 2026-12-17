@@ -155,7 +155,29 @@ Safety:
 """
 
 
-def _system(program: GrowthProgram) -> str:
+ARTICLE_NOTE = (
+    '\n\nThis chat is attached to Content Studio article #{id} "{title}". When the owner asks for a '
+    "change, call get_article (if you haven't yet) then propose_article_edit with article_id {id} and a "
+    "precise instruction. The edit is only a proposal: tell them to keep or discard it on the article page."
+)
+
+
+def _article_note(program: GrowthProgram, conversation) -> str:
+    if conversation is None or not conversation.article_id:
+        return ""
+    from apps.analyzer.services import article_revise
+
+    draft = article_revise.article_for(program.organization_id, conversation.article_id)
+    if draft is None:
+        return ""
+    return ARTICLE_NOTE.format(id=draft.id, title=(draft.title or draft.topic).replace('"', "'")[:200])
+
+
+def _system(program: GrowthProgram, conversation=None) -> str:
+    return _base_system(program) + _article_note(program, conversation)
+
+
+def _base_system(program: GrowthProgram) -> str:
     org = program.organization
     return SYSTEM_PROMPT.format(
         brand=display_name(org),
@@ -289,7 +311,7 @@ def run_turn(reply_id: int, options: TurnOptions = TurnOptions()) -> None:
         return
     program = GrowthProgram.objects.select_related("organization").get(pk=reply.program_id)
     _nudge_setup(program)
-    messages = [{"role": "system", "content": _system(program)}, *_history(reply)]
+    messages = [{"role": "system", "content": _system(program, reply.conversation)}, *_history(reply)]
     from core.llm import usage
 
     try:

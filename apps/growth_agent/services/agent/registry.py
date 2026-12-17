@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 
 from ...models import CHANNELS, GrowthProgram
-from ..chat import insight_tools, read_tools, status_tools, write_tools
+from ..chat import article_tools, insight_tools, read_tools, status_tools, write_tools
 from . import app_tools, outreach_tools, plan_tools, stats, web_tools
 from .results import Failure, ToolKind, ToolResult, nearest
 
@@ -53,7 +53,42 @@ _CHANNEL = {
 }
 
 
+_ARTICLE = {
+    "type": "object",
+    "properties": {"article_id": {"type": "integer", "description": "The attached article's id"}},
+    "required": ["article_id"],
+}
+
 TOOLS: tuple[Tool, ...] = (
+    Tool(
+        name="get_article",
+        kind=ToolKind.READ,
+        description=(
+            "Read a Content Studio article attached to this chat: title, meta description, the text in "
+            "Markdown and its review notes. Use it before editing or when the owner asks about the article."
+        ),
+        parameters=_ARTICLE,
+        handler=article_tools.get_article,
+    ),
+    Tool(
+        name="propose_article_edit",
+        kind=ToolKind.DRAFT,
+        description=(
+            "Rewrite the attached Content Studio article as the owner asks (a precise instruction in your "
+            "own words, e.g. 'Mention The3dprintingstore in the intro and shorten the meta description'). "
+            "Saves a proposal the owner keeps or discards on the article page; the article is not changed "
+            "until they keep it. Takes up to a minute."
+        ),
+        parameters={
+            **_ARTICLE,
+            "properties": {
+                **_ARTICLE["properties"],
+                "instruction": {"type": "string", "description": "What to change, under 1000 characters"},
+            },
+            "required": ["article_id", "instruction"],
+        },
+        handler=article_tools.propose_article_edit,
+    ),
     Tool(
         name="get_overview",
         kind=ToolKind.READ,
