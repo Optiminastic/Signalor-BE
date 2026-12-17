@@ -226,6 +226,6 @@ def previous(pub: ArticlePublication) -> ArticlePublication | None:
         Pub.objects.filter(draft_id=pub.draft_id, platform=pub.platform, status=Pub.Status.DONE)
         .exclude(pk=pub.pk)
         .exclude(external_id="")
-        .order_by("-created_at")
+        .order_by("-created_at", "-id")
         .first()
     )

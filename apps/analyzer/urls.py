@@ -2,6 +2,7 @@ from django.urls import path
 
 from .agent_views import AgentPlanRefreshView, AgentPlanView
 from .article_views import ArticleTemplateDetailView, ArticleTemplateListView
+from .calendar_views import ArticleCalendarView, ArticleScheduleView
 from .draft_views import (
     ContentCalendarView,
     ContentDraftDetailView,
@@ -501,6 +502,16 @@ urlpatterns = [
     ),
     path("runs/s/<str:slug>/content/llms-txt/", LlmsTxtDraftView.as_view(), name="content-llms-txt"),
     path("runs/s/<str:slug>/content/calendar/", ContentCalendarView.as_view(), name="content-calendar"),
+    path(
+        "runs/s/<str:slug>/content/calendar/articles/",
+        ArticleCalendarView.as_view(),
+        name="content-calendar-articles",
+    ),
+    path(
+        "runs/s/<str:slug>/content/calendar/schedule/",
+        ArticleScheduleView.as_view(),
+        name="content-calendar-schedule",
+    ),
     path(
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/write/",
         ContentDraftWriteView.as_view(),

@@ -91,6 +91,21 @@ def week_entries(organization_id: int, start: date, days: int = 7) -> list[Conte
     )
 
 
+def write_now(draft: ContentDraft, *, today: date | None = None) -> bool:
+    """Whether a new draft is written straight away: unplanned, or planned for tomorrow or sooner.
+
+    A planned one due soon is switched to generating here; later ones wait for ``write_due``.
+    """
+    if draft.scheduled_for is None:
+        return True
+    today = today or timezone.localdate()
+    if draft.scheduled_for > today + timedelta(days=WRITE_DAYS_AHEAD):
+        return False
+    draft.status = ContentDraft.Status.GENERATING
+    draft.save(update_fields=["status", "updated_at"])
+    return True
+
+
 def start_writing(draft: ContentDraft) -> None:
     """Queued (or failed) entry -> generating, then write it in the background."""
     draft.status = ContentDraft.Status.GENERATING

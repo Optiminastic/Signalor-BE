@@ -213,15 +213,25 @@ class ContentDraftListView(APIView):
         setup, err = _article_setup(run, request.data)
         if err:
             return err
+        day = None
+        if request.data.get("scheduled_for") not in (None, ""):
+            if not setup:
+                return Response({"detail": "Pick a template or settings to plan an article."}, status=400)
+            day, bad = _parse_day(request.data.get("scheduled_for"))
+            if bad:
+                return bad
         draft = ContentDraft.objects.create(
             organization_id=run.organization_id,
             analysis_run=run,
             action=action,
             topic=topic,
             created_by=email,
+            scheduled_for=day,
+            status=ContentDraft.Status.QUEUED if day else ContentDraft.Status.GENERATING,
             **setup,
         )
-        content_drafts.start_generation(draft.id)
+        if content_calendar.write_now(draft):
+            content_drafts.start_generation(draft.id)
         return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
 
 
