@@ -105,3 +105,32 @@ def notify_analysis_complete(run) -> bool:
     except Exception:
         logger.exception("slack: failed to post analysis report for run=%s", getattr(run, "pk", "?"))
         return False
+
+
+def notify_deliverable_shared(
+    organization_id: int, *, brand: str, title: str, client_part: str, plan_url: str
+) -> bool:
+    """Tell the brand's Slack channel a deliverable was shared. True when a message was sent.
+
+    Best-effort like the analysis report: sharing must work with Slack down or not connected.
+    """
+    try:
+        integration = _integration_for(organization_id)
+        if integration is None:
+            return False
+        channel = (integration.metadata or {}).get("channel_id", "")
+        token = integration.get_access_token()
+        if not channel or not token:
+            return False
+        slack_client.post_message(
+            token=token,
+            channel=channel,
+            blocks=slack_blocks.deliverable_shared_blocks(
+                brand=brand, title=title, client_part=client_part, plan_url=plan_url
+            ),
+            fallback=f"New deliverable for {brand}: {title}",
+        )
+        return True
+    except Exception:
+        logger.exception("slack: failed to post shared deliverable for org=%s", organization_id)
+        return False
