@@ -87,6 +87,9 @@ class BrandSow(models.Model):
     tier = models.CharField(max_length=20, choices=Tier.choices, default=Tier.GROWTH)
     # {activity_id: {"qty": str, "sla": str}}; template ids live in the website.
     edits = models.JSONField(default=dict, blank=True)
+    # When the brand's Plan was started from the 30 SOW activities; null for a brand that
+    # planned for itself. Marks the plan as SOW-led so audit findings stop adding rows to it.
+    plan_seeded_at = models.DateTimeField(null=True, blank=True)
     updated_by = models.EmailField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

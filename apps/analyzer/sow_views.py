@@ -40,7 +40,9 @@ def _clean_edits(raw) -> dict | None:
 
 
 def _payload(sow: BrandSow | None) -> dict:
-    if sow is None:
+    # Seeding a brand's Plan also creates its SOW record. "Saved" means someone on the
+    # brand saved the sheet, and every save stamps who did.
+    if sow is None or not sow.updated_by:
         return {"tier": BrandSow.Tier.GROWTH, "edits": {}, "saved": False, "updated_at": None}
     return {"tier": sow.tier, "edits": sow.edits, "saved": True, "updated_at": sow.updated_at.isoformat()}
 

@@ -13,7 +13,11 @@ from django.test import TestCase
 from django.utils import timezone
 
 from apps.analyzer.models import AnalysisRun, PromptTrack
-from apps.analyzer.services.prompt_volume import VOLUME_TTL, backfill_run_volumes
+from apps.analyzer.services.prompt_volume import (
+    MAX_HEAD_LOOKUPS,
+    VOLUME_TTL,
+    backfill_run_volumes,
+)
 from apps.integrations.services.dataforseo import (
     DataForSEOError,
     fetch_search_volume,
@@ -21,6 +25,7 @@ from apps.integrations.services.dataforseo import (
 )
 
 SERVICE = "apps.analyzer.services.prompt_volume.fetch_search_volume"
+HEADS = "apps.analyzer.services.prompt_volume.head_keywords"
 
 
 class EligibilityTests(TestCase):
@@ -68,6 +73,10 @@ class FetchSearchVolumeTests(TestCase):
 class BackfillTests(TestCase):
     def setUp(self):
         self.run = AnalysisRun.objects.create(url="https://acme.com", email="a@acme.com")
+        # The head-keyword model call is covered below; the older tests must not reach it.
+        patcher = patch(HEADS, return_value={})
+        self.heads = patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _prompt(self, text, run=None, **kw):
         return PromptTrack.objects.create(analysis_run=run or self.run, prompt_text=text, **kw)
@@ -166,3 +175,84 @@ class BackfillTests(TestCase):
             updated = backfill_run_volumes(self.run.id)
         self.assertEqual(updated, 0)
         fetch.assert_not_called()
+
+
+class HeadKeywordBackfillTests(TestCase):
+    """Long and conversational prompts are priced through their head keyword."""
+
+    LONG = "What is the best customer relationship tool for a ten person marketing agency in London?"
+
+    def setUp(self):
+        self.run = AnalysisRun.objects.create(url="https://acme.com", email="a@acme.com")
+
+    def _prompt(self, text, **kw):
+        return PromptTrack.objects.create(analysis_run=self.run, prompt_text=text, **kw)
+
+    def test_a_long_prompt_takes_the_volume_of_its_head_keyword(self):
+        self._prompt(self.LONG)
+        with (
+            patch(HEADS, return_value={self.LONG.lower(): "crm for agencies"}),
+            patch(SERVICE, return_value={"crm for agencies": 2900}) as fetch,
+        ):
+            backfill_run_volumes(self.run.id)
+        self.assertEqual(PromptTrack.objects.get().search_volume, 2900)
+        self.assertEqual(set(fetch.call_args.args[0]), {"crm for agencies"})
+
+    def test_a_short_prompt_google_reports_nothing_for_tries_its_head_keyword(self):
+        self._prompt("crm for a ten person agency")
+        with (
+            patch(HEADS, return_value={"crm for a ten person agency": "crm for agencies"}),
+            patch(SERVICE, side_effect=[{}, {"crm for agencies": 2900}]),
+        ):
+            backfill_run_volumes(self.run.id)
+        self.assertEqual(PromptTrack.objects.get().search_volume, 2900)
+
+    def test_a_prompt_with_real_volume_never_asks_for_a_head_keyword(self):
+        self._prompt("best crm")
+        with patch(HEADS, return_value={}) as heads, patch(SERVICE, return_value={"best crm": 4400}):
+            backfill_run_volumes(self.run.id)
+        heads.assert_called_once_with([])
+        self.assertEqual(PromptTrack.objects.get().search_volume, 4400)
+
+    def test_no_head_keyword_keeps_the_old_behaviour(self):
+        self._prompt(self.LONG)
+        with patch(HEADS, return_value={}), patch(SERVICE, return_value={}):
+            backfill_run_volumes(self.run.id)
+        prompt = PromptTrack.objects.get()
+        self.assertIsNone(prompt.search_volume)
+        self.assertIsNotNone(prompt.search_volume_checked_at)
+
+    def test_a_head_keyword_google_reports_nothing_for_is_a_real_zero(self):
+        self._prompt(self.LONG)
+        with (
+            patch(HEADS, return_value={self.LONG.lower(): "crm for agencies"}),
+            patch(SERVICE, return_value={}),
+        ):
+            backfill_run_volumes(self.run.id)
+        self.assertEqual(PromptTrack.objects.get().search_volume, 0)
+
+    def test_an_outage_on_the_head_lookup_leaves_the_prompt_to_retry(self):
+        self._prompt(self.LONG)
+        with (
+            patch(HEADS, return_value={self.LONG.lower(): "crm for agencies"}),
+            patch(SERVICE, side_effect=DataForSEOError("402 out of credits")),
+        ):
+            backfill_run_volumes(self.run.id)
+        prompt = PromptTrack.objects.get()
+        self.assertIsNone(prompt.search_volume)
+        self.assertIsNone(prompt.search_volume_checked_at)
+
+    def test_only_a_capped_number_of_prompts_go_to_the_model(self):
+        for i in range(MAX_HEAD_LOOKUPS + 5):
+            self._prompt(f"{self.LONG} {i}")
+        with patch(HEADS, return_value={}) as heads, patch(SERVICE, return_value={}):
+            backfill_run_volumes(self.run.id)
+        self.assertEqual(len(heads.call_args.args[0]), MAX_HEAD_LOOKUPS)
+
+    def test_prompts_past_the_cap_are_left_unchecked_so_a_later_run_picks_them_up(self):
+        for i in range(MAX_HEAD_LOOKUPS + 5):
+            self._prompt(f"{self.LONG} {i}")
+        with patch(HEADS, return_value={}), patch(SERVICE, return_value={}):
+            backfill_run_volumes(self.run.id)
+        checked = PromptTrack.objects.filter(search_volume_checked_at__isnull=False).count()
+        self.assertEqual(checked, MAX_HEAD_LOOKUPS)

@@ -26,6 +26,7 @@ from datetime import timedelta
 from django.utils import timezone
 
 from apps.analyzer.models import PromptTrack
+from apps.analyzer.services.prompt_keywords import head_keywords
 from apps.integrations.services.dataforseo import (
     DataForSEOError,
     DataForSEONotConfigured,
@@ -37,6 +38,10 @@ logger = logging.getLogger("apps")
 
 # Google reports a rolling 12-month average, so it barely moves week to week.
 VOLUME_TTL = timedelta(days=30)
+
+# Prompts sent to the model per backfill. Long prompts that stay unpriced are
+# stamped as checked, so a large backlog drains over runs instead of in one burst.
+MAX_HEAD_LOOKUPS = 40
 
 
 def _normalize(text: str) -> str:
@@ -104,6 +109,31 @@ def _resolve(terms: set[str]) -> tuple[dict[str, int], bool]:
     return {**cached, **fetched}, True
 
 
+def _unpriced(terms: set[str], volumes: dict[str, int]) -> list[str]:
+    """Terms Google gave no demand for: too long to send, or sent and answered with nothing."""
+    return sorted(t for t in terms if volumes.get(t, 0) == 0)
+
+
+def _head_volumes(terms: list[str]) -> tuple[dict[str, int], bool]:
+    """
+    Volume per prompt, taken from its head keyword (a short term standing for the topic).
+
+    Returns ``(volumes, measured)`` like ``_resolve``. A prompt the model gave no
+    keyword for is simply absent.
+    """
+    heads = head_keywords(terms)
+    if not heads:
+        return {}, True
+    priced, measured = _resolve(set(heads.values()))
+    found: dict[str, int] = {}
+    for term, head in heads.items():
+        if head in priced:
+            found[term] = priced[head]
+        elif measured and is_volume_eligible(head):
+            found[term] = 0
+    return found, measured
+
+
 def backfill_run_volumes(run_id: int) -> int:
     """
     Fill in search volume for a run's tracked prompts. Returns rows updated.
@@ -115,12 +145,22 @@ def backfill_run_volumes(run_id: int) -> int:
     if not pending:
         return 0
 
-    volumes, measured = _resolve({_normalize(p.prompt_text) for p in pending})
+    terms = {_normalize(p.prompt_text) for p in pending}
+    volumes, measured = _resolve(terms)
+    unpriced = _unpriced(terms, volumes)
+    head_volumes, head_measured = _head_volumes(unpriced[:MAX_HEAD_LOOKUPS])
+    # Beyond the cap they wait for a later run rather than being stamped as checked.
+    deferred = set(unpriced[MAX_HEAD_LOOKUPS:])
     now = timezone.now()
     updated: list[PromptTrack] = []
     for prompt in pending:
         term = _normalize(prompt.prompt_text)
-        if term in volumes:
+        if term in deferred:
+            continue
+        if volumes.get(term, 0) == 0 and term in head_volumes:
+            # No demand of its own: the topic's demand stands in for it.
+            prompt.search_volume = head_volumes[term]
+        elif term in volumes:
             prompt.search_volume = volumes[term]
         elif not is_volume_eligible(term):
             # Google Ads would refuse the term, so there is nothing to wait for.
@@ -132,6 +172,9 @@ def backfill_run_volumes(run_id: int) -> int:
         else:
             # The lookup itself failed. Leave the row alone so the next run
             # retries it — writing 0 here would record an outage as a finding.
+            continue
+        if not head_measured and term not in head_volumes and volumes.get(term, 0) == 0:
+            # The head-keyword lookup failed, so this prompt's real answer is unknown.
             continue
         prompt.search_volume_checked_at = now
         updated.append(prompt)

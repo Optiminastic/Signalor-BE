@@ -14,6 +14,15 @@ from apps.organizations.models import Organization
 
 OWNER = "owner@acme.com"
 St = PlanDeliverable.Status
+SEED = "apps.analyzer.services.plan.seed_if_new"
+
+
+def without_sow_seed(test):
+    """These tests are about building the plan from Actions. A brand with no plan starts
+    from the Master SOW instead (test_sow_seed.py), so seeding is switched off here."""
+    patcher = mock.patch(SEED, return_value=0)
+    patcher.start()
+    test.addCleanup(patcher.stop)
 
 
 class PlanTests(TestCase):
@@ -23,6 +32,7 @@ class PlanTests(TestCase):
             url="https://acme.com", email=OWNER, organization=self.org, status=AnalysisRun.Status.COMPLETE
         )
         self.client = APIClient()
+        without_sow_seed(self)
 
     def action(self, title, pillar="schema", status=UserAction.ActionStatus.PENDING, run=None, **extra):
         run = run or self.run
@@ -133,6 +143,7 @@ class ActionsReadyTests(TestCase):
         self.run = AnalysisRun.objects.create(
             url="https://acme.com", email=OWNER, organization=self.org, status=AnalysisRun.Status.COMPLETE
         )
+        without_sow_seed(self)
 
     def test_not_ready_while_the_actions_job_is_pending_then_ready(self):
         from apps.analyzer.agent_plan import actions_ready
