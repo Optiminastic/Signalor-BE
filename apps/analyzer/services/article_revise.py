@@ -48,30 +48,36 @@ def article_for(org_id: int, article_id: int) -> ContentDraft | None:
     return ContentDraft.objects.filter(pk=article_id, organization_id=org_id).first()
 
 
-def _prompt(draft: ContentDraft, instruction: str, knowledge: str) -> str:
+def _unsupported(issues) -> str:
+    items = [" ".join(str(i).split())[:300] for i in (issues or []) if str(i).strip()]
+    return "\n".join(f"- {i}" for i in items[:12])
+
+
+def _prompt(draft: ContentDraft, instruction: str, knowledge: str, flagged: str = "") -> str:
+    cleanup = (
+        "CLAIMS THE FACT CHECK COULD NOT BACK UP (remove each one, or rewrite the sentence without the "
+        f"unsupported detail, even if the owner didn't ask):\n{flagged}\n\n"
+        if flagged
+        else ""
+    )
     return (
-        "Edit this article as the owner asks. Change only what the instruction asks; keep everything else "
-        "word for word, including headings, links, lists, tables and the FAQ. Keep it in Markdown. Use only "
-        "facts from the brand knowledge or the article itself; never invent prices, numbers, awards, customer "
-        "counts, ratings, reviews or claims. To mention the brand, describe what the knowledge says it does.\n\n"
+        "Edit this article as the owner asks. Keep everything else word for word, including headings, links, "
+        "lists, tables and the FAQ, except brand claims the knowledge doesn't support: remove those. Keep it in "
+        "Markdown. Use only facts from the brand knowledge; never keep or add prices, numbers, customer counts, "
+        "ratings, reviews, testimonials, locations, delivery times, payment terms, policies, deadlines or awards "
+        "the knowledge doesn't state. To mention the brand, describe what the knowledge says it does.\n\n"
         f"OWNER'S INSTRUCTION:\n{instruction}\n\n"
+        f"{cleanup}"
         f"BRAND KNOWLEDGE:\n{knowledge}\n\n"
         f"TITLE: {draft.title}\nMETA DESCRIPTION: {draft.meta_description}\n\n"
         f"ARTICLE:\n{draft.markdown[:ARTICLE_MAX_CHARS]}"
     )
 
 
-def propose(draft: ContentDraft, instruction: str) -> dict:
-    """Write the edit and store it as the article's pending proposal; returns it."""
-    instruction = " ".join(str(instruction or "").split())[:INSTRUCTION_MAX_CHARS]
-    if not instruction:
-        raise ReviseError("Say what to change in the article.")
-    if draft.status not in EDITABLE or not draft.markdown.strip():
-        raise ReviseError("This article isn't finished yet, so it can't be edited.")
+def _write(draft: ContentDraft, prompt: str) -> Revision:
     org = draft.organization
-    knowledge = brand_facts(org, draft.title or draft.topic, KNOWLEDGE_CHARS)
     plan = ask_structured(
-        _prompt(draft, instruction, knowledge),
+        prompt,
         Revision,
         system=f"You are a careful editor for {display_name(org)}.\n{brand_card(org)}",
         tier=WRITER_TIER,
@@ -81,7 +87,39 @@ def propose(draft: ContentDraft, instruction: str) -> dict:
     )
     if plan is None or not plan.markdown.strip():
         raise ReviseError("The edit couldn't be written right now. Try again.")
-    verdict = fact_check_text(plan.markdown, display_name(org), knowledge)
+    return plan
+
+
+def _checked_edit(draft: ContentDraft, instruction: str, knowledge: str):
+    """Write the edit; if the fact check flags claims, rewrite once without them and check again."""
+    name = display_name(draft.organization)
+    plan = _write(draft, _prompt(draft, instruction, knowledge, _unsupported(draft.check_issues)))
+    verdict = fact_check_text(plan.markdown, name, knowledge)
+    if verdict.passed or not verdict.issues:
+        return plan, verdict
+    retry = ContentDraft(
+        organization=draft.organization,
+        title=plan.title or draft.title,
+        meta_description=plan.meta_description,
+        markdown=plan.markdown,
+    )
+    plan2 = _write(
+        retry, _prompt(retry, "Only remove the flagged claims.", knowledge, _unsupported(verdict.issues))
+    )
+    verdict2 = fact_check_text(plan2.markdown, name, knowledge)
+    plan2.summary = f"{plan.summary.strip()} Removed claims your brand facts don't back up."
+    return plan2, verdict2
+
+
+def propose(draft: ContentDraft, instruction: str) -> dict:
+    """Write the edit and store it as the article's pending proposal; returns it."""
+    instruction = " ".join(str(instruction or "").split())[:INSTRUCTION_MAX_CHARS]
+    if not instruction:
+        raise ReviseError("Say what to change in the article.")
+    if draft.status not in EDITABLE or not draft.markdown.strip():
+        raise ReviseError("This article isn't finished yet, so it can't be edited.")
+    knowledge = brand_facts(draft.organization, draft.title or draft.topic, KNOWLEDGE_CHARS)
+    plan, verdict = _checked_edit(draft, instruction, knowledge)
     proposal = {
         "id": secrets.token_urlsafe(8),
         "instruction": instruction,

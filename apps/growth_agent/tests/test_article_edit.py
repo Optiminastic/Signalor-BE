@@ -2,6 +2,8 @@
 
 from unittest import mock
 
+from django.test import SimpleTestCase
+
 from apps.analyzer.models import ContentDraft
 from apps.analyzer.services import article_revise
 
@@ -92,3 +94,33 @@ class ArticleEditTests(GrowthApiTestCase):
         self.assertEqual(self.signed("POST", path, PRO_EMAIL).status_code, 404)
         conv = AgentConversation.objects.filter(article_id=self.article.id).first()
         self.assertIn(f"article #{self.article.id}", agent._system(self.program, conv))
+
+
+class FlaggedClaimTests(SimpleTestCase):
+    def test_a_failed_check_gets_one_clean_up_pass_that_names_the_claims(self):
+        from apps.analyzer.services import article_revise
+        from apps.analyzer.services.article_revise import Revision
+
+        draft = mock.Mock(
+            organization=mock.Mock(),
+            title="T",
+            meta_description="m",
+            markdown="# T\nWe have 100,000 customers.",
+            check_issues=["100,000 customers"],
+        )
+        first = Revision(title="T", meta_description="m", markdown="still 100,000 customers", summary="Done.")
+        clean = Revision(title="T", meta_description="m", markdown="clean", summary="x")
+        bad = mock.Mock(passed=False, issues=("100,000 customers not in knowledge",))
+        good = mock.Mock(passed=True, issues=())
+        with (
+            mock.patch.object(article_revise, "ContentDraft", side_effect=lambda **kw: mock.Mock(**kw)),
+            mock.patch.object(article_revise, "display_name", return_value="Brand"),
+            mock.patch.object(article_revise, "brand_card", return_value="card"),
+            mock.patch.object(article_revise, "ask_structured", side_effect=[first, clean]) as ask,
+            mock.patch.object(article_revise, "fact_check_text", side_effect=[bad, good]),
+        ):
+            plan, verdict = article_revise._checked_edit(draft, "Mention the brand", "facts")
+        self.assertEqual(plan.markdown, "clean")
+        self.assertTrue(verdict.passed)
+        self.assertIn("100,000 customers", ask.call_args_list[0].args[0])
+        self.assertIn("100,000 customers not in knowledge", ask.call_args_list[1].args[0])
