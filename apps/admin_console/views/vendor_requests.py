@@ -16,6 +16,7 @@ from shared.exceptions import ValidationError
 
 from ..selectors import vendor_requests as sel
 from ..serializers import first_error
+from ..services import backlink_catalog, order_send
 from ..services import vendor_requests as svc
 from ..throttling import AdminConsoleActionThrottle
 from ..vendor_models import VendorWorkItem
@@ -139,6 +140,56 @@ class VendorActivityView(ConsoleAPIView):
         raw = request.query_params.get("request")
         request_id = int(raw) if raw and raw.isdigit() else None
         return Response(sel.activity(slug[:40], request_id=request_id, page=page, size=size))
+
+
+class VendorSwitchSerializer(serializers.Serializer):
+    enabled = serializers.BooleanField()
+
+
+class VendorSwitchView(_ActionView):
+    """PUT /backlinks/vendors/<slug>/enabled/ {enabled}: show or hide the vendor's domains."""
+
+    def put(self, request, slug: str):
+        data = _valid(VendorSwitchSerializer, request.data)
+        return Response(
+            backlink_catalog.set_enabled(slug[:40], data["enabled"], actor=_actor(request), request=request)
+        )
+
+
+class VendorOrdersView(ConsoleAPIView):
+    """GET /backlinks/vendors/<slug>/orders/: an API vendor's orders waiting to be sent."""
+
+    def get(self, request, slug: str):
+        return Response({"orders": order_send.waiting_orders(slug[:40])})
+
+
+class OrderSendView(_ActionView):
+    """POST /backlinks/vendors/<slug>/orders/<pk>/send/: send it through the vendor's API, once."""
+
+    def post(self, request, slug: str, pk: int):
+        return Response(order_send.send_order(slug[:40], pk, actor=_actor(request), request=request))
+
+
+class OrderOutcomeSerializer(serializers.Serializer):
+    provider_order_id = serializers.CharField(max_length=120, required=False, allow_blank=True, default="")
+    not_placed = serializers.BooleanField(default=False)
+
+
+class OrderOutcomeView(_ActionView):
+    """POST .../orders/<pk>/outcome/: after an unclear send, record what the vendor did."""
+
+    def post(self, request, slug: str, pk: int):
+        data = _valid(OrderOutcomeSerializer, request.data)
+        return Response(
+            order_send.record_outcome(
+                slug[:40],
+                pk,
+                provider_order_id=data["provider_order_id"],
+                not_placed=data["not_placed"],
+                actor=_actor(request),
+                request=request,
+            )
+        )
 
 
 # ---- vendor side ---------------------------------------------------------------------------
