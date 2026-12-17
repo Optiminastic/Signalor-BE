@@ -34,6 +34,7 @@ from .services import (
     content_publish,
     llms_txt,
     page_enhancer,
+    page_findings,
     page_section_audit,
     wireframe_enhance,
     wireframe_sheet,
@@ -434,7 +435,12 @@ class PageSectionsView(APIView):
         url = str(request.query_params.get("url") or "").strip()
         if not url:
             return Response({"detail": "url is required."}, status=400)
-        return Response({"audit": page_section_audit.saved_audit(run, url)})
+        return Response(
+            {
+                "audit": page_section_audit.saved_audit(run, url),
+                "findings": page_findings.page_findings(run, url),
+            }
+        )
 
     def post(self, request, slug):
         run, _, err = _brand_run(request, slug, write=True)

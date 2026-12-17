@@ -38,6 +38,7 @@ from ..models import AnalysisRun, ContentPageAudit
 from ..site_audit.client import SiteAuditClient, SiteAuditError
 from . import content_optimisation, page_enhancer
 from .content_optimisation import list_pages_for_run
+from .page_findings import page_findings
 from .page_sections import Section, parse_sections
 from .section_edit_rules import is_locked, is_quote_section, keep_edit, overused
 
@@ -87,11 +88,13 @@ def _section_listing(sections: list[Section]) -> str:
 def build_prompt(context: dict, sections: list[Section]) -> str:
     asked = "\n".join(f"- {p}" for p in context["prompts"]) or "(none tracked yet)"
     links = "\n".join(f"- {path} ({title or 'untitled'})" for path, title in context["links"]) or "(none)"
+    found = "\n".join(f"- {f['title']}: {f['description']}" for f in context.get("findings", [])) or "(none)"
     return (
         f"Brand: {context['brand']}\nPage on the brand's own site: {context['url']}\n\n"
         "THE PAGE, AS SECTIONS (the brand speaking for itself; trust it over other notes):\n"
         f"{_section_listing(sections)}\n\n"
         f"WHAT BUYERS ASK AI ENGINES:\n{asked}\n\n"
+        f"PROBLEMS THE SITE ANALYSIS FOUND ON THIS PAGE (fix them where a section's edits allow):\n{found}\n\n"
         f"MORE FACTS FROM THE BRAND'S SITE (use only where they agree with the page):\n"
         f"{context['knowledge'] or '(none)'}\n\n"
         f"PAGES ON THE BRAND'S SITE YOU MAY LINK TO:\n{links}\n\n"
@@ -231,6 +234,7 @@ def page_context(run: AnalysisRun, url: str, title: str) -> dict:
         "brand": display_name(org),
         "url": url,
         "prompts": page_enhancer._prompts(run),
+        "findings": page_findings(run, url),
         "knowledge": brand_facts(org, title or url, KNOWLEDGE_CHARS),
         "links": sorted(links.items()),
         "link_paths": sorted(links),
@@ -344,6 +348,7 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "sections": results,
         "check_passed": passed,
         "check_issues": issues,
+        "findings": context.get("findings", []),
     }
     save_audit(run, url, result)
     return result

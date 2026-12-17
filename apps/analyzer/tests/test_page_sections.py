@@ -323,3 +323,55 @@ class ScanTraceTests(SectionsApiTests):
         bind.assert_called_once()
         end.assert_called_once()
         unbind.assert_called_once()
+
+
+class PageFindingsTests(SectionsApiTests):
+    def finding(self, run, pages, status="pending", title="Remove keyword stuffing"):
+        from apps.analyzer.models import Recommendation, UserAction
+
+        rec = Recommendation.objects.create(
+            analysis_run=run,
+            pillar="content",
+            priority="high",
+            title=title,
+            description="d",
+            action="a",
+            category="content",
+            affected_pages=pages,
+        )
+        return UserAction.objects.create(
+            user_email=OWNER,
+            analysis_run=run,
+            recommendation=rec,
+            action_type="content",
+            title=title,
+            description="The phrase is over-repeated.",
+            status=status,
+        )
+
+    def test_only_open_findings_on_this_page_are_listed(self):
+        from apps.analyzer.services.page_findings import page_findings, same_page
+
+        mine = self.finding(self.run, ["https://www.bandra.example/rooms/"])
+        self.finding(self.run, ["https://bandra.example/about"], title="Other page")
+        self.finding(self.run, ["https://bandra.example/rooms"], status="completed", title="Done")
+        self.assertTrue(same_page("http://Bandra.example/rooms?x=1", "https://www.bandra.example/rooms/"))
+        found = page_findings(self.run, "https://bandra.example/rooms")
+        self.assertEqual([f["action_id"] for f in found], [mine.id])
+
+    def test_saved_audit_returns_findings_and_another_brand_gets_none(self):
+        self.finding(self.run, ["https://bandra.example/"])
+        res = self.client.get(self.endpoint, {"email": OWNER, "url": "https://bandra.example/"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual([f["title"] for f in res.json()["findings"]], ["Remove keyword stuffing"])
+        other = self.client.get(
+            self.endpoint, {"email": "stranger@example.test", "url": "https://bandra.example/"}
+        )
+        self.assertIn(other.status_code, (403, 404))
+
+    def test_the_writer_is_told_about_the_findings(self):
+        self.finding(self.run, ["https://bandra.example/"])
+        res, ask = self.scan(self.plan())
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("Remove keyword stuffing", ask.call_args.args[0])
+        self.assertEqual(res.json()["audit"]["findings"][0]["title"], "Remove keyword stuffing")
