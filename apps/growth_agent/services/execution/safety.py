@@ -27,7 +27,8 @@ MAX_WORDS = 3500
 MIN_SECTIONS = 3
 META_MAX_CHARS = 160
 CHECK_TIER = "medium"
-CHECK_MAX_TOKENS = 800
+# Room for a long article's list of issues; a cut-off answer can't be read and fails the check.
+CHECK_MAX_TOKENS = 2000
 PURPOSE = "growth-brand-safety"
 
 BANNED_PHRASES = (
@@ -79,7 +80,8 @@ def _fact_check_prompt(text: str, brand_name: str, knowledge: str) -> str:
         f"You are a strict fact checker for {brand_name}. Compare the TEXT with the KNOWLEDGE.\n"
         "Fail the text if it states anything about the brand that the knowledge does not support "
         "(numbers, prices, customers, awards, integrations, rankings) or makes claims about competitors' "
-        "pricing, quality or failings. General industry explanations are fine.\n\n"
+        "pricing, quality or failings. General industry explanations are fine. List at most 8 issues, "
+        "each under 200 characters.\n\n"
         f"KNOWLEDGE:\n{knowledge or '(none)'}\n\nTEXT:\n{text}"
     )
 

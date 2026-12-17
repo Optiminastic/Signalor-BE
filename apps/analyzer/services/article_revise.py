@@ -52,7 +52,8 @@ def _prompt(draft: ContentDraft, instruction: str, knowledge: str) -> str:
     return (
         "Edit this article as the owner asks. Change only what the instruction asks; keep everything else "
         "word for word, including headings, links, lists, tables and the FAQ. Keep it in Markdown. Use only "
-        "facts from the brand knowledge or the article itself; never invent prices, numbers, awards or claims.\n\n"
+        "facts from the brand knowledge or the article itself; never invent prices, numbers, awards, customer "
+        "counts, ratings, reviews or claims. To mention the brand, describe what the knowledge says it does.\n\n"
         f"OWNER'S INSTRUCTION:\n{instruction}\n\n"
         f"BRAND KNOWLEDGE:\n{knowledge}\n\n"
         f"TITLE: {draft.title}\nMETA DESCRIPTION: {draft.meta_description}\n\n"
