@@ -95,3 +95,33 @@ def analysis_complete_blocks(
         }
     )
     return blocks
+
+
+def _escape(text: str) -> str:
+    """Slack treats <, > and & as markup (links, @channel pings); titles are free text."""
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def deliverable_shared_blocks(*, brand: str, title: str, client_part: str, plan_url: str) -> list[dict]:
+    """The message posted when an agency shares a Plan deliverable with the client."""
+    lines = [f"*{_escape(title.strip())}*"]
+    if client_part.strip():
+        lines.append(f"What we need from you: {_escape(client_part.strip())}")
+    return [
+        {
+            "type": "header",
+            "text": {"type": "plain_text", "text": f"New deliverable for {brand}"},
+        },
+        {"type": "section", "text": {"type": "mrkdwn", "text": "\n".join(lines)}},
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": "Open the plan"},
+                    "url": plan_url,
+                    "style": "primary",
+                }
+            ],
+        },
+    ]
