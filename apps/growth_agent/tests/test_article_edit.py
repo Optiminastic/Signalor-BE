@@ -2,7 +2,7 @@
 
 from unittest import mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from apps.analyzer.models import ContentDraft
 from apps.analyzer.services import article_revise
@@ -124,3 +124,23 @@ class FlaggedClaimTests(SimpleTestCase):
         self.assertTrue(verdict.passed)
         self.assertIn("100,000 customers", ask.call_args_list[0].args[0])
         self.assertIn("100,000 customers not in knowledge", ask.call_args_list[1].args[0])
+
+
+class OutOfCreditTests(SimpleTestCase):
+    def test_an_out_of_credit_refusal_is_named(self):
+        with mock.patch.object(article_revise, "account_problem", return_value=402):
+            self.assertIn("out of credit", article_revise._unavailable())
+        with mock.patch.object(article_revise, "account_problem", return_value=None):
+            self.assertIn("Try again", article_revise._unavailable())
+
+    @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
+    def test_the_client_remembers_an_account_refusal(self):
+        from django.core.cache import cache
+
+        from core.llm import client
+
+        cache.delete(client._ACCOUNT_FLAG_KEY)
+        self.assertIsNone(client.account_problem())
+        client._flag_account_problem(402)
+        self.assertEqual(client.account_problem(), 402)
+        cache.delete(client._ACCOUNT_FLAG_KEY)

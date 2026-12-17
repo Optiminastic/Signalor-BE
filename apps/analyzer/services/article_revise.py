@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from apps.growth_agent.services.execution.brand import brand_card, brand_facts, display_name
 from apps.growth_agent.services.execution.safety import fact_check_text
 from apps.growth_agent.services.execution.writer import KNOWLEDGE_CHARS, WRITER_TIER
+from core.llm.client import OUT_OF_CREDIT, account_problem
 from core.llm.structured import ask_structured
 
 from ..models import ContentDraft
@@ -74,6 +75,21 @@ def _prompt(draft: ContentDraft, instruction: str, knowledge: str, flagged: str 
     )
 
 
+def _unavailable() -> str:
+    """Why no edit came back: the AI account's refusal when there was one, else a plain retry."""
+    status = account_problem()
+    if status == OUT_OF_CREDIT:
+        return (
+            "The AI service is out of credit, so no edit was written. Nothing is wrong with the request: "
+            "add credit to the AI account, then ask again."
+        )
+    if status:
+        return (
+            "The AI service refused the request (account problem), so no edit was written. Ask again later."
+        )
+    return "The edit couldn't be written right now. Try again."
+
+
 def _write(draft: ContentDraft, prompt: str) -> Revision:
     org = draft.organization
     plan = ask_structured(
@@ -86,7 +102,7 @@ def _write(draft: ContentDraft, prompt: str) -> Revision:
         purpose=PURPOSE,
     )
     if plan is None or not plan.markdown.strip():
-        raise ReviseError("The edit couldn't be written right now. Try again.")
+        raise ReviseError(_unavailable())
     return plan
 
 
