@@ -93,7 +93,7 @@ class QueryTests(TestCase):
 
     def test_authority_band_and_paging(self):
         task = bx.dataforseo_task(bx.parse_query("domains", {"band": "41-60", "page": "3"}))
-        self.assertEqual(task["offset"], 100)
+        self.assertEqual((task["offset"], task["limit"]), (50, 25))
         self.assertEqual(task["filters"], [["rank", ">=", 41], "and", ["rank", "<=", 60]])
 
     def test_anchor_labels(self):
