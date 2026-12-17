@@ -19,6 +19,7 @@ from django.utils import timezone
 from ..action_sync import display_pillar
 from ..models import AnalysisRun, PlanDeliverable, PlanDeliverableAction, UserAction
 from .overview_kpis import brand_visibility
+from .sow_seed import has_sow_plan, seed_if_new
 
 P, Own, St = PlanDeliverable.Pillar, PlanDeliverable.Owner, PlanDeliverable.Status
 IMPACT_DELAY_DAYS = 14  # AI pickup: impact is measured on an analysis at least this long after going live
@@ -80,7 +81,13 @@ def _org_actions(run: AnalysisRun):
 
 @transaction.atomic
 def sync_from_actions(run: AnalysisRun) -> int:
-    """Create a deliverable for every Action not yet in the plan. Returns how many were added."""
+    """Create a deliverable for every Action not yet in the plan. Returns how many were added.
+
+    A plan started from the Master SOW is the SOW's 30 activities, so findings do not
+    add rows of their own to it (they are not turned into deliverables here).
+    """
+    if run.organization_id and has_sow_plan(run.organization_id):
+        return 0
     linked = set(
         PlanDeliverableAction.objects.filter(deliverable__organization_id=run.organization_id).values_list(
             "user_action_id", flat=True
@@ -176,6 +183,7 @@ def plan_payload(run: AnalysisRun, limit: int = 200) -> dict:
     if ready and run.organization_id:
         # Build the run's Actions if nobody opened the Actions page yet (idempotent).
         materialize_run_actions(run, run.organization.owner_email)
+    seed_if_new(run)
     sync_from_actions(run)
     refresh_impact(run)
     rows = (
