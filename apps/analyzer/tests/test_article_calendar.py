@@ -260,3 +260,44 @@ class ScheduleTests(Base):
         )
         self.assertEqual(res.json()["results"][0]["detail"], "Article not found.")
         start.assert_not_called()
+
+
+class PromptArticleTests(Base):
+    def gap(self, **over):
+        from apps.analyzer.models import ContentGap
+
+        fields = {
+            "organization": self.org,
+            "analysis_run": self.run,
+            "topic": "Oak furniture care",
+            "prompts": [
+                {"id": 1, "text": "how to oil oak", "volume": 500},
+                {"id": 2, "text": "oak vs teak", "volume": 90},
+            ],
+        }
+        return ContentGap.objects.create(**(fields | over))
+
+    def create(self, body, email=OWNER):
+        with mock.patch(GENERATE):
+            return self.client.post(f"{self.base}drafts/", {"email": email, **body}, format="json")
+
+    def test_ticked_prompts_from_the_gap_become_the_target(self):
+        gap = self.gap()
+        res = self.create(
+            {"gap_id": gap.id, "prompts": ["oak vs teak", "made up prompt"], "template_id": self.template.id}
+        )
+        self.assertEqual(res.status_code, 202)
+        draft = ContentDraft.objects.get(pk=res.json()["id"])
+        self.assertEqual(
+            (draft.topic, [p["text"] for p in draft.prompts]), ("Oak furniture care", ["oak vs teak"])
+        )
+        gap.refresh_from_db()
+        self.assertEqual((gap.status, gap.draft_id), ("drafted", draft.id))
+
+    def test_another_brands_gap_is_not_found(self):
+        other = Organization.objects.create(name="Other", url="https://other.example/", owner_email=OWNER)
+        gap = self.gap(organization=other, analysis_run=None)
+        self.assertEqual(self.create({"gap_id": gap.id}).status_code, 404)
+        self.assertEqual(
+            self.create({"gap_id": self.gap().id, "prompts": ["nothing matches"]}).status_code, 400
+        )

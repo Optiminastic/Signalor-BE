@@ -59,6 +59,31 @@ def _brand_run(request, slug: str, *, write: bool):
     return run, email, None
 
 
+def _chosen_prompts(run, data):
+    """(gap, prompts, error). The prompts come from the brand's own open gap, never from
+    the request's text; ``prompts`` (texts) may narrow them to the ones the owner ticked."""
+    raw = data.get("gap_id")
+    if raw in (None, ""):
+        return None, [], None
+    try:
+        gap_pk = int(raw)
+    except (TypeError, ValueError):
+        return None, [], Response({"detail": "gap_id must be a number."}, status=400)
+    gap = ContentGap.objects.filter(
+        pk=gap_pk, organization_id=run.organization_id, status=ContentGap.Status.OPEN
+    ).first()
+    if gap is None:
+        return None, [], Response({"detail": "Those prompts aren't open any more."}, status=404)
+    prompts = content_drafts.prompt_list(gap.prompts)
+    # The ticked ones, matched against the gap's own prompts (unknown text is ignored).
+    wanted = {str(t).strip() for t in data.get("prompts") or [] if str(t).strip()}
+    if wanted:
+        prompts = [p for p in prompts if p["text"] in wanted]
+    if not prompts:
+        return None, [], Response({"detail": "Pick at least one prompt."}, status=400)
+    return gap, prompts[: content_drafts.MAX_DRAFT_PROMPTS], None
+
+
 def _parse_day(raw, *, allow_empty: bool = False):
     """(date or None, error response or None) for a YYYY-MM-DD calendar day."""
     if raw in (None, "") and allow_empty:
@@ -216,8 +241,12 @@ class ContentDraftListView(APIView):
             topic = content_drafts.topic_for_action(action)
         else:
             topic = str(request.data.get("topic") or "").strip()[: content_drafts.TOPIC_MAX_CHARS]
-            if not topic:
-                return Response({"detail": "Give an action_id or a topic."}, status=400)
+        gap, prompts, gap_err = _chosen_prompts(run, request.data)
+        if gap_err:
+            return gap_err
+        topic = topic or (gap.topic[: content_drafts.TOPIC_MAX_CHARS] if gap else "")
+        if not topic:
+            return Response({"detail": "Give an action_id, a topic or prompts to answer."}, status=400)
 
         setup, err = _article_setup(run, request.data)
         if err:
@@ -237,8 +266,13 @@ class ContentDraftListView(APIView):
             created_by=email,
             scheduled_for=day,
             status=ContentDraft.Status.QUEUED if day else ContentDraft.Status.GENERATING,
+            prompts=prompts,
             **setup,
         )
+        if gap:
+            ContentGap.objects.filter(pk=gap.pk, status=ContentGap.Status.OPEN).update(
+                status=ContentGap.Status.DRAFTED, draft=draft
+            )
         if content_calendar.write_now(draft):
             content_drafts.start_generation(draft.id)
         return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
