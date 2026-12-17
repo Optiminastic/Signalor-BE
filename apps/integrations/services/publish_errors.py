@@ -16,6 +16,10 @@ class PublishFailed(Exception):
     pass
 
 
+class AccessRefused(PublishFailed):
+    """The platform turned the key or connection down (HTTP 401/403)."""
+
+
 class PublishUncertain(Exception):
     pass
 
@@ -46,7 +50,7 @@ def refused(platform: str, resp: requests.Response) -> PublishFailed:
     except ValueError:
         pass
     if resp.status_code in (401, 403):
-        return PublishFailed(
+        return AccessRefused(
             f"{platform} refused the connection. Reconnect it in Integrations and try again."
         )
     suffix = f": {message}" if message else ""

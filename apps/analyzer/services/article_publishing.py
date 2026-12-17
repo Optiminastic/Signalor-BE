@@ -1,4 +1,5 @@
-"""Send Content articles to the brand's own site: WordPress, Shopify or GitHub.
+"""Send Content articles to the brand's own site: WordPress, Shopify, GitHub,
+Webflow, Wix, HubSpot or Ghost.
 
 A send is approved by the click for the exact text at that moment (hashed);
 if the article changes before it goes out, the send stops. Drafts are the
@@ -59,6 +60,21 @@ def _integration(org, provider) -> Integration | None:
     )
 
 
+def keyed_for(org, provider: str) -> Integration | None:
+    """A blog connected with the owner's own key (Webflow, Wix, HubSpot, Ghost)."""
+    found = _integration(org, provider)
+    return found if found and found.access_token_encrypted else None
+
+
+# Blogs connected with a key: (platform, label, can schedule through its API).
+KEYED = (
+    ("webflow", "Webflow", False),
+    ("wix", "Wix", False),
+    ("hubspot", "HubSpot", True),
+    ("ghost", "Ghost", True),
+)
+
+
 def github_for(org) -> GithubInstallation | None:
     return (
         GithubInstallation.objects.filter(organization=org, is_active=True)
@@ -93,7 +109,20 @@ def targets(org) -> list[dict]:
             "name": gh.repo_full_name if gh else "",
             "can_schedule": False,
         },
+        *[_keyed_target(org, *row) for row in KEYED],
     ]
+
+
+def _keyed_target(org, platform: str, label: str, can_schedule: bool) -> dict:
+    found = keyed_for(org, platform)
+    name = found.metadata.get("name", "") if found else ""
+    return {
+        "platform": platform,
+        "label": label,
+        "connected": bool(found),
+        "name": name,
+        "can_schedule": can_schedule,
+    }
 
 
 class RequestError(Exception):
@@ -220,10 +249,19 @@ def mark_done(
         draft.save(update_fields=["status", "published_url", "published_at", "updated_at"])
 
 
+def remember(pub: ArticlePublication, *, external_id: str, container_id: str = "") -> None:
+    """Keep the post's id as soon as the site made it, so a later failed step
+    (e.g. publishing it) is followed by an update, never a second post."""
+    pub.external_id, pub.container_id = external_id[:120], container_id[:120]
+    pub.save(update_fields=["external_id", "container_id", "updated_at"])
+
+
 def previous(pub: ArticlePublication) -> ArticlePublication | None:
-    """The last successful send of this article to the same platform, to update rather than duplicate."""
+    """The last send of this article to the same platform that made a post there
+    (finished, or stopped after the post was made), to update rather than duplicate."""
+    made = [Pub.Status.DONE, Pub.Status.FAILED, Pub.Status.UNKNOWN]
     return (
-        Pub.objects.filter(draft_id=pub.draft_id, platform=pub.platform, status=Pub.Status.DONE)
+        Pub.objects.filter(draft_id=pub.draft_id, platform=pub.platform, status__in=made)
         .exclude(pk=pub.pk)
         .exclude(external_id="")
         .order_by("-created_at", "-id")

@@ -2,6 +2,7 @@ from django.urls import path
 
 from .agent_views import AgentPlanRefreshView, AgentPlanView
 from .article_views import ArticleTemplateDetailView, ArticleTemplateListView
+from .blog_connect_views import BlogConnectView, BlogDisconnectView
 from .calendar_views import ArticleCalendarView, ArticleScheduleView
 from .draft_views import (
     ContentCalendarView,
@@ -539,6 +540,16 @@ urlpatterns = [
         name="content-gap-draft",
     ),
     path("runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"),
+    path(
+        "runs/s/<str:slug>/content/publish/connect/",
+        BlogConnectView.as_view(),
+        name="content-blog-connect",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publish/connect/<str:platform>/",
+        BlogDisconnectView.as_view(),
+        name="content-blog-disconnect",
+    ),
     path(
         "runs/s/<str:slug>/content/publish/targets/",
         PublishTargetsView.as_view(),

@@ -164,7 +164,15 @@ class AccessTests(Base):
         targets = self.client.get(f"{self.base}publish/targets/", {"email": OWNER}).json()["targets"]
         self.assertEqual(
             {t["platform"]: t["connected"] for t in targets},
-            {"wordpress": True, "shopify": False, "github": False},
+            {
+                "wordpress": True,
+                "shopify": False,
+                "github": False,
+                "webflow": False,
+                "wix": False,
+                "hubspot": False,
+                "ghost": False,
+            },
         )
         self.send(platform="wordpress")
         listed = self.client.get(f"{self.base}publications/", {"email": OWNER}).json()["publications"]

@@ -1,4 +1,5 @@
-"""The platform half of publishing: turn an article into a post on WordPress, Shopify or GitHub.
+"""The platform half of publishing: turn an article into a post on WordPress, Shopify or GitHub
+(Webflow, Wix, HubSpot and Ghost are in article_senders_blogs).
 
 Called by article_publishing.send with a claimed publication. Raises
 PublishFailed (nothing created) or PublishUncertain (may have been created).
@@ -27,7 +28,10 @@ LIVE_CHECK_TIMEOUT = 10
 
 
 def deliver(pub: ArticlePublication) -> None:
-    {"wordpress": _wordpress, "shopify": _shopify, "github": _github}[pub.platform](pub)
+    from .article_senders_blogs import SENDERS  # Webflow, Wix, HubSpot, Ghost
+
+    own = {"wordpress": _wordpress, "shopify": _shopify, "github": _github}
+    {**own, **SENDERS}[pub.platform](pub)
 
 
 def _wordpress(pub: ArticlePublication) -> None:

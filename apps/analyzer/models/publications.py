@@ -11,6 +11,10 @@ class ArticlePublication(models.Model):
         WORDPRESS = "wordpress", "WordPress"
         SHOPIFY = "shopify", "Shopify"
         GITHUB = "github", "GitHub"
+        WEBFLOW = "webflow", "Webflow"
+        WIX = "wix", "Wix"
+        HUBSPOT = "hubspot", "HubSpot"
+        GHOST = "ghost", "Ghost"
 
     class Mode(models.TextChoices):
         DRAFT = "draft", "Draft"
