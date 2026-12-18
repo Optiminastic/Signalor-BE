@@ -37,7 +37,13 @@ from .dodo_invoice import (
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
 from .subscription_utils import get_account_type, is_free_email, is_internal_email
-from .trial import TRIAL_METADATA_KEY, TRIAL_METADATA_VALUE, trial_days_for
+from .trial import (
+    TRIAL_METADATA_KEY,
+    TRIAL_METADATA_VALUE,
+    is_trial_start,
+    period_end,
+    trial_days_for,
+)
 
 
 def _dodo_opposite_mode_hint() -> str:
@@ -769,6 +775,9 @@ class DodoWebhookView(APIView):
             return
 
         sub, _ = Subscription.objects.get_or_create(email=email)
+        if is_trial_start(data.get("metadata", {}), sub):
+            self._handle_trial_started(data, sub)
+            return
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = "active"
@@ -825,6 +834,32 @@ class DodoWebhookView(APIView):
             self._record_partner_commission(email, data)
         except Exception:
             logger.exception("partners: record_commission failed for %s", email)
+
+    def _handle_trial_started(self, data, sub):
+        """A trial checkout completed: access starts now, billing starts on day 8.
+
+        Nothing has been charged, so none of the paid-purchase side effects run
+        here. They run once from ``_complete_trial`` when the first real charge lands.
+        """
+        sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
+        sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
+        sub.status = Subscription.Status.TRIALING
+        metadata = data.get("metadata", {})
+        if metadata.get("plan") in KNOWN_PLANS:
+            sub.plan = metadata["plan"]
+        trial_ends = period_end(data)
+        if trial_ends:
+            sub.current_period_end = trial_ends
+        sub.save(
+            update_fields=[
+                "payment_subscription_id",
+                "payment_customer_id",
+                "status",
+                "current_period_end",
+                "plan",
+            ]
+        )
+        logger.info("Trial started for %s (plan=%s)", sub.email, sub.plan)
 
     def _handle_subscription_renewed(self, data):
         """Subscription renewed for next period."""

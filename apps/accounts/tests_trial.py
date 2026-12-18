@@ -1,5 +1,6 @@
 """Seven-day free trial: switch, eligibility, checkout, webhooks and status API."""
 
+import json
 import os
 from unittest import mock
 
@@ -7,7 +8,9 @@ from django.test import TestCase
 from django.urls import reverse
 
 from apps.accounts import trial
-from apps.accounts.models import Subscription
+from apps.accounts.models import InvoiceRecord, Subscription
+from apps.accounts.tests_payments import WEBHOOK_SECRET, _sign
+from apps.accounts.views import DodoWebhookView
 
 BUYER = "buyer@acme-brand.com"
 INTERNAL = "devops@optiminastic.com"
@@ -141,3 +144,91 @@ class TrialCheckoutTests(TestCase):
     def test_internal_email_gets_no_trial(self):
         _, kwargs = self._checkout("7", email=INTERNAL, plan="starter")
         self.assertNotIn("subscription_data", kwargs)
+
+
+PAID_SIDE_EFFECTS = (
+    "_grant_plan_credits",
+    "_queue_billing_emails",
+    "_save_invoice_record",
+    "_record_partner_commission",
+)
+
+
+def _event(type_, *, plan="starter", trial=False, payment_id="", amount=None):
+    data = {
+        "subscription_id": "sub_trial_1",
+        "customer": {"customer_id": "cus_trial_1", "email": BUYER},
+        "metadata": {"email": BUYER, "plan": plan, **({"trial": "1"} if trial else {})},
+        "next_billing_date": "2026-12-25T00:00:00Z",
+    }
+    if payment_id:
+        data["payment_id"] = payment_id
+    if amount is not None:
+        data["total_amount"] = amount
+    return json.dumps({"type": type_, "data": data}).encode()
+
+
+class WebhookTestCase(TestCase):
+    """Posts signed events with every paid side effect replaced by a mock."""
+
+    def setUp(self):
+        env = mock.patch.dict(os.environ, {"DODO_WEBHOOK_SECRET": WEBHOOK_SECRET})
+        env.start()
+        self.addCleanup(env.stop)
+        self.url = reverse("accounts:dodo-webhook")
+        self.sequence = 0
+        self.fx = {}
+        for name in PAID_SIDE_EFFECTS:
+            patcher = mock.patch.object(DodoWebhookView, name)
+            self.fx[name] = patcher.start()
+            self.addCleanup(patcher.stop)
+        referee = mock.patch("apps.referrals.services.on_referee_first_payment")
+        self.fx["referee"] = referee.start()
+        self.addCleanup(referee.stop)
+
+    def post(self, body: bytes):
+        self.sequence += 1
+        headers = _sign(body, msg_id=f"msg_{self.sequence}")
+        return self.client.post(self.url, body, content_type="application/json", **headers)
+
+    def sub(self) -> Subscription:
+        return Subscription.objects.get(email=BUYER)
+
+    def assert_no_paid_side_effects(self):
+        for fake in self.fx.values():
+            fake.assert_not_called()
+
+
+class TrialStartWebhookTests(WebhookTestCase):
+    def test_trial_start_is_trialing_with_no_paid_side_effects(self):
+        resp = self.post(_event("subscription.active", trial=True))
+        self.assertEqual(resp.status_code, 200)
+        sub = self.sub()
+        self.assertEqual(sub.status, "trialing")
+        self.assertTrue(sub.is_active)
+        self.assertEqual(sub.plan, "starter")
+        self.assertEqual(sub.payment_subscription_id, "sub_trial_1")
+        self.assertEqual(sub.current_period_end.day, 25)
+        self.assertEqual(InvoiceRecord.objects.count(), 0)
+        self.assert_no_paid_side_effects()
+
+    def test_replayed_trial_start_is_harmless(self):
+        body = _event("subscription.active", trial=True)
+        self.post(body)
+        self.post(body)
+        self.assertEqual(self.sub().status, "trialing")
+        self.assert_no_paid_side_effects()
+
+    def test_activation_without_the_trial_flag_is_unchanged(self):
+        self.post(_event("subscription.active", payment_id="pay_1"))
+        self.assertEqual(self.sub().status, "active")
+        self.fx["_grant_plan_credits"].assert_called_once()
+        self.fx["referee"].assert_called_once()
+
+    def test_trial_flag_after_the_first_charge_is_a_normal_activation(self):
+        Subscription.objects.create(
+            email=BUYER, status="active", last_invoice_payment_id="pay_1", plan="starter"
+        )
+        self.post(_event("subscription.active", trial=True, payment_id="pay_2"))
+        self.assertEqual(self.sub().status, "active")
+        self.fx["_save_invoice_record"].assert_called_once()
