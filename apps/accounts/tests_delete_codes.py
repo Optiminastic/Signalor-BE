@@ -5,6 +5,7 @@ Run: manage.py test apps.accounts.tests_delete_codes --settings=config.settings.
 
 import re
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.core import mail
 from django.test import TestCase, override_settings
@@ -114,6 +115,16 @@ class DeleteAccountApiTests(TestCase):
         self.assertEqual([m.to for m in mail.outbox], [[EMAIL]])
         self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")
         self.assertIn("signalor.ai", mail.outbox[0].subject)
+
+    def test_an_email_that_could_not_be_sent_is_a_503_not_a_false_success(self):
+        with patch("apps.accounts.delete_codes.send_mail", return_value=0):
+            response = self.request_code()
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["code"], "delete_code_email_failed")
+        # The undelivered code is gone: it cannot be guessed, and it does not use up
+        # the hourly allowance or the wait before the next try.
+        self.assertEqual(DeletionCode.objects.count(), 0)
+        self.assertEqual(self.request_code().status_code, 202)
 
     def test_a_second_request_inside_the_wait_is_429_and_sends_nothing(self):
         self.request_code()

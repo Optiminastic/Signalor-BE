@@ -3,7 +3,14 @@
 from rest_framework import status
 from rest_framework.response import Response
 
-from .delete_codes import CodeThrottled, issue_code, send_code_email, verify_and_consume
+from .delete_codes import (
+    CodeEmailFailed,
+    CodeThrottled,
+    discard_code,
+    issue_code,
+    send_code_email,
+    verify_and_consume,
+)
 
 
 def code_required() -> Response:
@@ -41,5 +48,15 @@ def send_code(email: str, purpose: str, what: str) -> Response:
             status=status.HTTP_429_TOO_MANY_REQUESTS,
             headers={"Retry-After": str(exc.retry_after)},
         )
-    send_code_email(email, code, what)
+    try:
+        send_code_email(email, code, what)
+    except CodeEmailFailed:
+        discard_code(email, purpose)
+        return Response(
+            {
+                "detail": "We could not send the code email. Please try again in a few minutes.",
+                "code": "delete_code_email_failed",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
     return Response({"sent": True}, status=status.HTTP_202_ACCEPTED)
