@@ -291,3 +291,38 @@ class FirstChargeWebhookTests(WebhookTestCase):
         Subscription.objects.filter(email=BUYER).update(status="unpaid")
         self.post(_event("payment.succeeded", payment_id="pay_legacy"))
         self.assertEqual(self.sub().status, "active")
+
+
+class TrialStatusTests(TestCase):
+    def setUp(self):
+        self.url = reverse("accounts:subscription-status")
+
+    def _status(self, email, trial_days="7"):
+        with mock.patch.dict(os.environ, {"TRIAL_PERIOD_DAYS": trial_days}):
+            return self.client.get(self.url, {"email": email}).json()
+
+    def test_new_account_is_offered_the_trial(self):
+        body = self._status(BUYER)
+        self.assertEqual(body["trial_days"], 7)
+        self.assertIsNone(body["trial_ends_at"])
+
+    def test_switch_off_offers_nothing(self):
+        self.assertEqual(self._status(BUYER, trial_days="")["trial_days"], 0)
+
+    def test_trialing_account_shows_when_the_trial_ends(self):
+        Subscription.objects.create(
+            email=BUYER,
+            status="trialing",
+            payment_subscription_id="sub_1",
+            current_period_end=trial.period_end({"next_billing_date": "2026-12-25T00:00:00Z"}),
+        )
+        body = self._status(BUYER)
+        self.assertEqual(body["trial_days"], 0)
+        self.assertTrue(body["trial_ends_at"].startswith("2026-12-25"))
+
+    def test_active_account_has_no_trial_end(self):
+        Subscription.objects.create(email=BUYER, status="active", payment_subscription_id="sub_1")
+        self.assertIsNone(self._status(BUYER)["trial_ends_at"])
+
+    def test_internal_account_is_never_offered_a_trial(self):
+        self.assertEqual(self._status(INTERNAL)["trial_days"], 0)

@@ -326,6 +326,14 @@ class CreateCheckoutSessionView(APIView):
             )
 
 
+def _trial_status_fields(email, sub=None):
+    """Trial fields shared by every branch of the subscription status response."""
+    trial_ends_at = None
+    if sub and sub.status == Subscription.Status.TRIALING and sub.current_period_end:
+        trial_ends_at = sub.current_period_end.isoformat()
+    return {"trial_days": trial_days_for(email), "trial_ends_at": trial_ends_at}
+
+
 class SubscriptionStatusView(APIView):
     """GET /api/payments/status/?email="""
 
@@ -357,6 +365,7 @@ class SubscriptionStatusView(APIView):
                     "limits": business,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_trial_status_fields(email),
                 }
             )
 
@@ -375,6 +384,7 @@ class SubscriptionStatusView(APIView):
                     "limits": sub.limits,
                     "account_type": account_type,
                     "invoice_available": bool(sub.last_invoice_payment_id),
+                    **_trial_status_fields(email, sub),
                 }
             )
         except Subscription.DoesNotExist:
@@ -389,6 +399,7 @@ class SubscriptionStatusView(APIView):
                     "limits": starter,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_trial_status_fields(email),
                 }
             )
 
