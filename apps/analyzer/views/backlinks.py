@@ -213,7 +213,11 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
 
         try:
             product = BacklinkProduct.objects.select_related("provider").get(
-                id=int(product_id), retail_price_cents__gt=0
+                # A switched-off vendor is hidden from the catalog; refuse it here too, so a
+                # page opened before the switch can't still buy its domains.
+                id=int(product_id),
+                retail_price_cents__gt=0,
+                provider__is_enabled=True,
             )
         except (BacklinkProduct.DoesNotExist, TypeError, ValueError):
             return Response(
