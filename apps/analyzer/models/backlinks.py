@@ -396,6 +396,10 @@ class BacklinkOrder(models.Model):
     currency = models.CharField(max_length=3, default="USD")
 
     provider_order_id = models.CharField(max_length=120, blank=True, default="")
+    # Set when staff click "Send to vendor", before the vendor's API is called. While it is
+    # set without a provider_order_id the outcome is unknown, so the order is never sent again
+    # until staff record what the vendor did (see admin_console.services.order_send).
+    vendor_send_started_at = models.DateTimeField(null=True, blank=True)
     proof_url = models.URLField(max_length=2048, blank=True, default="")
     notes_for_provider = models.TextField(blank=True, default="")
     error_message = models.TextField(blank=True, default="")

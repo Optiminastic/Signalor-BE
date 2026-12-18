@@ -58,13 +58,17 @@ from .views.team import (
     TeamView,
 )
 from .views.vendor_requests import (
+    OrderOutcomeView,
+    OrderSendView,
     VendorActivityView,
     VendorContactView,
     VendorItemReviewView,
+    VendorOrdersView,
     VendorRequestCancelView,
     VendorRequestDetailView,
     VendorRequestNewLinkView,
     VendorRequestsView,
+    VendorSwitchView,
 )
 
 app_name = "admin_console"
@@ -147,6 +151,18 @@ urlpatterns = [
         name="vendor-item-review",
     ),
     path("backlinks/vendors/<slug:slug>/contact/", VendorContactView.as_view(), name="vendor-contact"),
+    path("backlinks/vendors/<slug:slug>/enabled/", VendorSwitchView.as_view(), name="vendor-switch"),
+    path("backlinks/vendors/<slug:slug>/orders/", VendorOrdersView.as_view(), name="vendor-orders"),
+    path(
+        "backlinks/vendors/<slug:slug>/orders/<int:pk>/send/",
+        OrderSendView.as_view(),
+        name="vendor-order-send",
+    ),
+    path(
+        "backlinks/vendors/<slug:slug>/orders/<int:pk>/outcome/",
+        OrderOutcomeView.as_view(),
+        name="vendor-order-outcome",
+    ),
     path("backlinks/vendors/<slug:slug>/activity/", VendorActivityView.as_view(), name="vendor-activity"),
     path("backlinks/metrics/refresh/", BacklinkMetricsRefreshView.as_view(), name="backlink-metrics-refresh"),
     path("growth/", GrowthView.as_view(), name="growth"),

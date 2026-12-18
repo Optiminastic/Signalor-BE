@@ -213,7 +213,11 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
 
         try:
             product = BacklinkProduct.objects.select_related("provider").get(
-                id=int(product_id), retail_price_cents__gt=0
+                # A switched-off vendor is hidden from the catalog; refuse it here too, so a
+                # page opened before the switch can't still buy its domains.
+                id=int(product_id),
+                retail_price_cents__gt=0,
+                provider__is_enabled=True,
             )
         except (BacklinkProduct.DoesNotExist, TypeError, ValueError):
             return Response(
@@ -227,8 +231,6 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
                 prompt_track = PromptTrack.objects.get(id=int(track_id), analysis_run=run)
             except (PromptTrack.DoesNotExist, TypeError, ValueError):
                 prompt_track = None
-
-        from apps.integrations.services.backlink_providers import get_client, has_api_client
 
         order = BacklinkOrder.objects.create(
             provider=product.provider,
@@ -244,24 +246,8 @@ class BacklinkOrderListCreateView(CheapReadsMixin, APIView):
             notes_for_provider=notes,
         )
 
-        if not has_api_client(product.provider.slug):
-            # A vendor added by hand: the order waits for payment, then for a work request.
-            return Response(_serialize_order(order), status=status.HTTP_201_CREATED)
-        try:
-            client = get_client(product.provider.slug)
-            result = client.place_order(
-                sku=product.sku,
-                target_url=target_url,
-                anchor_text=anchor_text,
-                notes=notes,
-            )
-            order.status = result.status or BacklinkOrder.Status.QUEUED
-            order.provider_order_id = result.provider_order_id or ""
-            order.ordered_at = timezone.now()
-            order.save(update_fields=["status", "provider_order_id", "ordered_at"])
-        except Exception as exc:
-            logger.exception("Immediate backlink order placement failed: %s", exc)
-
+        # Orders never go to the vendor from here: once paid, they wait in the admin panel
+        # until staff send them (Send to vendor, or a work request for a vendor without an API).
         return Response(_serialize_order(order), status=status.HTTP_201_CREATED)
 
 
@@ -363,7 +349,7 @@ class BacklinkOrderConfirmPaymentView(APIView):
 
     Finalises a pending_payment order. In production this would be called after
     a successful Stripe payment intent; for now it acts as a mock-checkout
-    confirmation that releases the order to the provider.
+    confirmation that queues the order for staff to send.
     """
 
     permission_classes = [AllowAny]
@@ -371,8 +357,6 @@ class BacklinkOrderConfirmPaymentView(APIView):
 
     def post(self, request, slug, order_id):
         from django.shortcuts import get_object_or_404
-
-        from apps.integrations.services.backlink_providers import get_client, has_api_client
 
         from ..models import BacklinkOrder
 
@@ -391,38 +375,12 @@ class BacklinkOrderConfirmPaymentView(APIView):
 
         payment_intent_id = (request.data.get("payment_intent_id") or "").strip()
 
-        if not has_api_client(order.provider.slug):
-            # A vendor added by hand has no API: the paid order is queued for staff to send
-            # in a work request (Backlinks > vendor > Work requests), where the vendor adds
-            # the live link and staff approval marks it delivered.
-            order.status = BacklinkOrder.Status.QUEUED
-            order.ordered_at = timezone.now()
-            order.payment_intent_id = payment_intent_id[:120]
-            order.save(update_fields=["status", "ordered_at", "payment_intent_id"])
-            return Response(_serialize_order(order))
-
-        try:
-            client = get_client(order.provider.slug)
-            result = client.place_order(
-                sku=order.product.sku,
-                target_url=order.target_url,
-                anchor_text=order.anchor_text,
-                notes=order.notes_for_provider,
-            )
-        except Exception as exc:
-            logger.exception("Backlink order place_order failed: %s", exc)
-            return Response(
-                {"detail": f"Provider rejected the order: {exc}"},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
-
-        order.status = result.status or BacklinkOrder.Status.QUEUED
-        order.provider_order_id = result.provider_order_id or ""
+        # Paid orders wait in the admin panel for every vendor: staff send an API vendor's with
+        # "Send to vendor" and any other vendor's in a work request. Nothing goes out from here.
+        order.status = BacklinkOrder.Status.QUEUED
         order.ordered_at = timezone.now()
-        if payment_intent_id:
-            order.payment_intent_id = payment_intent_id[:120]
-        order.save(update_fields=["status", "provider_order_id", "ordered_at", "payment_intent_id"])
-
+        order.payment_intent_id = payment_intent_id[:120]
+        order.save(update_fields=["status", "ordered_at", "payment_intent_id"])
         return Response(_serialize_order(order))
 
 

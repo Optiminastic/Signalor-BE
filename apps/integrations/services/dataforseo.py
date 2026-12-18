@@ -561,6 +561,9 @@ def fetch_domain_intersection(targets: list[str], exclude: list[str], *, limit: 
     task = {
         "targets": {str(i + 1): _normalize_target(t) for i, t in enumerate(targets)},
         "exclude_targets": [_normalize_target(e) for e in exclude],
+        # "partial": linked from at least one target. The default ("all") asks for sites
+        # linking to every target at once, which is empty for most competitor sets.
+        "intersection_mode": "partial",
         "include_subdomains": True,
         "limit": limit,
         "order_by": ["1.rank,desc"],

@@ -1,11 +1,10 @@
 """Staff onboarding of backlink vendors and the domains they sell.
 
-Safety rule: customer orders are placed through a vendor's integration
-(``backlink_providers.get_client``). A vendor added here has none, so it is
-created switched off and stays hidden from customers; turning it on would let
-customers pay for links nobody can order. Domains added to a vendor that *does*
-have an integration carry the vendor's own listing ID (SKU), which is what that
-integration sends when a customer orders.
+Customer orders never go straight to a vendor: each one waits in the admin panel.
+Staff send an API vendor's orders with "Send to vendor" (``order_send``) and any other
+vendor's in a work request (``vendor_requests``). So every vendor can be switched on;
+one added here starts off until staff turn it on. Domains added to a vendor that *does*
+have an integration carry the vendor's own listing ID (SKU), which its API needs.
 """
 
 from __future__ import annotations
@@ -49,7 +48,9 @@ RESERVED_SLUGS = {"new"}
 def _unique_slug(name: str) -> str:
     base = (slugify(name).replace("-", "_") or "vendor")[:32]
     slug, n = base, 2
-    while slug in RESERVED_SLUGS or BacklinkProvider.objects.filter(slug=slug).exists() or has_integration(slug):
+    while (
+        slug in RESERVED_SLUGS or BacklinkProvider.objects.filter(slug=slug).exists() or has_integration(slug)
+    ):
         slug = f"{base[:28]}_{n}"
         n += 1
     return slug
@@ -57,10 +58,19 @@ def _unique_slug(name: str) -> str:
 
 def _new_product(vendor: BacklinkProvider, row: dict, actor: str) -> BacklinkProduct:
     sku = row.get("sku") or f"{vendor.slug}-{row['domain']}-{row['link_type']}"
-    if not row.get("sku") and BacklinkProduct.objects.filter(provider=vendor, domain=row["domain"], link_type=row["link_type"]).exists():
-        raise ValidationError(f"{vendor.display_name} already sells a {row['link_type'].replace('_', ' ')} on {row['domain']}.")
+    if (
+        not row.get("sku")
+        and BacklinkProduct.objects.filter(
+            provider=vendor, domain=row["domain"], link_type=row["link_type"]
+        ).exists()
+    ):
+        raise ValidationError(
+            f"{vendor.display_name} already sells a {row['link_type'].replace('_', ' ')} on {row['domain']}."
+        )
     if BacklinkProduct.objects.filter(provider=vendor, sku=sku).exists():
-        raise ValidationError(f"{row['domain']} uses a listing ID that's already taken at {vendor.display_name}.")
+        raise ValidationError(
+            f"{row['domain']} uses a listing ID that's already taken at {vendor.display_name}."
+        )
     return BacklinkProduct.objects.create(
         provider=vendor,
         sku=sku,
@@ -104,7 +114,9 @@ def create_vendor(data: dict, *, actor: str, request=None) -> dict:
             )
             products = [_new_product(vendor, row, actor) for row in data.get("domains", [])]
     except IntegrityError as exc:  # a concurrent create of the same slug/sku
-        raise ValidationError("That vendor or domain was just added by someone else. Reload and try again.") from exc
+        raise ValidationError(
+            "That vendor or domain was just added by someone else. Reload and try again."
+        ) from exc
     audit.record(
         actor_email=actor,
         action="backlink_vendor_created",
@@ -112,7 +124,12 @@ def create_vendor(data: dict, *, actor: str, request=None) -> dict:
         detail={"name": vendor.display_name, "domains": [p.domain for p in products]},
         request=request,
     )
-    return {"slug": vendor.slug, "name": vendor.display_name, "enabled": vendor.is_enabled, "domains_added": len(products)}
+    return {
+        "slug": vendor.slug,
+        "name": vendor.display_name,
+        "enabled": vendor.is_enabled,
+        "domains_added": len(products),
+    }
 
 
 def add_domain(vendor_slug: str, data: dict, *, actor: str, request=None) -> dict:
@@ -179,7 +196,9 @@ def add_domains(vendor_slug: str, rows: list[dict], *, actor: str, request=None)
         with transaction.atomic():
             added = [_new_product(vendor, row, actor) for row in to_add]
     except IntegrityError as exc:
-        raise ValidationError("Some of these domains were just added by someone else. Reload and try again.") from exc
+        raise ValidationError(
+            "Some of these domains were just added by someone else. Reload and try again."
+        ) from exc
     audit.record(
         actor_email=actor,
         action="backlink_domains_imported",
@@ -193,8 +212,18 @@ def add_domains(vendor_slug: str, rows: list[dict], *, actor: str, request=None)
 # Fields the domain form edits. Placement (link_type), title and language are
 # not on the form, so an edit keeps whatever the domain already has.
 _EDITABLE = (
-    "domain", "sku", "domain_authority", "domain_rank", "monthly_traffic", "niche_tags", "country",
-    "do_follow", "wholesale_price_cents", "retail_price_cents", "currency", "lead_time_days",
+    "domain",
+    "sku",
+    "domain_authority",
+    "domain_rank",
+    "monthly_traffic",
+    "niche_tags",
+    "country",
+    "do_follow",
+    "wholesale_price_cents",
+    "retail_price_cents",
+    "currency",
+    "lead_time_days",
 )
 _EDITABLE_EXTRAS = ("link_rel", "domain_type", "spam_score")
 
@@ -223,12 +252,18 @@ def update_domain(vendor_slug: str, product_id: int, data: dict, *, actor: str, 
             )
         others = BacklinkProduct.objects.filter(provider=vendor).exclude(pk=product.pk)
         if others.filter(domain=data["domain"], link_type=product.link_type).exists():
-            raise ValidationError(f"{vendor.display_name} already sells a {product.get_link_type_display().lower()} on {data['domain']}.")
+            raise ValidationError(
+                f"{vendor.display_name} already sells a {product.get_link_type_display().lower()} on {data['domain']}."
+            )
         sku = sku or product.sku
         if others.filter(sku=sku).exists():
-            raise ValidationError(f"{data['domain']} uses a listing ID that's already taken at {vendor.display_name}.")
+            raise ValidationError(
+                f"{data['domain']} uses a listing ID that's already taken at {vendor.display_name}."
+            )
 
-        before = {f: getattr(product, f) for f in _EDITABLE} | {f: (product.extras or {}).get(f) for f in _EDITABLE_EXTRAS}
+        before = {f: getattr(product, f) for f in _EDITABLE} | {
+            f: (product.extras or {}).get(f) for f in _EDITABLE_EXTRAS
+        }
         product.domain = data["domain"]
         product.sku = sku
         product.domain_authority = data["domain_authority"]
@@ -251,7 +286,9 @@ def update_domain(vendor_slug: str, product_id: int, data: dict, *, actor: str, 
         try:
             product.save()
         except IntegrityError as exc:
-            raise ValidationError("That domain was just changed by someone else. Reload and try again.") from exc
+            raise ValidationError(
+                "That domain was just changed by someone else. Reload and try again."
+            ) from exc
     after = {f: getattr(product, f) for f in _EDITABLE} | {f: product.extras.get(f) for f in _EDITABLE_EXTRAS}
     changed = {f: {"from": before[f], "to": after[f]} for f in after if before[f] != after[f]}
     if changed:
@@ -263,3 +300,20 @@ def update_domain(vendor_slug: str, product_id: int, data: dict, *, actor: str, 
             request=request,
         )
     return {"id": product.pk, "domain": product.domain, "vendor": vendor.slug, "changed": sorted(changed)}
+
+
+def set_enabled(vendor_slug: str, enabled: bool, *, actor: str, request=None) -> dict:
+    """Switch a vendor on (customers can buy its domains) or off (hidden from customers)."""
+    vendor = BacklinkProvider.objects.filter(slug=vendor_slug).first()
+    if vendor is None:
+        raise NotFoundError("No such vendor.")
+    if vendor.is_enabled != enabled:
+        vendor.is_enabled = enabled
+        vendor.save(update_fields=["is_enabled"])
+        audit.record(
+            actor_email=actor,
+            action="backlink_vendor_on" if enabled else "backlink_vendor_off",
+            target=f"vendor:{vendor.slug}",
+            request=request,
+        )
+    return {"slug": vendor.slug, "enabled": vendor.is_enabled}

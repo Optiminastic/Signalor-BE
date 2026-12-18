@@ -92,6 +92,13 @@ class BrowseTests(_Base):
             page2 = self.client.get(self.url(), {"page": 2, "page_size": 1}).json()
         self.assertEqual((page2["total"], len(page2["results"])), (2, 1))
 
+    def test_25_rows_a_page_by_default_and_50_on_request(self):
+        with _as(OWNER):
+            self.assertEqual(self.client.get(self.url()).json()["page_size"], 25)
+            self.assertEqual(self.client.get(self.url(), {"page_size": 50}).json()["page_size"], 50)
+            # Never more than 50, whatever the page asks for.
+            self.assertEqual(self.client.get(self.url(), {"page_size": 500}).json()["page_size"], 50)
+
     def test_shows_the_brand_owners_balance(self):
         credits.adjust_by_staff(OWNER, 777, reason="test", actor="s@x.com")
         with _as(OWNER):
