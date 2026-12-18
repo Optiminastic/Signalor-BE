@@ -1876,9 +1876,16 @@ class DeleteAccountView(APIView):
                     models.Q(agency_email=email) | models.Q(member_email=email)
                 ).delete()
 
-                # The User row itself — without this the account silently restores
-                # on next sign-in. This was the original bug.
-                counts["user"], _ = User.objects.filter(email=email).delete()
+                # A staff member's console access (admin.signalor.ai) lives on this same
+                # row, because there is one User per email. Deleting the customer account
+                # must not delete the console account: clear the customer-side fields and
+                # keep the row, with its staff flag and password.
+                counts["staff_account_kept"] = User.objects.filter(email__iexact=email, is_staff=True).update(
+                    profile_photo_key="", phone_number="", has_seen_product_tour=False
+                )
+                # Everyone else: the User row itself — without this the account silently
+                # restores on next sign-in. This was the original bug.
+                counts["user"], _ = User.objects.filter(email=email, is_staff=False).delete()
         except OrganizationDeletionBlocked as exc:
             # The whole deletion rolled back: nothing of the account was deleted.
             logger.info("Account delete refused for %s: a brand has unresolved sends", email)
