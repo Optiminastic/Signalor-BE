@@ -37,6 +37,7 @@ from .dodo_invoice import (
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
 from .subscription_utils import get_account_type, is_free_email, is_internal_email
+from .trial import TRIAL_METADATA_KEY, TRIAL_METADATA_VALUE, trial_days_for
 
 
 def _dodo_opposite_mode_hint() -> str:
@@ -247,6 +248,10 @@ class CreateCheckoutSessionView(APIView):
                 checkout_kwargs["billing_address"] = {"country": country_raw}
             if len(currency_raw) == 3:
                 checkout_kwargs["billing_currency"] = currency_raw
+            trial_days = trial_days_for(email)
+            if trial_days:
+                checkout_kwargs["subscription_data"] = {"trial_period_days": trial_days}
+                checkout_kwargs["metadata"][TRIAL_METADATA_KEY] = TRIAL_METADATA_VALUE
             if discount_code_to_apply:
                 checkout_kwargs["discount_code"] = discount_code_to_apply
                 logger.info(
@@ -267,7 +272,7 @@ class CreateCheckoutSessionView(APIView):
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
-            return Response({"checkout_url": checkout_url})
+            return Response({"checkout_url": checkout_url, "trial_days": trial_days})
         except AuthenticationError:
             mode = dodo_mode_public()
             diag = _dodo_opposite_mode_hint()

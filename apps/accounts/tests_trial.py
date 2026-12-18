@@ -4,6 +4,7 @@ import os
 from unittest import mock
 
 from django.test import TestCase
+from django.urls import reverse
 
 from apps.accounts import trial
 from apps.accounts.models import Subscription
@@ -86,3 +87,57 @@ class PayloadHelperTests(TestCase):
             email=BUYER, status=Subscription.Status.ACTIVE, last_invoice_payment_id="pay_1"
         )
         self.assertFalse(trial.is_trial_start({"trial": "1"}, charged))
+
+
+def _fake_dodo():
+    session = mock.Mock()
+    session.checkout_url = "https://checkout.dodopayments.test/session"
+    client = mock.Mock()
+    client.checkout_sessions.create.return_value = session
+    return client
+
+
+@mock.patch.dict(
+    os.environ,
+    {"DODO_PRODUCT_ID_STARTER": "prod_starter", "DODO_PRODUCT_ID_AGENCY": "prod_agency"},
+    clear=False,
+)
+class TrialCheckoutTests(TestCase):
+    def setUp(self):
+        self.url = reverse("accounts:create-checkout")
+
+    def _checkout(self, trial_days: str, **payload):
+        dodo = _fake_dodo()
+        env = {"TRIAL_PERIOD_DAYS": trial_days}
+        with (
+            mock.patch.dict(os.environ, env),
+            mock.patch("apps.accounts.views._get_dodo", return_value=dodo),
+        ):
+            resp = self.client.post(self.url, payload, content_type="application/json")
+        return resp, dodo.checkout_sessions.create.call_args.kwargs
+
+    def test_eligible_account_gets_a_seven_day_trial(self):
+        resp, kwargs = self._checkout("7", email=BUYER, plan="starter")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(kwargs["subscription_data"], {"trial_period_days": 7})
+        self.assertEqual(kwargs["metadata"]["trial"], "1")
+        self.assertEqual(resp.json()["trial_days"], 7)
+
+    def test_agency_plan_also_gets_the_trial(self):
+        _, kwargs = self._checkout("7", email=BUYER, plan="agency")
+        self.assertEqual(kwargs["subscription_data"], {"trial_period_days": 7})
+
+    def test_no_trial_when_the_switch_is_off(self):
+        resp, kwargs = self._checkout("", email=BUYER, plan="starter")
+        self.assertNotIn("subscription_data", kwargs)
+        self.assertNotIn("trial", kwargs["metadata"])
+        self.assertEqual(resp.json()["trial_days"], 0)
+
+    def test_returning_subscriber_pays_from_day_one(self):
+        Subscription.objects.create(email=BUYER, payment_subscription_id="sub_old")
+        _, kwargs = self._checkout("7", email=BUYER, plan="starter")
+        self.assertNotIn("subscription_data", kwargs)
+
+    def test_internal_email_gets_no_trial(self):
+        _, kwargs = self._checkout("7", email=INTERNAL, plan="starter")
+        self.assertNotIn("subscription_data", kwargs)
