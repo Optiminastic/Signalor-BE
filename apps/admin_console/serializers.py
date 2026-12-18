@@ -19,6 +19,10 @@ class LoginRequestSerializer(serializers.Serializer):
     password = serializers.CharField(max_length=256, trim_whitespace=False)
 
 
+class GoogleLoginRequestSerializer(serializers.Serializer):
+    credential = serializers.CharField(max_length=4096, trim_whitespace=True)
+
+
 class OverrideRequestSerializer(serializers.Serializer):
     limit_key = serializers.ChoiceField(choices=UsageLimitOverride.LimitKey.choices)
     value = serializers.FloatField()
@@ -99,22 +103,43 @@ class SpamScoreField(serializers.Field):
 class BacklinkDomainRequestSerializer(serializers.Serializer):
     domain = serializers.CharField(max_length=255)
     title = serializers.CharField(max_length=300, required=False, allow_blank=True, default="")
-    sku = serializers.RegexField(r"^[A-Za-z0-9._:-]+$", max_length=120, required=False, allow_blank=True, default="")
+    sku = serializers.RegexField(
+        r"^[A-Za-z0-9._:-]+$", max_length=120, required=False, allow_blank=True, default=""
+    )
     # Placement (guest post, niche edit...): what customers filter on. Not asked for; new domains are guest posts.
-    link_type = serializers.ChoiceField(choices=("guest_post", "niche_edit", "sponsored", "citation", "other"), default="guest_post")
+    link_type = serializers.ChoiceField(
+        choices=("guest_post", "niche_edit", "sponsored", "citation", "other"), default="guest_post"
+    )
     # "Link type" in the console: the link's rel attribute.
-    link_rel = serializers.ChoiceField(choices=tuple(LINK_RELS), error_messages=_required("Choose Follow, NoFollow, Sponsored or UGC."))
-    domain_type = serializers.ChoiceField(choices=tuple(DOMAIN_TYPES), error_messages=_required("Choose one."))
+    link_rel = serializers.ChoiceField(
+        choices=tuple(LINK_RELS), error_messages=_required("Choose Follow, NoFollow, Sponsored or UGC.")
+    )
+    domain_type = serializers.ChoiceField(
+        choices=tuple(DOMAIN_TYPES), error_messages=_required("Choose one.")
+    )
     # A number, or N/A when the vendor doesn't know it (stored as null); never left empty.
-    spam_score = SpamScoreField(allow_null=True, error_messages=_required("Enter a number from 0 to 100, or N/A if unknown."))
-    domain_authority = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
-    domain_rank = serializers.IntegerField(min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100."))
-    monthly_traffic = serializers.IntegerField(min_value=0, max_value=2_000_000_000, error_messages=_required("Enter monthly organic visitors, e.g. 12000."))
+    spam_score = SpamScoreField(
+        allow_null=True, error_messages=_required("Enter a number from 0 to 100, or N/A if unknown.")
+    )
+    domain_authority = serializers.IntegerField(
+        min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100.")
+    )
+    domain_rank = serializers.IntegerField(
+        min_value=0, max_value=100, error_messages=_required("Enter a number from 0 to 100.")
+    )
+    monthly_traffic = serializers.IntegerField(
+        min_value=0,
+        max_value=2_000_000_000,
+        error_messages=_required("Enter monthly organic visitors, e.g. 12000."),
+    )
     niche_tags = serializers.ListField(
         child=serializers.RegexField(r"^[a-z0-9][a-z0-9 &-]{0,29}$"),
         max_length=10,
         allow_empty=False,
-        error_messages={**_required("Add at least one niche, e.g. real estate."), "empty": "Add at least one niche, e.g. real estate."},
+        error_messages={
+            **_required("Add at least one niche, e.g. real estate."),
+            "empty": "Add at least one niche, e.g. real estate.",
+        },
     )
     country = serializers.RegexField(r"^[A-Za-z]{2}$", required=False, allow_blank=True, default="")
     language = serializers.RegexField(r"^[a-z]{2,3}$", required=False, default="en")
@@ -204,7 +229,9 @@ def first_error(errors, prefix: str = "") -> str:
 class BacklinkBulkDomainsRequestSerializer(serializers.Serializer):
     """Rows from a previewed import. Each row is validated again here."""
 
-    domains = serializers.ListField(child=serializers.DictField(), min_length=1, max_length=MAX_DOMAINS_PER_REQUEST)
+    domains = serializers.ListField(
+        child=serializers.DictField(), min_length=1, max_length=MAX_DOMAINS_PER_REQUEST
+    )
 
 
 class BacklinkImportRequestSerializer(serializers.Serializer):
