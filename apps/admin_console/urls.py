@@ -1,6 +1,6 @@
 from django.urls import path
 
-from .views.auth import LoginView, MeView
+from .views.auth import GoogleLoginView, LoginView, MeView
 from .views.business import (
     AIUsageAccountView,
     AIUsageView,
@@ -75,6 +75,7 @@ app_name = "admin_console"
 
 urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
+    path("auth/google/", GoogleLoginView.as_view(), name="login-google"),
     path("auth/me/", MeView.as_view(), name="me"),
     path("auth/invite/accept/", InviteAcceptView.as_view(), name="invite-accept"),
     path("auth/invite/<str:token>/", InviteLookupView.as_view(), name="invite-lookup"),

@@ -619,6 +619,11 @@ ADMIN_CONSOLE_ALERT_EMAILS = [
 # production.py defaults it to https://admin.signalor.ai.
 ADMIN_CONSOLE_URL = os.getenv("ADMIN_CONSOLE_URL", "http://admin.localhost:3000").rstrip("/")
 ADMIN_CONSOLE_INVITE_TTL_DAYS = int(os.getenv("ADMIN_CONSOLE_INVITE_TTL_DAYS", "7"))
+# "Continue with Google" on the console: the OAuth client id(s) whose Google sign-in
+# tokens are accepted (the website's Google client). Empty switches Google sign-in off.
+ADMIN_CONSOLE_GOOGLE_CLIENT_IDS = [
+    c.strip() for c in os.getenv("ADMIN_CONSOLE_GOOGLE_CLIENT_IDS", "").split(",") if c.strip()
+]
 ADMIN_CONSOLE_SLACK_WEBHOOK_URL = os.getenv("ADMIN_CONSOLE_SLACK_WEBHOOK_URL", "").strip()
 ADMIN_CONSOLE_FX_TO_GBP = {
     "gbp": 1.0,
