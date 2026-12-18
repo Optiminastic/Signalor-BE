@@ -326,12 +326,16 @@ class CreateCheckoutSessionView(APIView):
             )
 
 
-def _trial_status_fields(email, sub=None):
-    """Trial fields shared by every branch of the subscription status response."""
+def _lifecycle_status_fields(email, sub=None):
+    """Trial and cancellation fields shared by every branch of the status response."""
     trial_ends_at = None
     if sub and sub.status == Subscription.Status.TRIALING and sub.current_period_end:
         trial_ends_at = sub.current_period_end.isoformat()
-    return {"trial_days": trial_days_for(email), "trial_ends_at": trial_ends_at}
+    return {
+        "trial_days": trial_days_for(email),
+        "trial_ends_at": trial_ends_at,
+        "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
+    }
 
 
 class SubscriptionStatusView(APIView):
@@ -365,7 +369,7 @@ class SubscriptionStatusView(APIView):
                     "limits": business,
                     "account_type": account_type,
                     "invoice_available": False,
-                    **_trial_status_fields(email),
+                    **_lifecycle_status_fields(email),
                 }
             )
 
@@ -384,7 +388,7 @@ class SubscriptionStatusView(APIView):
                     "limits": sub.limits,
                     "account_type": account_type,
                     "invoice_available": bool(sub.last_invoice_payment_id),
-                    **_trial_status_fields(email, sub),
+                    **_lifecycle_status_fields(email, sub),
                 }
             )
         except Subscription.DoesNotExist:
@@ -399,9 +403,60 @@ class SubscriptionStatusView(APIView):
                     "limits": starter,
                     "account_type": account_type,
                     "invoice_available": False,
-                    **_trial_status_fields(email),
+                    **_lifecycle_status_fields(email),
                 }
             )
+
+
+class CancelSubscriptionView(APIView):
+    """POST /api/payments/cancel/ - stop renewal at the end of the trial or paid period.
+
+    Access continues until ``current_period_end``; Dodo then ends the
+    subscription and the ``subscription.cancelled`` webhook records it. During a
+    free trial this means the card is never charged. The caller must be a
+    verified identity: the body email is never trusted for a destructive action.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
+
+        sub = Subscription.objects.filter(email=email).first()
+        if not sub or not sub.payment_subscription_id or not sub.is_active:
+            return Response({"error": "No active subscription to cancel."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not sub.cancel_at_period_end:
+            dodo = _get_dodo()
+            if not dodo:
+                return Response(
+                    {"error": "Payment system not configured."},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            try:
+                dodo.subscriptions.update(
+                    sub.payment_subscription_id,
+                    cancel_at_next_billing_date=True,
+                    cancel_reason="cancelled_by_customer",
+                )
+            except Exception:
+                logger.exception("Dodo cancel failed for %s", email)
+                return Response(
+                    {"error": "Could not cancel right now. Please try again."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            sub.cancel_at_period_end = True
+            sub.save(update_fields=["cancel_at_period_end"])
+            logger.info("Subscription set to cancel at period end for %s", email)
+
+        return Response(
+            {
+                "cancel_at_period_end": True,
+                "access_until": sub.current_period_end.isoformat() if sub.current_period_end else None,
+            }
+        )
 
 
 class AccountTypeView(APIView):
@@ -793,6 +848,7 @@ class DodoWebhookView(APIView):
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = "active"
+        sub.cancel_at_period_end = False
 
         # Set plan from metadata if present
         metadata = data.get("metadata", {})
@@ -813,6 +869,7 @@ class DodoWebhookView(APIView):
                 "payment_subscription_id",
                 "payment_customer_id",
                 "status",
+                "cancel_at_period_end",
                 "current_period_end",
                 "plan",
             ]
@@ -880,6 +937,7 @@ class DodoWebhookView(APIView):
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = Subscription.Status.TRIALING
+        sub.cancel_at_period_end = False
         metadata = data.get("metadata", {})
         if metadata.get("plan") in KNOWN_PLANS:
             sub.plan = metadata["plan"]
@@ -891,6 +949,7 @@ class DodoWebhookView(APIView):
                 "payment_subscription_id",
                 "payment_customer_id",
                 "status",
+                "cancel_at_period_end",
                 "current_period_end",
                 "plan",
             ]
