@@ -13,10 +13,12 @@ from apps.analyzer.services import content_drafts
 from apps.analyzer.services.content_page import Funnel, PageDraft
 from apps.growth_agent.services.execution.article import FaqItem, Section
 from apps.growth_agent.services.execution.safety import SafetyVerdict
+from apps.integrations.models import Integration
 from apps.organizations.models import Organization
 
 OWNER, STRANGER = "owner@example.test", "stranger@example.test"
 START = "apps.analyzer.services.content_drafts.start_generation"
+WP_PUSH = "apps.analyzer.services.content_publish.publish_wordpress_post"
 
 
 class DraftApiTests(TestCase):
@@ -252,3 +254,95 @@ class GenerateDraftTests(TestCase):
             content_drafts.generate_draft(self.draft.id)
         self.draft.refresh_from_db()
         self.assertEqual(self.draft.status, ContentDraft.Status.FAILED)
+
+
+class WordPressPushTests(TestCase):
+    """#15: a finished page goes to the brand's own WordPress site as a draft post."""
+
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Bandra House", url="https://bandra.example/", owner_email=OWNER
+        )
+        self.run = AnalysisRun.objects.create(
+            organization=self.org, url=self.org.url, email=OWNER, status="complete"
+        )
+        self.draft = ContentDraft.objects.create(
+            organization=self.org,
+            topic="boutique hotels near BKC",
+            title="Boutique hotels near BKC",
+            meta_description="A short guide.",
+            markdown="## TL;DR\n\nStay close.\n\n- one\n- two",
+            status=ContentDraft.Status.READY,
+        )
+        self.url = f"/api/analyzer/runs/s/{self.run.slug}/content/drafts/{self.draft.id}/wordpress/"
+        self.client = APIClient()
+
+    def connect(self, org=None):
+        return Integration.objects.create(
+            organization=org or self.org,
+            provider=Integration.Provider.WORDPRESS,
+            metadata={"site_url": "https://bandra.example"},
+        )
+
+    def push(self, email=OWNER):
+        return self.client.post(self.url, {"email": email}, format="json")
+
+    def test_pushes_the_page_as_a_wordpress_draft_and_keeps_the_edit_link(self):
+        self.connect()
+        reply = {"id": 42, "url": "https://bandra.example/?p=42", "status": "draft"}
+        with mock.patch(WP_PUSH, return_value=reply) as push:
+            res = self.push()
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(
+            res.json()["cms_edit_url"], "https://bandra.example/wp-admin/post.php?post=42&action=edit"
+        )
+        kwargs = push.call_args.kwargs
+        self.assertEqual(kwargs["status"], "draft")
+        self.assertEqual(kwargs["title"], "Boutique hotels near BKC")
+        self.assertEqual(kwargs["excerpt"], "A short guide.")
+        self.assertIn('<h2 id="tldr">TL;DR</h2>', kwargs["content"])
+        self.draft.refresh_from_db()
+        self.assertEqual(
+            self.draft.cms_edit_url, "https://bandra.example/wp-admin/post.php?post=42&action=edit"
+        )
+        self.assertEqual(self.draft.status, ContentDraft.Status.READY)
+
+    def test_without_a_connected_site_it_says_how_to_connect(self):
+        with mock.patch(WP_PUSH) as push:
+            res = self.push()
+        self.assertEqual(res.status_code, 409)
+        self.assertIn("Connect WordPress", res.json()["detail"])
+        push.assert_not_called()
+
+    def test_another_brands_site_is_never_used(self):
+        other = Organization.objects.create(name="Other", url="https://other.example/", owner_email=STRANGER)
+        self.connect(org=other)
+        with mock.patch(WP_PUSH) as push:
+            res = self.push()
+        self.assertEqual(res.status_code, 409)
+        push.assert_not_called()
+
+    def test_a_page_still_being_written_is_not_sent(self):
+        self.connect()
+        self.draft.status = ContentDraft.Status.GENERATING
+        self.draft.save(update_fields=["status"])
+        with mock.patch(WP_PUSH) as push:
+            res = self.push()
+        self.assertEqual(res.status_code, 409)
+        push.assert_not_called()
+
+    def test_a_stranger_cannot_push(self):
+        self.connect()
+        with mock.patch(WP_PUSH) as push:
+            res = self.push(email=STRANGER)
+        self.assertEqual(res.status_code, 404)
+        push.assert_not_called()
+
+    def test_a_wordpress_failure_is_reported_and_nothing_is_saved(self):
+        self.connect()
+        with mock.patch(WP_PUSH, side_effect=ValueError("WordPress publish failed (HTTP 401)")):
+            res = self.push()
+        self.assertEqual(res.status_code, 502)
+        self.assertIn("HTTP 401", res.json()["detail"])
+        self.draft.refresh_from_db()
+        self.assertEqual(self.draft.cms_edit_url, "")

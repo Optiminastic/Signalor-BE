@@ -14,6 +14,7 @@ from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 from ..models import PlanDeliverable
 from ..serializers.plan import CreateDeliverablesSerializer
 from ..services import plan as plan_service
+from ..services import plan_share_notify as share_notify
 from ._shared import _scoped_run
 
 
@@ -71,7 +72,14 @@ class PlanShareView(APIView):
         run, err = _scoped_run(request, slug)
         if err:
             return err
-        return Response(plan_service.serialize(plan_service.share(_deliverable(run, pk))))
+        email = share_notify.clean_email(request.data.get("client_email"))
+        if email is None:
+            return Response({"detail": "Enter a valid client email address."}, status=400)
+        deliverable = _deliverable(run, pk)
+        first_share = deliverable.shared_at is None
+        deliverable = plan_service.share(deliverable)
+        sent = share_notify.notify_shared(deliverable, email) if first_share else {}
+        return Response({**plan_service.serialize(deliverable), "notified": sent})
 
 
 class PlanVerifyView(APIView):

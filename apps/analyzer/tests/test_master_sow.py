@@ -47,6 +47,17 @@ class MasterSowApiTests(Fixture):
         self.assertTrue(again["saved"])
         self.assertEqual(BrandSow.objects.get().updated_by, OWNER)
 
+    def test_a_plan_started_from_the_sow_is_not_a_saved_sheet(self):
+        """Seeding the Plan creates the brand's SOW record; nobody has saved the sheet yet."""
+        from apps.analyzer.services import sow_seed
+
+        sow_seed.seed_if_new(self.run)
+        self.assertTrue(BrandSow.objects.filter(organization=self.org).exists())
+        body = self.client.get(self.sow_url, {"email": OWNER}).json()
+        self.assertEqual((body["saved"], body["updated_at"]), (False, None))
+        self.put({"tier": "starter", "edits": {}})
+        self.assertTrue(self.client.get(self.sow_url, {"email": OWNER}).json()["saved"])
+
     def test_bad_tier_or_edits_are_refused(self):
         for body in (
             {"tier": "huge", "edits": {}},
