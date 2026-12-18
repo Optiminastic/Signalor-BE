@@ -37,8 +37,7 @@ def issue_token(user) -> str:
 
 
 def mark_signed_in(user) -> None:
-    """Record the sign-in time (the console's "Last sign-in" column). It also retires any
-    emailed sign-in link issued before now, since a link is tied to the previous value."""
+    """Record the sign-in time (the console's "Last sign-in" column)."""
     user.last_login = timezone.now()
     get_user_model().objects.filter(pk=user.pk).update(last_login=user.last_login)
 

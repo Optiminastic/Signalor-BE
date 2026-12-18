@@ -23,14 +23,6 @@ class GoogleLoginRequestSerializer(serializers.Serializer):
     credential = serializers.CharField(max_length=4096, trim_whitespace=True)
 
 
-class EmailLinkRequestSerializer(serializers.Serializer):
-    email = serializers.EmailField(max_length=254)
-
-
-class EmailLinkRedeemSerializer(serializers.Serializer):
-    token = serializers.CharField(max_length=1024, trim_whitespace=True)
-
-
 class OverrideRequestSerializer(serializers.Serializer):
     limit_key = serializers.ChoiceField(choices=UsageLimitOverride.LimitKey.choices)
     value = serializers.FloatField()

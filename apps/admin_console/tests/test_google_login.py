@@ -87,3 +87,32 @@ class GoogleLoginTests(TestCase):
             res = self._post()
         self.assertEqual(res.status_code, 503)
         verify.assert_not_called()
+
+
+class LastSignInTests(TestCase):
+    """People with access → "Last sign-in" is filled in by every sign-in method."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.staff = User.objects.create_user(
+            username="staff", email="staff@optiminastic.com", password="correct-horse-battery", is_staff=True
+        )
+
+    def test_a_password_sign_in_is_recorded(self):
+        res = self.client.post(
+            reverse("admin_console:login"),
+            {"identifier": "staff", "password": "correct-horse-battery"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.staff.refresh_from_db()
+        self.assertIsNotNone(self.staff.last_login)
+        self.assertEqual(AdminAuditLog.objects.get(action="login").detail, {"method": "password"})
+
+    @override_settings(ADMIN_CONSOLE_GOOGLE_CLIENT_IDS=[CLIENT_ID])
+    def test_a_google_sign_in_is_recorded(self):
+        with mock.patch(VERIFY, return_value=_claims()):
+            res = self.client.post(reverse("admin_console:login-google"), {"credential": "t"}, format="json")
+        self.assertEqual(res.status_code, 200)
+        self.staff.refresh_from_db()
+        self.assertIsNotNone(self.staff.last_login)
