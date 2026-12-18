@@ -6,6 +6,7 @@ from .agency_views import (
     AgencyRoleView,
 )
 from .credit_views import CreditBalanceView
+from .delete_code_views import DeleteAccountCodeView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
 from .views import (
@@ -43,6 +44,7 @@ urlpatterns = [
     path("payments/verify-checkout/", VerifyCheckoutView.as_view(), name="verify-checkout"),
     path("account/terminate/", TerminateAccountView.as_view(), name="terminate-account"),
     path("account/cancel-termination/", CancelTerminationView.as_view(), name="cancel-termination"),
+    path("account/delete/code/", DeleteAccountCodeView.as_view(), name="delete-account-code"),
     path("account/delete/", DeleteAccountView.as_view(), name="delete-account"),
     path("account/type/", AccountTypeView.as_view(), name="account-type"),
     path("account/profile/", ProfileView.as_view(), name="profile"),

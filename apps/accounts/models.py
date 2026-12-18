@@ -641,3 +641,26 @@ class CreditLedgerEntry(models.Model):
 
     def __str__(self):
         return f"{self.wallet.email} {self.kind} {self.delta:+d}"
+
+
+class DeletionCode(models.Model):
+    """A one-time emailed code that must accompany an irreversible delete.
+
+    Only a keyed hash of the code is stored. ``purpose`` names exactly what the
+    code unlocks (``account`` or ``org:<id>``), so a code issued for one brand can
+    never delete another brand or the account.
+    """
+
+    email = models.EmailField(db_index=True)
+    purpose = models.CharField(max_length=64)
+    code_hash = models.CharField(max_length=64)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["email", "purpose", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.email} {self.purpose}"

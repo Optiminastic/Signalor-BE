@@ -24,6 +24,8 @@ from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
 from .billing_emails import send_billing_emails
+from .delete_code_responses import code_problem
+from .delete_codes import ACCOUNT_PURPOSE
 from .dodo_env import (
     dodo_live_mode_enabled,
     dodo_mode_public,
@@ -1771,6 +1773,11 @@ class DeleteAccountView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # The emailed code proves the person at the keyboard controls this inbox.
+        problem = code_problem(email, ACCOUNT_PURPOSE, request.data.get("code"))
+        if problem is not None:
+            return problem
+
         from django.db import models, transaction
 
         from apps.analyzer.models import AnalysisRun
@@ -1784,7 +1791,7 @@ class DeleteAccountView(APIView):
         from apps.referrals.models import Referral, ReferralCode, ReferralReward
         from apps.visibility.models import VisibilityCheck
 
-        from .models import AccountProfile, AgencyMembership, User
+        from .models import AccountProfile, AgencyMembership, DeletionCode, User
 
         # Stable anonymized email for financial-trail rows (Partner.email is
         # unique, so we need a deterministic non-colliding placeholder).
@@ -1864,6 +1871,7 @@ class DeleteAccountView(APIView):
                 # them orphans the account's profile and any agency memberships,
                 # including teams this owner ran).
                 counts["account_profile"], _ = AccountProfile.objects.filter(email=email).delete()
+                counts["deletion_codes"], _ = DeletionCode.objects.filter(email=email).delete()
                 counts["agency_memberships"], _ = AgencyMembership.objects.filter(
                     models.Q(agency_email=email) | models.Q(member_email=email)
                 ).delete()

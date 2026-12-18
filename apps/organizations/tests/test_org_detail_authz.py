@@ -20,6 +20,7 @@ from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.models import Permission
 from django.test import RequestFactory, TestCase, override_settings
 
+from apps.accounts.delete_codes import issue_code, org_purpose
 from apps.accounts.models import AccountProfile, AgencyMembership, User
 from apps.organizations import access
 from apps.organizations.admin import OrganizationAdmin
@@ -76,8 +77,19 @@ class AuthzTestCase(TestCase):
             self.url(org, pk) + query, data=json.dumps(body), content_type="application/json", **headers
         )
 
-    def delete(self, org=None, pk=None, query: str = "", **headers):
-        return self.client.delete(self.url(org, pk) + query, **headers)
+    def delete(self, org=None, pk=None, query: str = "", code: str | None = None, **headers):
+        if code is None:
+            return self.client.delete(self.url(org, pk) + query, **headers)
+        return self.client.delete(
+            self.url(org, pk) + query,
+            data=json.dumps({"code": code}),
+            content_type="application/json",
+            **headers,
+        )
+
+    def delete_code(self, email: str, org=None) -> str:
+        """A valid emailed deletion code for ``email`` to delete ``org``."""
+        return issue_code(email, org_purpose((org or self.org).pk))
 
     def assert_unchanged(self, org: Organization, name: str):
         org.refresh_from_db()
@@ -172,7 +184,7 @@ class OwnerTests(AuthzTestCase):
 
     def test_owner_deletes_own_brand_only(self):
         with as_verified(OWNER):
-            self.assertEqual(self.delete().status_code, 204)
+            self.assertEqual(self.delete(code=self.delete_code(OWNER)).status_code, 204)
         self.assertFalse(Organization.objects.filter(pk=self.org.pk).exists())
         self.assertTrue(Organization.objects.filter(pk=self.other_org.pk).exists())
         self.assertTrue(Organization.objects.filter(pk=self.agency_org.pk).exists())
@@ -238,7 +250,8 @@ class AgencyTests(AuthzTestCase):
 
     def test_agency_owner_may_delete(self):
         with as_verified(AGENCY):
-            self.assertEqual(self.delete(org=self.agency_org).status_code, 204)
+            code = self.delete_code(AGENCY, self.agency_org)
+            self.assertEqual(self.delete(org=self.agency_org, code=code).status_code, 204)
 
     def test_agency_member_may_neither_edit_nor_delete(self):
         with as_verified(AGENCY_MEMBER):
