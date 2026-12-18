@@ -344,6 +344,9 @@ class Subscription(models.Model):
     # The customer cancelled: access continues to ``current_period_end`` (the end
     # of the trial or the paid period), then Dodo ends the subscription.
     cancel_at_period_end = models.BooleanField(default=False)
+    # Brands the customer paid for: the quantity on an agency subscription.
+    # Only the ``agency`` plan reads it; every other plan is single-brand.
+    brand_quota = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
     current_period_end = models.DateTimeField(null=True, blank=True)
     currency = models.CharField(max_length=3, default="gbp")

@@ -30,15 +30,14 @@ def _make_org(email: str, name: str) -> Organization:
 
 
 def _make_agency(email: str = CUSTOMER) -> AccountProfile:
-    return AccountProfile.objects.create(
-        email=email, account_type=AccountProfile.AccountType.AGENCY
-    )
+    return AccountProfile.objects.create(email=email, account_type=AccountProfile.AccountType.AGENCY)
 
 
-def _make_sub(email: str, plan: str, *, active: bool = True) -> Subscription:
+def _make_sub(email: str, plan: str, *, active: bool = True, quota: int = 1) -> Subscription:
     return Subscription.objects.create(
         email=email,
         plan=plan,
+        brand_quota=quota,
         status=Subscription.Status.ACTIVE if active else Subscription.Status.CANCELED,
     )
 
@@ -67,19 +66,15 @@ class EffectiveMaxProjectsTests(TestCase):
         _make_sub(CUSTOMER, "pro", active=False)
         self.assertEqual(effective_max_projects(CUSTOMER), AGENCY_UNPAID_MAX_PROJECTS)
 
-    def test_paid_agency_gets_its_plan_allowance(self):
+    def test_paid_agency_gets_the_brands_it_paid_for(self):
         _make_agency()
-        _make_sub(CUSTOMER, "agency")
-        self.assertEqual(
-            effective_max_projects(CUSTOMER), PLAN_LIMITS["agency"]["max_agency_projects"]
-        )
+        _make_sub(CUSTOMER, "agency", quota=3)
+        self.assertEqual(effective_max_projects(CUSTOMER), 3)
 
     def test_agency_allowance_scales_with_plan(self):
         _make_agency()
         _make_sub(CUSTOMER, "pro")
-        self.assertEqual(
-            effective_max_projects(CUSTOMER), PLAN_LIMITS["pro"]["max_agency_projects"]
-        )
+        self.assertEqual(effective_max_projects(CUSTOMER), PLAN_LIMITS["pro"]["max_agency_projects"])
         self.assertGreater(
             PLAN_LIMITS["pro"]["max_agency_projects"],
             PLAN_LIMITS["agency"]["max_agency_projects"],
@@ -112,10 +107,9 @@ class EffectiveMaxProjectsTests(TestCase):
         self.assertEqual(effective_max_projects(CUSTOMER), 1)
 
         sub.plan = "agency"
-        sub.save(update_fields=["plan"])
-        self.assertEqual(
-            effective_max_projects(CUSTOMER), PLAN_LIMITS["agency"]["max_agency_projects"]
-        )
+        sub.brand_quota = 2
+        sub.save(update_fields=["plan", "brand_quota"])
+        self.assertEqual(effective_max_projects(CUSTOMER), 2)
 
 
 @override_settings(DEBUG=False)
@@ -140,8 +134,8 @@ class AgencyProjectLimitTests(TestCase):
 
     def test_paid_agency_blocked_at_its_plan_allowance(self):
         _make_agency()
-        _make_sub(CUSTOMER, "agency")
-        allowance = PLAN_LIMITS["agency"]["max_agency_projects"]
+        _make_sub(CUSTOMER, "agency", quota=3)
+        allowance = 3
         for i in range(allowance - 1):
             _make_org(CUSTOMER, f"brand{i}")
         self.assertFalse(project_limit_reached(CUSTOMER)[0])
