@@ -36,6 +36,10 @@ def org_purpose(org_id: int) -> str:
     return f"org:{org_id}"
 
 
+class CodeEmailFailed(Exception):
+    """The email could not be sent (mail transport down or not configured)."""
+
+
 class CodeThrottled(Exception):
     """Too many codes requested; ``retry_after`` is the wait in seconds."""
 
@@ -73,6 +77,18 @@ def issue_code(email: str, purpose: str) -> str:
     return code
 
 
+def discard_code(email: str, purpose: str) -> None:
+    """Remove the newest unspent code, so one that was never delivered neither
+    works nor counts against the hourly cap."""
+    row = (
+        DeletionCode.objects.filter(email=email, purpose=purpose, consumed_at__isnull=True)
+        .order_by("-created_at")
+        .first()
+    )
+    if row is not None:
+        row.delete()
+
+
 def verify_and_consume(email: str, purpose: str, code: str) -> bool:
     """True once, for the right unexpired code; every wrong guess counts against it."""
     code = (code or "").strip()
@@ -95,9 +111,14 @@ def verify_and_consume(email: str, purpose: str, code: str) -> bool:
 
 
 def send_code_email(email: str, code: str, what: str) -> None:
-    """Email the code. ``what`` finishes 'to delete ...', e.g. 'your account'."""
+    """Email the code. ``what`` finishes 'to delete ...', e.g. 'your account'.
+
+    Raises ``CodeEmailFailed`` when nothing was sent: Django's mail backends report
+    failure by returning 0 (the Resend backend never raises), and a code nobody
+    received must not be reported as sent.
+    """
     minutes = int(CODE_TTL.total_seconds() // 60)
-    send_mail(
+    delivered = send_mail(
         subject="Your signalor.ai deletion code",
         message=(
             f"Your signalor.ai code to delete {what} is {code}.\n"
@@ -108,4 +129,7 @@ def send_code_email(email: str, code: str, what: str) -> None:
         from_email=None,
         recipient_list=[email],
     )
+    if not delivered:
+        logger.error("deletion code email was not sent purpose-for=%s", what)
+        raise CodeEmailFailed(what)
     logger.info("deletion code emailed purpose-for=%s", what)
