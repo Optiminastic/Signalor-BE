@@ -24,6 +24,13 @@ from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
 from .billing_emails import send_billing_emails
+from .brand_quota import (
+    AGENCY_PLAN,
+    BRANDS_METADATA_KEY,
+    DEFAULT_BRAND_QUOTA,
+    brands_from_payload,
+    clamp_brand_quantity,
+)
 from .delete_code_responses import code_problem
 from .delete_codes import ACCOUNT_PURPOSE
 from .dodo_env import (
@@ -38,7 +45,12 @@ from .dodo_invoice import (
 )
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
-from .subscription_utils import get_account_type, is_free_email, is_internal_email
+from .subscription_utils import (
+    effective_max_projects,
+    get_account_type,
+    is_free_email,
+    is_internal_email,
+)
 from .trial import (
     TRIAL_METADATA_KEY,
     TRIAL_METADATA_VALUE,
@@ -238,16 +250,20 @@ class CreateCheckoutSessionView(APIView):
                 discount_code_to_apply = agency_code_env
                 discount_source = "agency"
 
+        # An agency subscription bills one unit per brand. Every other plan is a
+        # single brand, so a ``brands`` value sent with it is ignored.
+        brands = clamp_brand_quantity(request.data.get("brands")) if plan == AGENCY_PLAN else 1
+
         try:
             # Current Dodo Python SDK: checkout_sessions (not subscriptions.create with payment_link).
             checkout_kwargs = {
-                "product_cart": [{"product_id": product_id, "quantity": 1}],
+                "product_cart": [{"product_id": product_id, "quantity": brands}],
                 "return_url": f"{FRONTEND_URL}/payments/success",
                 "customer": {
                     "email": email,
                     "name": email.split("@")[0].replace(".", " ").title() or "Customer",
                 },
-                "metadata": {"email": email, "plan": plan},
+                "metadata": {"email": email, "plan": plan, BRANDS_METADATA_KEY: str(brands)},
             }
             # Pre-fill billing country so Dodo doesn't default to United States.
             # Only `country` is required; other address fields stay optional and
@@ -281,7 +297,7 @@ class CreateCheckoutSessionView(APIView):
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
-            return Response({"checkout_url": checkout_url, "trial_days": trial_days})
+            return Response({"checkout_url": checkout_url, "trial_days": trial_days, "brands": brands})
         except AuthenticationError:
             mode = dodo_mode_public()
             diag = _dodo_opposite_mode_hint()
@@ -333,10 +349,14 @@ def _lifecycle_status_fields(email, sub=None):
     trial_ends_at = None
     if sub and sub.status == Subscription.Status.TRIALING and sub.current_period_end:
         trial_ends_at = sub.current_period_end.isoformat()
+    from apps.organizations.models import Organization
+
     return {
         "trial_days": trial_days_for(email),
         "trial_ends_at": trial_ends_at,
         "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
+        "brand_limit": effective_max_projects(email),
+        "brands_used": Organization.objects.filter(owner_email=email).count(),
     }
 
 
@@ -847,6 +867,7 @@ class DodoWebhookView(APIView):
         if is_trial_start(data.get("metadata", {}), sub):
             self._handle_trial_started(data, sub)
             return
+        previous_subscription_id = sub.payment_subscription_id
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = "active"
@@ -856,6 +877,7 @@ class DodoWebhookView(APIView):
         metadata = data.get("metadata", {})
         if isinstance(metadata, dict) and metadata.get("plan") in KNOWN_PLANS:
             sub.plan = metadata["plan"]
+        self._set_brand_quota(sub, data, previous_subscription_id)
 
         next_billing = data.get("next_billing_date")
         if next_billing:
@@ -874,6 +896,7 @@ class DodoWebhookView(APIView):
                 "cancel_at_period_end",
                 "current_period_end",
                 "plan",
+                "brand_quota",
             ]
         )
         self._store_latest_payment_id(data, sub)
@@ -906,6 +929,23 @@ class DodoWebhookView(APIView):
         except Exception:
             logger.exception("partners: record_commission failed for %s", email)
 
+    def _set_brand_quota(self, sub, data, previous_subscription_id):
+        """Record how many brands the customer paid for.
+
+        Only the agency plan bills per brand, so every other plan is one brand.
+        A replayed activation for the SAME subscription never lowers the quota:
+        a payload is a snapshot from when it was sent, and a later quantity
+        increase must not be undone by an old event arriving again.
+        """
+        if sub.plan != AGENCY_PLAN:
+            sub.brand_quota = DEFAULT_BRAND_QUOTA
+            return
+        bought = brands_from_payload(data)
+        same_subscription = bool(previous_subscription_id) and (
+            previous_subscription_id == sub.payment_subscription_id
+        )
+        sub.brand_quota = max(bought, sub.brand_quota) if same_subscription else bought
+
     def _complete_trial(self, sub, data, *, charged):
         """Turn a trial into an active subscription once money has moved.
 
@@ -936,6 +976,7 @@ class DodoWebhookView(APIView):
         Nothing has been charged, so none of the paid-purchase side effects run
         here. They run once from ``_complete_trial`` when the first real charge lands.
         """
+        previous_subscription_id = sub.payment_subscription_id
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = Subscription.Status.TRIALING
@@ -943,6 +984,7 @@ class DodoWebhookView(APIView):
         metadata = data.get("metadata", {})
         if metadata.get("plan") in KNOWN_PLANS:
             sub.plan = metadata["plan"]
+        self._set_brand_quota(sub, data, previous_subscription_id)
         trial_ends = period_end(data)
         if trial_ends:
             sub.current_period_end = trial_ends
@@ -954,6 +996,7 @@ class DodoWebhookView(APIView):
                 "cancel_at_period_end",
                 "current_period_end",
                 "plan",
+                "brand_quota",
             ]
         )
         logger.info("Trial started for %s (plan=%s)", sub.email, sub.plan)
@@ -1353,6 +1396,7 @@ class VerifyCheckoutView(APIView):
                 "email": payer_email,
             },
             "metadata": metadata,
+            "quantity": getattr(remote, "quantity", None),
             "next_billing_date": str(getattr(remote, "next_billing_date", "") or ""),
         }
         try:
