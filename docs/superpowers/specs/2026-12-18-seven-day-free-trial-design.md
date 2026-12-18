@@ -1,7 +1,7 @@
 # Seven-day free trial
 
 Date: 2026-12-18
-Status: design approved, awaiting spec review
+Status: backend built, frontend pending
 
 ## Goal
 
@@ -68,7 +68,7 @@ If they cancel before then, they are never charged.
 
 ### 7. Subscription status API
 
-- `SubscriptionStatusView` gains `trial_eligible` (boolean) and `trial_ends_at` (ISO 8601 UTC, null when not trialing).
+- `SubscriptionStatusView` gains `trial_days` (integer, 0 when no trial is offered to this account) and `trial_ends_at` (ISO 8601 UTC, null unless the status is `trialing`).
 - The frontend uses these to choose button text and to show the end date.
 
 ### 8. Frontend
