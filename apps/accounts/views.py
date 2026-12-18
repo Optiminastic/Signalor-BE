@@ -37,6 +37,14 @@ from .dodo_invoice import (
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
 from .subscription_utils import get_account_type, is_free_email, is_internal_email
+from .trial import (
+    TRIAL_METADATA_KEY,
+    TRIAL_METADATA_VALUE,
+    is_trial_start,
+    payment_amount,
+    period_end,
+    trial_days_for,
+)
 
 
 def _dodo_opposite_mode_hint() -> str:
@@ -247,6 +255,10 @@ class CreateCheckoutSessionView(APIView):
                 checkout_kwargs["billing_address"] = {"country": country_raw}
             if len(currency_raw) == 3:
                 checkout_kwargs["billing_currency"] = currency_raw
+            trial_days = trial_days_for(email)
+            if trial_days:
+                checkout_kwargs["subscription_data"] = {"trial_period_days": trial_days}
+                checkout_kwargs["metadata"][TRIAL_METADATA_KEY] = TRIAL_METADATA_VALUE
             if discount_code_to_apply:
                 checkout_kwargs["discount_code"] = discount_code_to_apply
                 logger.info(
@@ -267,7 +279,7 @@ class CreateCheckoutSessionView(APIView):
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
-            return Response({"checkout_url": checkout_url})
+            return Response({"checkout_url": checkout_url, "trial_days": trial_days})
         except AuthenticationError:
             mode = dodo_mode_public()
             diag = _dodo_opposite_mode_hint()
@@ -314,6 +326,14 @@ class CreateCheckoutSessionView(APIView):
             )
 
 
+def _trial_status_fields(email, sub=None):
+    """Trial fields shared by every branch of the subscription status response."""
+    trial_ends_at = None
+    if sub and sub.status == Subscription.Status.TRIALING and sub.current_period_end:
+        trial_ends_at = sub.current_period_end.isoformat()
+    return {"trial_days": trial_days_for(email), "trial_ends_at": trial_ends_at}
+
+
 class SubscriptionStatusView(APIView):
     """GET /api/payments/status/?email="""
 
@@ -345,6 +365,7 @@ class SubscriptionStatusView(APIView):
                     "limits": business,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_trial_status_fields(email),
                 }
             )
 
@@ -363,6 +384,7 @@ class SubscriptionStatusView(APIView):
                     "limits": sub.limits,
                     "account_type": account_type,
                     "invoice_available": bool(sub.last_invoice_payment_id),
+                    **_trial_status_fields(email, sub),
                 }
             )
         except Subscription.DoesNotExist:
@@ -377,6 +399,7 @@ class SubscriptionStatusView(APIView):
                     "limits": starter,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_trial_status_fields(email),
                 }
             )
 
@@ -764,6 +787,9 @@ class DodoWebhookView(APIView):
             return
 
         sub, _ = Subscription.objects.get_or_create(email=email)
+        if is_trial_start(data.get("metadata", {}), sub):
+            self._handle_trial_started(data, sub)
+            return
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = "active"
@@ -821,12 +847,63 @@ class DodoWebhookView(APIView):
         except Exception:
             logger.exception("partners: record_commission failed for %s", email)
 
+    def _complete_trial(self, sub, data, *, charged):
+        """Turn a trial into an active subscription once money has moved.
+
+        Called from every event that can carry the first real charge, so the order
+        Dodo delivers them in does not matter. Returns True only on the transition,
+        which is the one moment the first-payment side effects run.
+        """
+        if not charged or sub.status != Subscription.Status.TRIALING:
+            return False
+        sub.status = Subscription.Status.ACTIVE
+        sub.save(update_fields=["status"])
+        try:
+            from apps.referrals.services import on_referee_first_payment
+
+            on_referee_first_payment(sub.email)
+        except Exception:
+            logger.exception("referrals: on_referee_first_payment failed for %s", sub.email)
+        try:
+            self._record_partner_commission(sub.email, data)
+        except Exception:
+            logger.exception("partners: record_commission failed for %s", sub.email)
+        logger.info("Trial converted to a paid subscription for %s", sub.email)
+        return True
+
+    def _handle_trial_started(self, data, sub):
+        """A trial checkout completed: access starts now, billing starts on day 8.
+
+        Nothing has been charged, so none of the paid-purchase side effects run
+        here. They run once from ``_complete_trial`` when the first real charge lands.
+        """
+        sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
+        sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
+        sub.status = Subscription.Status.TRIALING
+        metadata = data.get("metadata", {})
+        if metadata.get("plan") in KNOWN_PLANS:
+            sub.plan = metadata["plan"]
+        trial_ends = period_end(data)
+        if trial_ends:
+            sub.current_period_end = trial_ends
+        sub.save(
+            update_fields=[
+                "payment_subscription_id",
+                "payment_customer_id",
+                "status",
+                "current_period_end",
+                "plan",
+            ]
+        )
+        logger.info("Trial started for %s (plan=%s)", sub.email, sub.plan)
+
     def _handle_subscription_renewed(self, data):
         """Subscription renewed for next period."""
         sub = self._find_subscription(data)
         if not sub:
             return
 
+        first_charge = self._complete_trial(sub, data, charged=True)
         sub.status = "active"
         next_billing = data.get("next_billing_date")
         if next_billing:
@@ -849,7 +926,7 @@ class DodoWebhookView(APIView):
             sub.refresh_from_db(
                 fields=["last_invoice_payment_id", "last_billing_emails_payment_id", "welcome_email_sent_at"]
             )
-            self._queue_billing_emails(sub, is_renewal=True)
+            self._queue_billing_emails(sub, is_renewal=not first_charge)
 
         # Referral hook: a renewal landed — if this email is a referrer with
         # any queued PENDING ReferralReward, issue a 20% partial refund on the
@@ -942,15 +1019,29 @@ class DodoWebhookView(APIView):
         if not email:
             return
 
+        amount = payment_amount(data)
+        if amount == 0:
+            # A zero-amount payment is a trial start: nothing was charged.
+            return
+
         sub = None
         try:
             sub = Subscription.objects.get(email=email)
         except Subscription.DoesNotExist:
             pass
 
+        if sub and sub.status == Subscription.Status.TRIALING and not amount:
+            # No proof that money moved. Recording this payment would mark the
+            # trial as already charged, so wait for the confirmed charge.
+            return
+
         if sub:
             self._store_latest_payment_id(data, sub)
             self._save_invoice_record(data, sub)
+
+        if sub and sub.status == Subscription.Status.TRIALING:
+            self._complete_trial(sub, data, charged=True)
+            return
 
         if sub and sub.status != "active":
             sub.status = "active"
