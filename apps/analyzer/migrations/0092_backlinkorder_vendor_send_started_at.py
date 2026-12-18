@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzer", "0089_merge_competitor_choice_and_content"),
+        ("analyzer", "0091_brandsow_plan_seeded_at"),
     ]
 
     operations = [
