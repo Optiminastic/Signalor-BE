@@ -232,3 +232,62 @@ class TrialStartWebhookTests(WebhookTestCase):
         self.post(_event("subscription.active", trial=True, payment_id="pay_2"))
         self.assertEqual(self.sub().status, "active")
         self.fx["_save_invoice_record"].assert_called_once()
+
+
+class FirstChargeWebhookTests(WebhookTestCase):
+    def setUp(self):
+        super().setUp()
+        Subscription.objects.create(
+            email=BUYER, status="trialing", plan="starter", payment_subscription_id="sub_trial_1"
+        )
+
+    def test_renewed_completes_the_trial_and_runs_first_payment_effects_once(self):
+        self.post(_event("subscription.renewed", payment_id="pay_first"))
+        self.assertEqual(self.sub().status, "active")
+        self.fx["referee"].assert_called_once_with(BUYER)
+        self.fx["_record_partner_commission"].assert_called_once()
+        self.assertIs(self.fx["_queue_billing_emails"].call_args.kwargs["is_renewal"], False)
+        self.fx["_grant_plan_credits"].assert_called_once()
+
+    def test_renewed_on_an_active_subscription_is_still_a_renewal(self):
+        Subscription.objects.filter(email=BUYER).update(status="active")
+        self.post(_event("subscription.renewed", payment_id="pay_2"))
+        self.fx["referee"].assert_not_called()
+        self.fx["_record_partner_commission"].assert_not_called()
+        self.assertIs(self.fx["_queue_billing_emails"].call_args.kwargs["is_renewal"], True)
+
+    def test_zero_amount_payment_during_a_trial_changes_nothing(self):
+        self.post(_event("payment.succeeded", payment_id="pay_zero", amount=0))
+        self.assertEqual(self.sub().status, "trialing")
+        self.assertEqual(InvoiceRecord.objects.count(), 0)
+        self.assertEqual(self.sub().last_invoice_payment_id, "")
+
+    def test_payment_without_an_amount_during_a_trial_changes_nothing(self):
+        self.post(_event("payment.succeeded", payment_id="pay_unknown"))
+        self.assertEqual(self.sub().status, "trialing")
+        self.assertEqual(self.sub().last_invoice_payment_id, "")
+        self.assertEqual(InvoiceRecord.objects.count(), 0)
+
+    def test_trial_start_replayed_after_an_unconfirmed_payment_stays_a_trial(self):
+        self.post(_event("payment.succeeded", payment_id="pay_unknown"))
+        self.post(_event("subscription.active", trial=True))
+        self.assertEqual(self.sub().status, "trialing")
+        self.fx["_grant_plan_credits"].assert_not_called()
+
+    def test_charged_payment_completes_the_trial(self):
+        self.post(_event("payment.succeeded", payment_id="pay_first", amount=7999))
+        self.assertEqual(self.sub().status, "active")
+        self.fx["referee"].assert_called_once_with(BUYER)
+        self.fx["_record_partner_commission"].assert_called_once()
+
+    def test_payment_then_renewed_runs_first_payment_effects_only_once(self):
+        self.post(_event("payment.succeeded", payment_id="pay_first", amount=7999))
+        self.post(_event("subscription.renewed", payment_id="pay_first"))
+        self.assertEqual(self.sub().status, "active")
+        self.fx["referee"].assert_called_once()
+        self.fx["_record_partner_commission"].assert_called_once()
+
+    def test_payment_without_an_amount_still_activates_a_non_trial_subscription(self):
+        Subscription.objects.filter(email=BUYER).update(status="unpaid")
+        self.post(_event("payment.succeeded", payment_id="pay_legacy"))
+        self.assertEqual(self.sub().status, "active")
