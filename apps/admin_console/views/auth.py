@@ -8,11 +8,35 @@ from rest_framework.views import APIView
 from shared.exceptions import AppError
 
 from ..models import AdminAuditLog
-from ..serializers import GoogleLoginRequestSerializer, LoginRequestSerializer
-from ..services import audit, google_login
-from ..services.tokens import authenticate_staff, issue_token, token_ttl_seconds
+from ..serializers import (
+    EmailLinkRedeemSerializer,
+    EmailLinkRequestSerializer,
+    GoogleLoginRequestSerializer,
+    LoginRequestSerializer,
+)
+from ..services import audit, email_link, google_login
+from ..services.tokens import authenticate_staff, issue_token, mark_signed_in, token_ttl_seconds
 from ..throttling import AdminLoginThrottle
 from .base import ConsoleAPIView
+
+
+def _signed_in(request, user, method: str) -> Response:
+    """Every console sign-in ends here: record it, then hand back a console token."""
+    mark_signed_in(user)
+    audit.record(
+        actor_email=user.email,
+        action=AdminAuditLog.Action.LOGIN,
+        target=user.get_username(),
+        detail={"method": method},
+        request=request,
+    )
+    return Response(
+        {
+            "token": issue_token(user),
+            "expires_in": token_ttl_seconds(),
+            "user": {"username": user.get_username(), "email": user.email},
+        }
+    )
 
 
 class LoginView(APIView):
@@ -37,19 +61,7 @@ class LoginView(APIView):
             raise AppError(
                 "Invalid credentials.", code="invalid_credentials", status_code=status.HTTP_401_UNAUTHORIZED
             )
-        audit.record(
-            actor_email=user.email,
-            action=AdminAuditLog.Action.LOGIN,
-            target=user.get_username(),
-            request=request,
-        )
-        return Response(
-            {
-                "token": issue_token(user),
-                "expires_in": token_ttl_seconds(),
-                "user": {"username": user.get_username(), "email": user.email},
-            }
-        )
+        return _signed_in(request, user, "password")
 
 
 class GoogleLoginView(APIView):
@@ -85,20 +97,51 @@ class GoogleLoginView(APIView):
                 code="not_staff",
                 status_code=status.HTTP_401_UNAUTHORIZED,
             )
-        audit.record(
-            actor_email=user.email,
-            action=AdminAuditLog.Action.LOGIN,
-            target=user.get_username(),
-            detail={"method": "google"},
-            request=request,
-        )
-        return Response(
-            {
-                "token": issue_token(user),
-                "expires_in": token_ttl_seconds(),
-                "user": {"username": user.get_username(), "email": user.email},
-            }
-        )
+        return _signed_in(request, user, "google")
+
+
+class EmailLinkRequestView(APIView):
+    """POST /api/admin/auth/email-link/ — email a sign-in link to active staff.
+
+    Always the same answer, staff or not, so nobody can probe who is on the team.
+    """
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+    throttle_classes = [AdminLoginThrottle]
+
+    def post(self, request):
+        body = EmailLinkRequestSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        email_link.send_link(body.validated_data["email"])
+        return Response({"sent": True})
+
+
+class EmailLinkRedeemView(APIView):
+    """POST /api/admin/auth/email-link/redeem/ — an emailed link's token → console token."""
+
+    authentication_classes: list = []
+    permission_classes = [AllowAny]
+    throttle_classes = [AdminLoginThrottle]
+
+    def post(self, request):
+        body = EmailLinkRedeemSerializer(data=request.data)
+        body.is_valid(raise_exception=True)
+        user = email_link.redeem(body.validated_data["token"])
+        if user is None:
+            audit.record(
+                actor_email="",
+                action=AdminAuditLog.Action.LOGIN_FAILED,
+                target="email link",
+                detail={"method": "email_link"},
+                request=request,
+            )
+            raise AppError(
+                "This sign-in link has expired or was already used.",
+                code="link_invalid",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+            )
+        return _signed_in(request, user, "email_link")
 
 
 class MeView(ConsoleAPIView):
