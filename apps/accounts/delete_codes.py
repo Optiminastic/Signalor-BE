@@ -18,6 +18,7 @@ from django.core.mail import send_mail
 from django.db import transaction
 from django.utils import timezone
 
+from .delete_code_email import delete_code_email_html
 from .models import DeletionCode
 
 logger = logging.getLogger(__name__)
@@ -128,6 +129,7 @@ def send_code_email(email: str, code: str, what: str) -> None:
         ),
         from_email=None,
         recipient_list=[email],
+        html_message=delete_code_email_html(code, what, minutes),
     )
     if not delivered:
         logger.error("deletion code email was not sent purpose-for=%s", what)
