@@ -488,7 +488,9 @@ class PageSectionPreviewView(APIView):
         try:
             html = page_preview.preview_html(url)
         except page_preview.PreviewError as exc:
-            return Response({"detail": str(exc)}, status=502)
+            # 422, not 502: Cloudflare replaces a 5xx with its own page and drops CORS
+            # headers, so the browser only saw "Cannot reach the server".
+            return Response({"detail": str(exc)}, status=422)
         return Response({"url": url, "html": html})
 
 

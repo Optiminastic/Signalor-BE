@@ -27,6 +27,13 @@ SITEMAP_TTL = 6 * 60 * 60
 MAX_HTML_BYTES = 3_000_000
 FETCH_TIMEOUT = 12
 USER_AGENT = "Mozilla/5.0 (compatible; SignalorBot/1.0; +https://signalor.ai)"
+# Sites behind bot protection (Cloudflare, PerimeterX, Akamai) refuse automated visits
+# with these. We say so plainly; we never try to get past the protection.
+BLOCKED_STATUSES = {401, 403, 429}
+BLOCKED_MESSAGE = (
+    "This site blocks automated visits (bot protection), so we can't show a preview. "
+    "Use Excel wireframe to work on this page's copy."
+)
 
 # Without JavaScript, scroll-reveal and fade-in libraries leave content invisible.
 # These rules undo the common ones so the copy looks like the page after load.
@@ -62,9 +69,9 @@ def same_site(site_url: str, url: str) -> bool:
 def _fetch(url: str) -> str:
     session = guarded_session()
     try:
-        resp = session.get(
-            url, timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT}, stream=True
-        )
+        resp = session.get(url, timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT}, stream=True)
+        if resp.status_code in BLOCKED_STATUSES:
+            raise PreviewError(BLOCKED_MESSAGE)
         if not resp.ok:
             raise PreviewError(f"The page answered {resp.status_code}.")
         if "html" not in resp.headers.get("Content-Type", "text/html").lower():
@@ -140,7 +147,7 @@ def preview_html(url: str) -> str:
 
 def sitemap_urls(site_url: str) -> list[str]:
     """The site's sitemap URLs (cached), only those on the brand's own domain."""
-    key = f"page-preview:sitemap:v1:{_host(site_url)}"
+    key = f"page-preview:sitemap:v2:{_host(site_url)}"
     cached = cache.get(key)
     if cached is not None:
         return cached

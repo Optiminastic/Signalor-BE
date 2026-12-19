@@ -15,6 +15,8 @@ Public API:
 
 from __future__ import annotations
 
+import gzip
+import io
 import logging
 import os
 import re
@@ -43,6 +45,14 @@ USER_AGENT = "SignalorAuditBot/1.0 (+https://signalor.ai/bots)"
 DEFAULT_TIMEOUT = 10
 PSI_TIMEOUT = 45
 HARD_URL_CAP = 200
+# A compressed sitemap is unpacked only up to this size, so a tiny .gz can't expand
+# into gigabytes in memory (a "zip bomb"). The sitemap spec caps a file at 50 MB.
+MAX_SITEMAP_BYTES = 50 * 1024 * 1024
+# Sitemaps whose names suggest the site's own pages (about, pricing, categories) are
+# read before ones that list user content (gigs, profiles, products, posts).
+# Tier 0 is the site's own fixed pages, tier 1 its section listings; anything else
+# (gigs, users, products, posts) is tier 2 and only read when nothing better exists.
+_PAGE_SITEMAP_TIERS = (("static", "page", "main", "core", "site"), ("categor", "service", "collection"))
 SITEMAP_INDEX_DEPTH = 2
 MAX_RESOURCES_FOR_HEAD = 40
 
@@ -79,6 +89,32 @@ def _normalize_domain(value: str) -> str:
     parsed = urlparse(value)
     host = parsed.netloc or parsed.path
     return f"{parsed.scheme or 'https'}://{host.strip('/')}"
+
+
+def _sitemap_bytes(content: bytes) -> bytes:
+    """The sitemap's XML: unpacked when the file itself is gzip (sitemap.xml.gz), capped
+    at MAX_SITEMAP_BYTES. Plain XML, and gzip the HTTP layer already undid, pass through."""
+    if not content.startswith(b"\x1f\x8b"):
+        return content
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(content)) as packed:
+            return packed.read(MAX_SITEMAP_BYTES)
+    except (OSError, EOFError):
+        return b""
+
+
+def _page_sitemaps_first(candidates: list[str]) -> list[str]:
+    """Robots.txt order, except sitemaps named like site pages come first (stable sort)."""
+    return sorted(candidates, key=_sitemap_tier)
+
+
+def _sitemap_tier(url: str) -> int:
+    # "sitemap" itself is dropped, or the "site" hint would match every file.
+    name = url.rsplit("/", 1)[-1].lower().replace("sitemap", "")
+    for tier, hints in enumerate(_PAGE_SITEMAP_TIERS):
+        if any(hint in name for hint in hints):
+            return tier
+    return len(_PAGE_SITEMAP_TIERS)
 
 
 def _parse_sitemap_xml(xml_bytes: bytes) -> tuple[list[str], list[str]]:
@@ -135,6 +171,7 @@ def discover_sitemap(domain: str) -> dict[str, Any]:
             line = line.strip()
             if line.lower().startswith("sitemap:"):
                 candidates.append(line.split(":", 1)[1].strip())
+    candidates = _page_sitemaps_first(candidates)
 
     # 2. standard paths
     for path in ("/sitemap.xml", "/sitemap_index.xml"):
@@ -154,7 +191,7 @@ def discover_sitemap(domain: str) -> dict[str, Any]:
             return
         if not sitemap_url:
             sitemap_url = sm_url
-        children, found = _parse_sitemap_xml(resp.content)
+        children, found = _parse_sitemap_xml(_sitemap_bytes(resp.content))
         for u in found:
             if u not in urls:
                 urls.append(u)
@@ -166,9 +203,11 @@ def discover_sitemap(domain: str) -> dict[str, Any]:
     for cand in candidates:
         if len(urls) >= HARD_URL_CAP:
             break
-        walk(cand, 0)
-        if urls:
+        # Keep reading page-like sitemaps (static pages, then categories) until the cap;
+        # stop before a user-content sitemap once something has been found.
+        if urls and _sitemap_tier(cand) == len(_PAGE_SITEMAP_TIERS):
             break
+        walk(cand, 0)
 
     error = ""
     if not urls:

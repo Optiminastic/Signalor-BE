@@ -32,7 +32,15 @@ class CleanHtmlTests(SimpleTestCase):
         self.html = page_preview.clean_html(PAGE, "https://shop.example/products/a")
 
     def test_removes_every_way_to_run_code(self):
-        for unwanted in ("<script", "alert('x')", "onload", "javascript:", "<iframe", "http-equiv", "modulepreload"):
+        for unwanted in (
+            "<script",
+            "alert('x')",
+            "onload",
+            "javascript:",
+            "<iframe",
+            "http-equiv",
+            "modulepreload",
+        ):
             self.assertNotIn(unwanted, self.html)
 
     def test_keeps_markup_styles_and_resolves_relative_links(self):
@@ -84,10 +92,32 @@ class PreviewEndpointTests(TestCase):
         fetch.assert_not_called()
 
     def test_unreachable_page_is_a_clear_error(self):
-        with mock.patch.object(page_preview, "_fetch", side_effect=page_preview.PreviewError("Couldn't reach the page.")):
+        with mock.patch.object(
+            page_preview, "_fetch", side_effect=page_preview.PreviewError("Couldn't reach the page.")
+        ):
             res = self.client.get(self.endpoint, {"email": OWNER, "url": "https://shop.example/a"})
-        self.assertEqual(res.status_code, 502)
+        # Not a 5xx: Cloudflare swaps those for its own page and the browser loses the reason.
+        self.assertEqual(res.status_code, 422)
         self.assertEqual(res.json()["detail"], "Couldn't reach the page.")
+
+
+class BlockedSiteTests(SimpleTestCase):
+    def _answer(self, status):
+        resp = mock.Mock(status_code=status, ok=status < 400, headers={"Content-Type": "text/html"})
+        session = mock.Mock()
+        session.get.return_value = resp
+        return mock.patch.object(page_preview, "guarded_session", return_value=session)
+
+    def test_bot_protection_refusals_say_the_site_blocks_us(self):
+        for status in (401, 403, 429):
+            with self._answer(status), self.assertRaises(page_preview.PreviewError) as caught:
+                page_preview._fetch("https://www.fiverr.example/about")
+            self.assertEqual(str(caught.exception), page_preview.BLOCKED_MESSAGE)
+
+    def test_other_errors_keep_their_status(self):
+        with self._answer(404), self.assertRaises(page_preview.PreviewError) as caught:
+            page_preview._fetch("https://shop.example/gone")
+        self.assertEqual(str(caught.exception), "The page answered 404.")
 
 
 class DiscoveredPagesTests(TestCase):
@@ -95,17 +125,25 @@ class DiscoveredPagesTests(TestCase):
         cache.clear()
         self.org = Organization.objects.create(name="Shop", url="https://shop.example/", owner_email=OWNER)
         self.run = AnalysisRun.objects.create(
-            organization=self.org, url="https://shop.example/", email=OWNER, status="complete", brand_name="Shop"
+            organization=self.org,
+            url="https://shop.example/",
+            email=OWNER,
+            status="complete",
+            brand_name="Shop",
         )
 
     def test_lists_homepage_scored_pages_and_sitemap_without_duplicates_or_other_sites(self):
         PageScore.objects.create(analysis_run=self.run, url="https://shop.example/collections/all")
-        sitemap = {"urls": ["https://www.shop.example/collections/all/", "https://shop.example/about", "https://cdn.other.example/x"]}
+        sitemap = {
+            "urls": [
+                "https://www.shop.example/collections/all/",
+                "https://shop.example/about",
+                "https://cdn.other.example/x",
+            ]
+        }
         with mock.patch.object(page_preview, "discover_sitemap", return_value=sitemap):
             pages = content_optimisation.list_pages_for_run(self.run)
-        self.assertEqual(
-            [p["path"] for p in pages], ["/", "/collections/all", "/about"]
-        )
+        self.assertEqual([p["path"] for p in pages], ["/", "/collections/all", "/about"])
         self.assertEqual(pages[0]["title"], "Shop")
 
     def test_falls_back_to_homepage_when_nothing_is_found(self):
@@ -127,7 +165,12 @@ class PreviousScanTests(TestCase):
         )
 
     def result(self, score):
-        return {"url": "https://shop.example/", "score": score, "sections": [{"index": 0}], "scanned_at": f"t{score}"}
+        return {
+            "url": "https://shop.example/",
+            "score": score,
+            "sections": [{"index": 0}],
+            "scanned_at": f"t{score}",
+        }
 
     def test_first_scan_has_no_previous(self):
         self.svc.save_audit(self.run, "https://shop.example/", self.result(10))
