@@ -24,6 +24,15 @@ from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
 from .billing_emails import send_billing_emails
+from .brand_quota import (
+    AGENCY_PLAN,
+    BRANDS_METADATA_KEY,
+    DEFAULT_BRAND_QUOTA,
+    brands_from_payload,
+    clamp_brand_quantity,
+)
+from .delete_code_responses import code_problem
+from .delete_codes import ACCOUNT_PURPOSE
 from .dodo_env import (
     dodo_live_mode_enabled,
     dodo_mode_public,
@@ -36,7 +45,20 @@ from .dodo_invoice import (
 )
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
-from .subscription_utils import get_account_type, is_free_email, is_internal_email
+from .subscription_utils import (
+    effective_max_projects,
+    get_account_type,
+    is_free_email,
+    is_internal_email,
+)
+from .trial import (
+    TRIAL_METADATA_KEY,
+    TRIAL_METADATA_VALUE,
+    is_trial_start,
+    payment_amount,
+    period_end,
+    trial_days_for,
+)
 
 
 def _dodo_opposite_mode_hint() -> str:
@@ -228,16 +250,20 @@ class CreateCheckoutSessionView(APIView):
                 discount_code_to_apply = agency_code_env
                 discount_source = "agency"
 
+        # An agency subscription bills one unit per brand. Every other plan is a
+        # single brand, so a ``brands`` value sent with it is ignored.
+        brands = clamp_brand_quantity(request.data.get("brands")) if plan == AGENCY_PLAN else 1
+
         try:
             # Current Dodo Python SDK: checkout_sessions (not subscriptions.create with payment_link).
             checkout_kwargs = {
-                "product_cart": [{"product_id": product_id, "quantity": 1}],
+                "product_cart": [{"product_id": product_id, "quantity": brands}],
                 "return_url": f"{FRONTEND_URL}/payments/success",
                 "customer": {
                     "email": email,
                     "name": email.split("@")[0].replace(".", " ").title() or "Customer",
                 },
-                "metadata": {"email": email, "plan": plan},
+                "metadata": {"email": email, "plan": plan, BRANDS_METADATA_KEY: str(brands)},
             }
             # Pre-fill billing country so Dodo doesn't default to United States.
             # Only `country` is required; other address fields stay optional and
@@ -247,6 +273,10 @@ class CreateCheckoutSessionView(APIView):
                 checkout_kwargs["billing_address"] = {"country": country_raw}
             if len(currency_raw) == 3:
                 checkout_kwargs["billing_currency"] = currency_raw
+            trial_days = trial_days_for(email)
+            if trial_days:
+                checkout_kwargs["subscription_data"] = {"trial_period_days": trial_days}
+                checkout_kwargs["metadata"][TRIAL_METADATA_KEY] = TRIAL_METADATA_VALUE
             if discount_code_to_apply:
                 checkout_kwargs["discount_code"] = discount_code_to_apply
                 logger.info(
@@ -267,7 +297,7 @@ class CreateCheckoutSessionView(APIView):
                     status=status.HTTP_502_BAD_GATEWAY,
                 )
 
-            return Response({"checkout_url": checkout_url})
+            return Response({"checkout_url": checkout_url, "trial_days": trial_days, "brands": brands})
         except AuthenticationError:
             mode = dodo_mode_public()
             diag = _dodo_opposite_mode_hint()
@@ -314,6 +344,22 @@ class CreateCheckoutSessionView(APIView):
             )
 
 
+def _lifecycle_status_fields(email, sub=None):
+    """Trial and cancellation fields shared by every branch of the status response."""
+    trial_ends_at = None
+    if sub and sub.status == Subscription.Status.TRIALING and sub.current_period_end:
+        trial_ends_at = sub.current_period_end.isoformat()
+    from apps.organizations.models import Organization
+
+    return {
+        "trial_days": trial_days_for(email),
+        "trial_ends_at": trial_ends_at,
+        "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
+        "brand_limit": effective_max_projects(email),
+        "brands_used": Organization.objects.filter(owner_email=email).count(),
+    }
+
+
 class SubscriptionStatusView(APIView):
     """GET /api/payments/status/?email="""
 
@@ -345,6 +391,7 @@ class SubscriptionStatusView(APIView):
                     "limits": business,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_lifecycle_status_fields(email),
                 }
             )
 
@@ -363,6 +410,7 @@ class SubscriptionStatusView(APIView):
                     "limits": sub.limits,
                     "account_type": account_type,
                     "invoice_available": bool(sub.last_invoice_payment_id),
+                    **_lifecycle_status_fields(email, sub),
                 }
             )
         except Subscription.DoesNotExist:
@@ -377,8 +425,60 @@ class SubscriptionStatusView(APIView):
                     "limits": starter,
                     "account_type": account_type,
                     "invoice_available": False,
+                    **_lifecycle_status_fields(email),
                 }
             )
+
+
+class CancelSubscriptionView(APIView):
+    """POST /api/payments/cancel/ - stop renewal at the end of the trial or paid period.
+
+    Access continues until ``current_period_end``; Dodo then ends the
+    subscription and the ``subscription.cancelled`` webhook records it. During a
+    free trial this means the card is never charged. The caller must be a
+    verified identity: the body email is never trusted for a destructive action.
+    """
+
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
+
+        sub = Subscription.objects.filter(email=email).first()
+        if not sub or not sub.payment_subscription_id or not sub.is_active:
+            return Response({"error": "No active subscription to cancel."}, status=status.HTTP_404_NOT_FOUND)
+
+        if not sub.cancel_at_period_end:
+            dodo = _get_dodo()
+            if not dodo:
+                return Response(
+                    {"error": "Payment system not configured."},
+                    status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                )
+            try:
+                dodo.subscriptions.update(
+                    sub.payment_subscription_id,
+                    cancel_at_next_billing_date=True,
+                    cancel_reason="cancelled_by_customer",
+                )
+            except Exception:
+                logger.exception("Dodo cancel failed for %s", email)
+                return Response(
+                    {"error": "Could not cancel right now. Please try again."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            sub.cancel_at_period_end = True
+            sub.save(update_fields=["cancel_at_period_end"])
+            logger.info("Subscription set to cancel at period end for %s", email)
+
+        return Response(
+            {
+                "cancel_at_period_end": True,
+                "access_until": sub.current_period_end.isoformat() if sub.current_period_end else None,
+            }
+        )
 
 
 class AccountTypeView(APIView):
@@ -764,14 +864,20 @@ class DodoWebhookView(APIView):
             return
 
         sub, _ = Subscription.objects.get_or_create(email=email)
+        if is_trial_start(data.get("metadata", {}), sub):
+            self._handle_trial_started(data, sub)
+            return
+        previous_subscription_id = sub.payment_subscription_id
         sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
         sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
         sub.status = "active"
+        sub.cancel_at_period_end = False
 
         # Set plan from metadata if present
         metadata = data.get("metadata", {})
         if isinstance(metadata, dict) and metadata.get("plan") in KNOWN_PLANS:
             sub.plan = metadata["plan"]
+        self._set_brand_quota(sub, data, previous_subscription_id)
 
         next_billing = data.get("next_billing_date")
         if next_billing:
@@ -787,8 +893,10 @@ class DodoWebhookView(APIView):
                 "payment_subscription_id",
                 "payment_customer_id",
                 "status",
+                "cancel_at_period_end",
                 "current_period_end",
                 "plan",
+                "brand_quota",
             ]
         )
         self._store_latest_payment_id(data, sub)
@@ -821,12 +929,85 @@ class DodoWebhookView(APIView):
         except Exception:
             logger.exception("partners: record_commission failed for %s", email)
 
+    def _set_brand_quota(self, sub, data, previous_subscription_id):
+        """Record how many brands the customer paid for.
+
+        Only the agency plan bills per brand, so every other plan is one brand.
+        A replayed activation for the SAME subscription never lowers the quota:
+        a payload is a snapshot from when it was sent, and a later quantity
+        increase must not be undone by an old event arriving again.
+        """
+        if sub.plan != AGENCY_PLAN:
+            sub.brand_quota = DEFAULT_BRAND_QUOTA
+            return
+        bought = brands_from_payload(data)
+        same_subscription = bool(previous_subscription_id) and (
+            previous_subscription_id == sub.payment_subscription_id
+        )
+        sub.brand_quota = max(bought, sub.brand_quota) if same_subscription else bought
+
+    def _complete_trial(self, sub, data, *, charged):
+        """Turn a trial into an active subscription once money has moved.
+
+        Called from every event that can carry the first real charge, so the order
+        Dodo delivers them in does not matter. Returns True only on the transition,
+        which is the one moment the first-payment side effects run.
+        """
+        if not charged or sub.status != Subscription.Status.TRIALING:
+            return False
+        sub.status = Subscription.Status.ACTIVE
+        sub.save(update_fields=["status"])
+        try:
+            from apps.referrals.services import on_referee_first_payment
+
+            on_referee_first_payment(sub.email)
+        except Exception:
+            logger.exception("referrals: on_referee_first_payment failed for %s", sub.email)
+        try:
+            self._record_partner_commission(sub.email, data)
+        except Exception:
+            logger.exception("partners: record_commission failed for %s", sub.email)
+        logger.info("Trial converted to a paid subscription for %s", sub.email)
+        return True
+
+    def _handle_trial_started(self, data, sub):
+        """A trial checkout completed: access starts now, billing starts on day 8.
+
+        Nothing has been charged, so none of the paid-purchase side effects run
+        here. They run once from ``_complete_trial`` when the first real charge lands.
+        """
+        previous_subscription_id = sub.payment_subscription_id
+        sub.payment_subscription_id = data.get("subscription_id", sub.payment_subscription_id)
+        sub.payment_customer_id = data.get("customer", {}).get("customer_id", sub.payment_customer_id)
+        sub.status = Subscription.Status.TRIALING
+        sub.cancel_at_period_end = False
+        metadata = data.get("metadata", {})
+        if metadata.get("plan") in KNOWN_PLANS:
+            sub.plan = metadata["plan"]
+        self._set_brand_quota(sub, data, previous_subscription_id)
+        trial_ends = period_end(data)
+        if trial_ends:
+            sub.current_period_end = trial_ends
+        sub.save(
+            update_fields=[
+                "payment_subscription_id",
+                "payment_customer_id",
+                "status",
+                "cancel_at_period_end",
+                "current_period_end",
+                "plan",
+                "brand_quota",
+            ]
+        )
+        logger.info("Trial started for %s (plan=%s)", sub.email, sub.plan)
+
     def _handle_subscription_renewed(self, data):
         """Subscription renewed for next period."""
         sub = self._find_subscription(data)
         if not sub:
             return
 
+        first_charge = self._complete_trial(sub, data, charged=True)
         sub.status = "active"
         next_billing = data.get("next_billing_date")
         if next_billing:
@@ -849,7 +1030,7 @@ class DodoWebhookView(APIView):
             sub.refresh_from_db(
                 fields=["last_invoice_payment_id", "last_billing_emails_payment_id", "welcome_email_sent_at"]
             )
-            self._queue_billing_emails(sub, is_renewal=True)
+            self._queue_billing_emails(sub, is_renewal=not first_charge)
 
         # Referral hook: a renewal landed — if this email is a referrer with
         # any queued PENDING ReferralReward, issue a 20% partial refund on the
@@ -942,15 +1123,29 @@ class DodoWebhookView(APIView):
         if not email:
             return
 
+        amount = payment_amount(data)
+        if amount == 0:
+            # A zero-amount payment is a trial start: nothing was charged.
+            return
+
         sub = None
         try:
             sub = Subscription.objects.get(email=email)
         except Subscription.DoesNotExist:
             pass
 
+        if sub and sub.status == Subscription.Status.TRIALING and not amount:
+            # No proof that money moved. Recording this payment would mark the
+            # trial as already charged, so wait for the confirmed charge.
+            return
+
         if sub:
             self._store_latest_payment_id(data, sub)
             self._save_invoice_record(data, sub)
+
+        if sub and sub.status == Subscription.Status.TRIALING:
+            self._complete_trial(sub, data, charged=True)
+            return
 
         if sub and sub.status != "active":
             sub.status = "active"
@@ -1201,6 +1396,7 @@ class VerifyCheckoutView(APIView):
                 "email": payer_email,
             },
             "metadata": metadata,
+            "quantity": getattr(remote, "quantity", None),
             "next_billing_date": str(getattr(remote, "next_billing_date", "") or ""),
         }
         try:
@@ -1621,6 +1817,11 @@ class DeleteAccountView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        # The emailed code proves the person at the keyboard controls this inbox.
+        problem = code_problem(email, ACCOUNT_PURPOSE, request.data.get("code"))
+        if problem is not None:
+            return problem
+
         from django.db import models, transaction
 
         from apps.analyzer.models import AnalysisRun
@@ -1634,7 +1835,7 @@ class DeleteAccountView(APIView):
         from apps.referrals.models import Referral, ReferralCode, ReferralReward
         from apps.visibility.models import VisibilityCheck
 
-        from .models import AccountProfile, AgencyMembership, User
+        from .models import AccountProfile, AgencyMembership, DeletionCode, User
 
         # Stable anonymized email for financial-trail rows (Partner.email is
         # unique, so we need a deterministic non-colliding placeholder).
@@ -1714,13 +1915,21 @@ class DeleteAccountView(APIView):
                 # them orphans the account's profile and any agency memberships,
                 # including teams this owner ran).
                 counts["account_profile"], _ = AccountProfile.objects.filter(email=email).delete()
+                counts["deletion_codes"], _ = DeletionCode.objects.filter(email=email).delete()
                 counts["agency_memberships"], _ = AgencyMembership.objects.filter(
                     models.Q(agency_email=email) | models.Q(member_email=email)
                 ).delete()
 
-                # The User row itself — without this the account silently restores
-                # on next sign-in. This was the original bug.
-                counts["user"], _ = User.objects.filter(email=email).delete()
+                # A staff member's console access (admin.signalor.ai) lives on this same
+                # row, because there is one User per email. Deleting the customer account
+                # must not delete the console account: clear the customer-side fields and
+                # keep the row, with its staff flag and password.
+                counts["staff_account_kept"] = User.objects.filter(email__iexact=email, is_staff=True).update(
+                    profile_photo_key="", phone_number="", has_seen_product_tour=False
+                )
+                # Everyone else: the User row itself — without this the account silently
+                # restores on next sign-in. This was the original bug.
+                counts["user"], _ = User.objects.filter(email=email, is_staff=False).delete()
         except OrganizationDeletionBlocked as exc:
             # The whole deletion rolled back: nothing of the account was deleted.
             logger.info("Account delete refused for %s: a brand has unresolved sends", email)

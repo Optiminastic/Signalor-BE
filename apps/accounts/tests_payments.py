@@ -68,9 +68,7 @@ class DodoWebhookSignatureTests(TestCase):
 
     def test_valid_signature_activates_the_subscription(self):
         body = _subscription_active_event()
-        resp = self.client.post(
-            self.url, body, content_type="application/json", **_sign(body)
-        )
+        resp = self.client.post(self.url, body, content_type="application/json", **_sign(body))
         self.assertEqual(resp.status_code, 200)
         sub = Subscription.objects.get(email=BUYER)
         self.assertTrue(sub.is_active)
@@ -100,9 +98,7 @@ class DodoWebhookSignatureTests(TestCase):
         body = _subscription_active_event()
         headers = _sign(body)
         forged = _subscription_active_event(email="attacker@evil.com")
-        resp = self.client.post(
-            self.url, forged, content_type="application/json", **headers
-        )
+        resp = self.client.post(self.url, forged, content_type="application/json", **headers)
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(Subscription.objects.filter(email="attacker@evil.com").exists())
 
@@ -115,13 +111,9 @@ class DodoWebhookSignatureTests(TestCase):
     def test_wrong_secret_is_rejected(self):
         body = _subscription_active_event()
         headers = _sign(body)
-        bad = base64.b64encode(
-            hmac.new(b"other-secret", b"whatever", hashlib.sha256).digest()
-        ).decode()
+        bad = base64.b64encode(hmac.new(b"other-secret", b"whatever", hashlib.sha256).digest()).decode()
         headers["HTTP_WEBHOOK_SIGNATURE"] = "v1," + bad
-        resp = self.client.post(
-            self.url, body, content_type="application/json", **headers
-        )
+        resp = self.client.post(self.url, body, content_type="application/json", **headers)
         self.assertEqual(resp.status_code, 400)
         self.assertFalse(Subscription.objects.filter(email=BUYER).exists())
 
@@ -250,9 +242,7 @@ class CheckoutMustNotGrantOrChangePlanTests(TestCase):
             return self.client.post(self.url, payload, content_type="application/json")
 
     def test_checkout_does_not_downgrade_an_active_subscriber(self):
-        Subscription.objects.create(
-            email=BUYER, plan="business", status=Subscription.Status.ACTIVE
-        )
+        Subscription.objects.create(email=BUYER, plan="business", status=Subscription.Status.ACTIVE)
 
         resp = self._checkout(email=BUYER, plan="starter")
 
@@ -262,9 +252,7 @@ class CheckoutMustNotGrantOrChangePlanTests(TestCase):
         self.assertEqual(sub.limits["max_prompts"], 200)
 
     def test_checkout_does_not_upgrade_the_plan_before_payment(self):
-        Subscription.objects.create(
-            email=BUYER, plan="starter", status=Subscription.Status.ACTIVE
-        )
+        Subscription.objects.create(email=BUYER, plan="starter", status=Subscription.Status.ACTIVE)
 
         resp = self._checkout(email=BUYER, plan="agency")
 
@@ -328,11 +316,13 @@ class UsageCapDisplayTests(TestCase):
         self.assertFalse(d["at_limit"]["projects"])
         self.assertFalse(d["at_limit"]["prompts"])
 
-    def test_paid_agency_reports_its_real_plan_cap(self):
+    def test_paid_agency_reports_the_brands_it_paid_for(self):
         AccountProfile.objects.create(email=AGENCY, account_type=AccountProfile.AccountType.AGENCY)
-        Subscription.objects.create(email=AGENCY, plan="agency", status=Subscription.Status.ACTIVE)
+        Subscription.objects.create(
+            email=AGENCY, plan="agency", brand_quota=3, status=Subscription.Status.ACTIVE
+        )
         d = self._usage(AGENCY)
-        self.assertEqual(d["limits"]["max_projects"], 5)
+        self.assertEqual(d["limits"]["max_projects"], 3)
 
     def test_agency_on_a_single_brand_plan_reports_one(self):
         """The usage bar must match enforcement, or the FE offers an onboarding

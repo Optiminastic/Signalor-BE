@@ -341,6 +341,12 @@ class Subscription(models.Model):
     stripe_customer_id = models.CharField(max_length=255, blank=True, default="")
     stripe_subscription_id = models.CharField(max_length=255, blank=True, default="")
     deactivated_at = models.DateTimeField(null=True, blank=True)
+    # The customer cancelled: access continues to ``current_period_end`` (the end
+    # of the trial or the paid period), then Dodo ends the subscription.
+    cancel_at_period_end = models.BooleanField(default=False)
+    # Brands the customer paid for: the quantity on an agency subscription.
+    # Only the ``agency`` plan reads it; every other plan is single-brand.
+    brand_quota = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
     current_period_end = models.DateTimeField(null=True, blank=True)
     currency = models.CharField(max_length=3, default="gbp")
@@ -638,3 +644,26 @@ class CreditLedgerEntry(models.Model):
 
     def __str__(self):
         return f"{self.wallet.email} {self.kind} {self.delta:+d}"
+
+
+class DeletionCode(models.Model):
+    """A one-time emailed code that must accompany an irreversible delete.
+
+    Only a keyed hash of the code is stored. ``purpose`` names exactly what the
+    code unlocks (``account`` or ``org:<id>``), so a code issued for one brand can
+    never delete another brand or the account.
+    """
+
+    email = models.EmailField(db_index=True)
+    purpose = models.CharField(max_length=64)
+    code_hash = models.CharField(max_length=64)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    consumed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["email", "purpose", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.email} {self.purpose}"

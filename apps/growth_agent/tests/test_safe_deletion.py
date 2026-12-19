@@ -5,6 +5,8 @@ unknown: both deletion endpoints answer 409 and nothing is deleted.
 Run: python manage.py test apps.growth_agent.tests.test_safe_deletion --settings=config.settings.test
 """
 
+from apps.accounts.delete_codes import ACCOUNT_PURPOSE, issue_code, org_purpose
+from apps.accounts.models import DeletionCode
 from apps.analyzer.tests.auth_helpers import signed_in
 from apps.organizations.models import Organization
 
@@ -16,14 +18,23 @@ from .test_approval_flow import ApprovalFlowTestCase
 ACCOUNT_DELETE_URL = "/api/account/delete/"
 
 
+def fresh_code(purpose: str) -> str:
+    """A valid deletion code, even when one was already issued a moment ago."""
+    DeletionCode.objects.filter(email=PRO_EMAIL, purpose=purpose).delete()
+    return issue_code(PRO_EMAIL, purpose)
+
+
 class SafeDeletionTests(ApprovalFlowTestCase):
     def delete_brand(self):
+        code = fresh_code(org_purpose(self.pro_org.pk))
         with signed_in(PRO_EMAIL):
-            return self.client.delete(f"/api/organizations/{self.pro_org.pk}/")
+            return self.client.delete(f"/api/organizations/{self.pro_org.pk}/", {"code": code}, format="json")
 
     def delete_account(self):
+        code = fresh_code(ACCOUNT_PURPOSE)
+        body = {"confirm": "delete my account", "code": code}
         with signed_in(PRO_EMAIL):
-            return self.client.post(ACCOUNT_DELETE_URL, {"confirm": "delete my account"}, format="json")
+            return self.client.post(ACCOUNT_DELETE_URL, body, format="json")
 
     def in_flight(self):
         """Approved, claimed and past the final check: the provider call has started."""

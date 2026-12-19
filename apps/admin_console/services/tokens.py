@@ -17,6 +17,7 @@ from __future__ import annotations
 from django.conf import settings
 from django.contrib.auth import authenticate, get_user_model
 from django.core import signing
+from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 
 SALT = "admin_console.token.v1"
@@ -33,6 +34,12 @@ def is_console_staff(user) -> bool:
 
 def issue_token(user) -> str:
     return signing.dumps({"u": user.pk, "h": user.get_session_auth_hash()}, salt=SALT, compress=True)
+
+
+def mark_signed_in(user) -> None:
+    """Record the sign-in time (the console's "Last sign-in" column)."""
+    user.last_login = timezone.now()
+    get_user_model().objects.filter(pk=user.pk).update(last_login=user.last_login)
 
 
 def resolve_token(token: str):

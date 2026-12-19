@@ -29,6 +29,10 @@ logger = logging.getLogger("apps")
 
 ENDPOINT = "https://api.resend.com/emails"
 TIMEOUT_SECONDS = 10
+# Resend sits behind Cloudflare, which answers urllib's default "Python-urllib/x.y"
+# User-Agent with HTTP 403 "error code: 1010". Every send failed that way until a
+# real one was set, so keep this header.
+USER_AGENT = "signalor-backend/1.0"
 
 
 def api_key() -> str:
@@ -36,9 +40,7 @@ def api_key() -> str:
     return os.getenv("RESEND_API_KEY", "")
 
 
-def _payload(
-    to: list[str], subject: str, html: str, plain: str, from_email: str
-) -> dict[str, object]:
+def _payload(to: list[str], subject: str, html: str, plain: str, from_email: str) -> dict[str, object]:
     body: dict[str, object] = {"from": from_email, "to": to, "subject": subject}
     # Resend rejects a request carrying neither; send whichever we actually have,
     # and both when both exist so text-only clients still get something readable.
@@ -79,7 +81,11 @@ def send(
     req = urllib.request.Request(
         ENDPOINT,
         data=json.dumps(_payload(recipients, subject, html, plain, sender)).encode("utf-8"),
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": USER_AGENT,
+        },
         method="POST",
     )
     try:

@@ -6,10 +6,12 @@ from .agency_views import (
     AgencyRoleView,
 )
 from .credit_views import CreditBalanceView
+from .delete_code_views import DeleteAccountCodeView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
 from .views import (
     AccountTypeView,
+    CancelSubscriptionView,
     CancelTerminationView,
     CreateCheckoutSessionView,
     DeleteAccountView,
@@ -33,6 +35,7 @@ urlpatterns = [
     path("payments/create-checkout/", CreateCheckoutSessionView.as_view(), name="create-checkout"),
     path("payments/plan-prices/", PlanPricesView.as_view(), name="plan-prices"),
     path("payments/status/", SubscriptionStatusView.as_view(), name="subscription-status"),
+    path("payments/cancel/", CancelSubscriptionView.as_view(), name="cancel-subscription"),
     path("payments/usage/", UsageView.as_view(), name="usage"),
     path("payments/credits/", CreditBalanceView.as_view(), name="credit-balance"),
     path("payments/invoice/", DownloadInvoiceView.as_view(), name="download-invoice"),
@@ -41,6 +44,7 @@ urlpatterns = [
     path("payments/verify-checkout/", VerifyCheckoutView.as_view(), name="verify-checkout"),
     path("account/terminate/", TerminateAccountView.as_view(), name="terminate-account"),
     path("account/cancel-termination/", CancelTerminationView.as_view(), name="cancel-termination"),
+    path("account/delete/code/", DeleteAccountCodeView.as_view(), name="delete-account-code"),
     path("account/delete/", DeleteAccountView.as_view(), name="delete-account"),
     path("account/type/", AccountTypeView.as_view(), name="account-type"),
     path("account/profile/", ProfileView.as_view(), name="profile"),

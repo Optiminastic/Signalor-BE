@@ -143,6 +143,17 @@ class ServiceTests(ConnectorsTestCase):
         self.assertFalse(cards["notion"].connected)  # another brand's Notion is not ours
         self.assertEqual(cards["webflow"].logo_url, "https://logos.composio.dev/api/webflow")
 
+    def test_analytics_code_and_store_apps_are_offered_and_not_connected_yet(self):
+        cards = {c.slug: c for c in service.cards(self.pro_org)}
+        for slug, name in (
+            ("googleanalytics", "Google Analytics"),
+            ("github", "GitHub"),
+            ("shopify", "Shopify"),
+        ):
+            self.assertEqual(cards[slug].name, name)
+            self.assertFalse(cards[slug].connected)
+            self.assertEqual(cards[slug].logo_url, f"https://logos.composio.dev/api/{slug}")
+
     @override_settings(GROWTH_AGENT_APP_URL="https://signalor.ai/")
     def test_connect_uses_the_brands_own_id_and_our_own_return_page(self):
         url = service.connect(self.pro_org, "Webflow")

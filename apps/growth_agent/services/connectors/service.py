@@ -25,6 +25,9 @@ FEATURED: tuple[tuple[str, str], ...] = (
     ("hubspot", "HubSpot"),
     ("linkedin", "LinkedIn"),
     ("airtable", "Airtable"),
+    ("googleanalytics", "Google Analytics"),
+    ("github", "GitHub"),
+    ("shopify", "Shopify"),
 )
 LOGOS = "https://logos.composio.dev/api"
 NOT_SET_UP = "More apps are not set up on this server yet."

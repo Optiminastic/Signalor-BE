@@ -18,6 +18,7 @@ from django.conf import settings
 from django.db.models import Q
 from django.utils import timezone
 
+from .brand_quota import AGENCY_PLAN
 from .limit_blocks import records_block
 from .models import (
     AGENCY_MAX_PROJECTS,
@@ -399,6 +400,10 @@ def plan_max_projects(email: str | None) -> int:
     limits = get_plan_limits(email)
     if sub.plan not in MULTI_BRAND_PLANS:
         return int(limits["max_projects"])
+
+    # The agency plan bills one unit per brand, so the limit is what was paid for.
+    if sub.plan == AGENCY_PLAN:
+        return max(int(limits["max_projects"]), int(sub.brand_quota or 1))
 
     allowance = int(limits.get("max_agency_projects", 0) or 0)
     if allowance <= 0:  # 0 = uncapped (grandfathered / internal-tier plans)

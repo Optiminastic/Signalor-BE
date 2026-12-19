@@ -11,6 +11,8 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.delete_code_responses import code_problem
+from apps.accounts.delete_codes import org_purpose
 from apps.analyzer.onboarding_security import gate_onboarding_endpoint
 from core.auth.identity import resolve_request_email
 from core.permissions.throttling import PollingThrottle
@@ -257,6 +259,10 @@ class OrganizationDetailView(APIView):
 
     def _destroy(self, request, org):
         org_id = org.pk
+        owner_email, _ = resolve_request_email(request, require_verified=True)
+        problem = code_problem(owner_email, org_purpose(org_id), request.data.get("code"))
+        if problem is not None:
+            return problem
         try:
             # Its own atomic block: a refusal raised mid-delete rolls back cleanly
             # even inside a caller's transaction (Django's delete uses no savepoint).

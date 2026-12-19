@@ -52,6 +52,17 @@ class ResendTransportTests(TestCase):
         self.assertEqual(body["html"], "<p>hi</p>")
         self.assertEqual(body["text"], "hi")
 
+    @patch.dict("os.environ", {"RESEND_API_KEY": "re_test"})
+    @patch("urllib.request.urlopen", return_value=_Resp())
+    def test_sends_a_real_user_agent_not_urllibs_default(self, urlopen):
+        # Cloudflare in front of Resend rejects "Python-urllib/x.y" with a 403
+        # (error code 1010), which silently broke every backend email.
+        resend.send(TO, "Subject", plain="hi")
+
+        agent = urlopen.call_args[0][0].get_header("User-agent")
+        self.assertEqual(agent, resend.USER_AGENT)
+        self.assertNotIn("urllib", agent.lower())
+
     @patch.dict("os.environ", {"RESEND_API_KEY": ""})
     @patch("urllib.request.urlopen")
     def test_without_a_key_it_reports_failure_and_sends_nothing(self, urlopen):
@@ -61,9 +72,7 @@ class ResendTransportTests(TestCase):
     @patch.dict("os.environ", {"RESEND_API_KEY": "re_test"})
     @patch("urllib.request.urlopen")
     def test_an_http_error_is_reported_not_raised(self, urlopen):
-        urlopen.side_effect = urllib.error.HTTPError(
-            resend.ENDPOINT, 422, "Unprocessable", {}, None
-        )
+        urlopen.side_effect = urllib.error.HTTPError(resend.ENDPOINT, 422, "Unprocessable", {}, None)
         # Every caller treats email as best-effort; a digest failure must not
         # fail the analysis that produced it.
         self.assertFalse(resend.send(TO, "Subject", plain="hi"))
