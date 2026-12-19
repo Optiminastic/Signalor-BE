@@ -72,7 +72,9 @@ def _sort_key(action: UserAction):
     return (0 if is_top else 1, rank_sort, priority)
 
 
-def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> dict:
+def _action_dict(
+    action: UserAction, sow_ids: frozenset[int] = frozenset(), ready_ids: frozenset[int] = frozenset()
+) -> dict:
     rec = action.recommendation
     pillar = rec.pillar if rec else ""
     shown = display_pillar(pillar, rec.finding_code if rec else "")
@@ -97,7 +99,20 @@ def _action_dict(action: UserAction, sow_ids: frozenset[int] = frozenset()) -> d
         "kind": PILLAR_KIND.get(shown, "open"),
         # Part of a deliverable on the brand's Plan (its contracted scope of work).
         "in_sow": action.id in sow_ids,
+        # The first page the finding was seen on, so "Open Page Enhancer" can open it.
+        "page_url": _first_page(rec),
+        # A saved Page Enhancer rewrite already fixes this action: "Review rewrite", not a new scan.
+        "rewrite_ready": action.id in ready_ids,
     }
+
+
+def _first_page(rec) -> str:
+    pages = rec.affected_pages if rec and isinstance(rec.affected_pages, list) else []
+    for page in pages:
+        url = page.get("url") if isinstance(page, dict) else page
+        if isinstance(url, str) and url.startswith(("http://", "https://")):
+            return url[:500]
+    return ""
 
 
 def sow_action_ids(run) -> frozenset[int]:
@@ -146,6 +161,19 @@ def first_wins(run) -> dict:
     return {"h1_or_schema_fixed": fixed.exists()}
 
 
+def rewrite_ready_ids(run) -> frozenset[int]:
+    """Actions that a saved Page Enhancer scan of this brand has a rewrite for."""
+    from .models import ContentPageAudit
+
+    ids: set[int] = set()
+    for result in ContentPageAudit.objects.filter(organization_id=run.organization_id).values_list(
+        "result", flat=True
+    ):
+        for section in (result or {}).get("sections") or []:
+            ids.update(i for i in section.get("fixes") or [] if isinstance(i, int))
+    return frozenset(ids)
+
+
 def actions_ready(run) -> bool:
     """True once the run's Actions exist (old runs and old mode: always)."""
     from .models import PipelineJob
@@ -177,9 +205,10 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     # the Growth Agent is the brand's whole task list for the run, ranked, with the
     # top ``DAILY_PLAN_SIZE`` called out as today's focus.
     sow_ids = sow_action_ids(run)
+    ready_ids = rewrite_ready_ids(run)
     groups: dict[str, list] = {}
     for action in open_actions:
-        d = _action_dict(action, sow_ids)
+        d = _action_dict(action, sow_ids, ready_ids)
         groups.setdefault(d["group"], []).append(d)
 
     # Group display order: Content, On-site, Off-page.
@@ -187,7 +216,11 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     ordered_groups = sorted(groups.items(), key=lambda kv: order.get(kv[0], 9))
 
     top_fix = next(
-        (_action_dict(a, sow_ids) for a in open_actions if a.recommendation and a.recommendation.is_top_fix),
+        (
+            _action_dict(a, sow_ids, ready_ids)
+            for a in open_actions
+            if a.recommendation and a.recommendation.is_top_fix
+        ),
         None,
     )
 

@@ -49,6 +49,14 @@ class Integration(models.Model):
         # used instead of Signalor's built-in DataForSEO when connected.
         SEMRUSH = "semrush", "Semrush"
         AHREFS = "ahrefs", "Ahrefs"
+        # Blogs for Content articles, with the owner's own key (encrypted); Webflow
+        # (above) is used the same way.
+        WIX = "wix", "Wix"
+        HUBSPOT = "hubspot", "HubSpot"
+        GHOST = "ghost", "Ghost"
+        # The owner's own endpoint for Content articles: the address in metadata,
+        # the signing secret (made by us) in access_token_encrypted.
+        WEBHOOK = "webhook", "Webhook"
 
     organization = models.ForeignKey(
         "organizations.Organization",

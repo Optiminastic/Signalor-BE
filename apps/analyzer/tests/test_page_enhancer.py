@@ -135,3 +135,16 @@ class FetchGuardTests(SimpleTestCase):
     def test_private_address_is_refused(self):
         with self.assertRaises(page_enhancer.PageEnhancerError):
             page_enhancer._fetch_html("http://127.0.0.1/admin")
+
+
+class FirewallStatusTests(TestCase):
+    def test_a_bot_firewall_406_gets_the_firewall_message(self):
+        resp = mock.Mock(status_code=406, content=b"")
+        session = mock.Mock(get=mock.Mock(return_value=resp))
+        with (
+            mock.patch(f"{SVC}.validate_public_url"),
+            mock.patch(f"{SVC}.guarded_session", return_value=session),
+            self.assertRaisesMessage(page_enhancer.PageEnhancerError, "firewall blocked"),
+        ):
+            page_enhancer._fetch_html("https://www.example.com/")
+        self.assertIn("Accept", session.get.call_args.kwargs["headers"])

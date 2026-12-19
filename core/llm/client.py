@@ -107,6 +107,32 @@ MAX_FALLBACKS = 2
 # Account problems (bad key, out of credits, forbidden) fail every model on the same
 # OpenRouter account, so trying others only multiplies the failed calls.
 ACCOUNT_ERRORS = frozenset({401, 402, 403})
+OUT_OF_CREDIT = 402
+_ACCOUNT_FLAG_KEY = "llm:account-problem"
+_ACCOUNT_FLAG_SECONDS = 300
+
+
+def _flag_account_problem(status: int) -> None:
+    """Remember for a few minutes (shared cache) that the AI account refused calls, so callers can say why."""
+    try:
+        from django.core.cache import cache
+
+        cache.set(_ACCOUNT_FLAG_KEY, status, _ACCOUNT_FLAG_SECONDS)
+    except Exception:  # noqa: BLE001 - a missing cache must never break an AI call
+        logger.debug("could not flag the AI account problem", exc_info=True)
+
+
+def account_problem() -> int | None:
+    """The HTTP status of an AI-account refusal in the last few minutes (402 = out of credit), or None."""
+    try:
+        from django.core.cache import cache
+
+        value = cache.get(_ACCOUNT_FLAG_KEY)
+    except Exception:  # noqa: BLE001
+        return None
+    return value if isinstance(value, int) else None
+
+
 RATE_LIMITED = 429
 MAX_RATE_LIMIT_WAIT_SEC = 5
 
@@ -1041,6 +1067,7 @@ def _call_openrouter(
             logger.error(
                 "[LLM] OpenRouter account problem (HTTP %d); not trying other models", resp.status_code
             )
+            _flag_account_problem(resp.status_code)
             return ("", [])
         if resp.status_code == RATE_LIMITED and not _rate_limit_retried:
             time.sleep(_retry_after_seconds(resp))
@@ -1134,6 +1161,7 @@ def _retry_with_next(
                 logger.error(
                     "[LLM] OpenRouter account problem (HTTP %d); stopping fallbacks", resp.status_code
                 )
+                _flag_account_problem(resp.status_code)
                 return ("", [])
             if resp.status_code == 200:
                 data = resp.json()

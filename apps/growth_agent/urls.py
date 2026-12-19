@@ -2,6 +2,7 @@ from django.urls import path
 
 from .views import (
     ActivityView,
+    ArticleConversationView,
     BrandAnalysisView,
     BrandOnboardView,
     ConversationChatView,
@@ -94,6 +95,11 @@ urlpatterns = [
         name="gmail-disconnect",
     ),
     path("programs/<str:org_slug>/chats/", ConversationListView.as_view(), name="chats"),
+    path(
+        "programs/<str:org_slug>/chats/article/",
+        ArticleConversationView.as_view(),
+        name="chat-article",
+    ),
     path(
         "programs/<str:org_slug>/chats/<str:public_id>/",
         ConversationChatView.as_view(),

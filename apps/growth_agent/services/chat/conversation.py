@@ -76,3 +76,25 @@ def start_conversation(program: GrowthProgram, text: str) -> tuple[AgentConversa
             program=program, title=content[:CONVERSATION_TITLE_CHARS]
         )
         return conversation, _create_turn(conversation, content)
+
+
+ARTICLE_TITLE_PREFIX = "Edit: "
+
+
+def article_conversation(
+    program: GrowthProgram, article_id: int, title: str, *, fresh: bool = False
+) -> AgentConversation:
+    """The chat that edits this article: the latest one, or a new one when ``fresh`` or there is none.
+
+    The caller has already checked the article belongs to the program's brand.
+    """
+    if not fresh:
+        latest = (
+            AgentConversation.objects.filter(program=program, article_id=article_id)
+            .order_by("-updated_at", "-id")
+            .first()
+        )
+        if latest is not None:
+            return latest
+    name = f"{ARTICLE_TITLE_PREFIX}{title}"[:CONVERSATION_TITLE_CHARS]
+    return AgentConversation.objects.create(program=program, article_id=article_id, title=name)

@@ -47,12 +47,13 @@ from .crawl import (  # noqa: F401
     SitemapAuditPage,
     TechnicalCheck,
 )
-from .drafts import ContentDraft, ContentGap, ContentPageAudit  # noqa: F401
+from .drafts import ArticleTemplate, ContentDraft, ContentGap, ContentPageAudit  # noqa: F401
 from .infra import (  # noqa: F401
     ChatMessage,
     LLMResponseCache,
     PlainWording,
 )
+from .page_enhancements import PageEdit, PageEnhancement  # noqa: F401
 from .pipeline import PipelineJob  # noqa: F401
 from .plan import BrandSow, PlanDeliverable, PlanDeliverableAction  # noqa: F401
 from .prompts import (  # noqa: F401
@@ -63,6 +64,7 @@ from .prompts import (  # noqa: F401
     PromptTrack,
     PromptWikipediaDraft,
 )
+from .publications import ArticlePublication  # noqa: F401
 from .rank import (  # noqa: F401
     RankAudit,
     RankQuery,
@@ -114,6 +116,8 @@ __all__ = [
     "CitationOutreach",
     "DomainCategory",
     "Competitor",
+    "ArticlePublication",
+    "ArticleTemplate",
     "ContentDraft",
     "ContentGap",
     "ContentPageAudit",

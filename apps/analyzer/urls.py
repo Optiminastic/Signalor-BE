@@ -1,7 +1,11 @@
 from django.urls import path
 
 from .agent_views import AgentPlanRefreshView, AgentPlanView
+from .article_views import ArticleTemplateDetailView, ArticleTemplateListView
+from .blog_connect_views import BlogConnectView, BlogDisconnectView
+from .calendar_views import ArticleCalendarView, ArticleScheduleView
 from .draft_views import (
+    ArticleProposedEditView,
     ContentCalendarView,
     ContentDraftDetailView,
     ContentDraftListView,
@@ -14,10 +18,21 @@ from .draft_views import (
     ContentGapRefreshView,
     ContentWireframeView,
     LlmsTxtDraftView,
+    OwnerFactsView,
     PageEnhanceView,
     PageSectionPagesView,
+    PageSectionPreviewView,
     PageSectionsView,
 )
+from .enhancer_views import (
+    EditCheckView,
+    EditUndoView,
+    EnhancementApplyView,
+    EnhancementDetailView,
+    EnhancementListView,
+)
+from .export_views import ArticleExportView
+from .publish_views import DraftPublishView, PublicationCheckView, PublicationListView, PublishTargetsView
 from .sow_views import MasterSowView
 from .views import (
     AchievementsView,
@@ -487,6 +502,12 @@ urlpatterns = [
     path("runs/s/<str:slug>/content/pages/", ContentPagesView.as_view(), name="content-pages"),
     path("runs/s/<str:slug>/content/enhance/", PageEnhanceView.as_view(), name="content-enhance"),
     path("runs/s/<str:slug>/content/sections/", PageSectionsView.as_view(), name="content-sections"),
+    path("runs/s/<str:slug>/content/sections/facts/", OwnerFactsView.as_view(), name="content-owner-facts"),
+    path(
+        "runs/s/<str:slug>/content/sections/preview/",
+        PageSectionPreviewView.as_view(),
+        name="content-section-preview",
+    ),
     path("runs/s/<str:slug>/content/wireframe/", ContentWireframeView.as_view(), name="content-wireframe"),
     path(
         "runs/s/<str:slug>/content/sections/pages/",
@@ -495,6 +516,16 @@ urlpatterns = [
     ),
     path("runs/s/<str:slug>/content/llms-txt/", LlmsTxtDraftView.as_view(), name="content-llms-txt"),
     path("runs/s/<str:slug>/content/calendar/", ContentCalendarView.as_view(), name="content-calendar"),
+    path(
+        "runs/s/<str:slug>/content/calendar/articles/",
+        ArticleCalendarView.as_view(),
+        name="content-calendar-articles",
+    ),
+    path(
+        "runs/s/<str:slug>/content/calendar/schedule/",
+        ArticleScheduleView.as_view(),
+        name="content-calendar-schedule",
+    ),
     path(
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/write/",
         ContentDraftWriteView.as_view(),
@@ -526,11 +557,78 @@ urlpatterns = [
         ContentGapDraftView.as_view(),
         name="content-gap-draft",
     ),
+    path("runs/s/<str:slug>/content/templates/", ArticleTemplateListView.as_view(), name="content-templates"),
+    path(
+        "runs/s/<str:slug>/content/export/",
+        ArticleExportView.as_view(),
+        name="content-article-export",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publish/connect/",
+        BlogConnectView.as_view(),
+        name="content-blog-connect",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publish/connect/<str:platform>/",
+        BlogDisconnectView.as_view(),
+        name="content-blog-disconnect",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publish/targets/",
+        PublishTargetsView.as_view(),
+        name="content-publish-targets",
+    ),
+    path("runs/s/<str:slug>/content/enhancer/", EnhancementListView.as_view(), name="content-enhancer"),
+    path(
+        "runs/s/<str:slug>/content/enhancer/<int:enhancement_id>/",
+        EnhancementDetailView.as_view(),
+        name="content-enhancer-detail",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/<int:enhancement_id>/edits/",
+        EnhancementApplyView.as_view(),
+        name="content-enhancer-apply",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/edits/<int:edit_id>/undo/",
+        EditUndoView.as_view(),
+        name="content-enhancer-undo",
+    ),
+    path(
+        "runs/s/<str:slug>/content/enhancer/edits/<int:edit_id>/check/",
+        EditCheckView.as_view(),
+        name="content-enhancer-check",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publications/",
+        PublicationListView.as_view(),
+        name="content-publications",
+    ),
+    path(
+        "runs/s/<str:slug>/content/publications/<int:publication_id>/check/",
+        PublicationCheckView.as_view(),
+        name="content-publication-check",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/publications/",
+        DraftPublishView.as_view(),
+        name="content-draft-publications",
+    ),
+    path(
+        "runs/s/<str:slug>/content/templates/<int:template_id>/",
+        ArticleTemplateDetailView.as_view(),
+        name="content-template-detail",
+    ),
     path("runs/s/<str:slug>/content/drafts/", ContentDraftListView.as_view(), name="content-drafts"),
     path(
         "runs/s/<str:slug>/content/drafts/<int:draft_id>/",
         ContentDraftDetailView.as_view(),
         name="content-draft-detail",
+    ),
+    path(
+        "runs/s/<str:slug>/content/drafts/<int:draft_id>/proposed-edit/",
+        ArticleProposedEditView.as_view(),
+        name="content-draft-proposed-edit",
     ),
     path("runs/s/<str:slug>/content/page/", ContentPageFieldsView.as_view(), name="content-page-fields"),
     path(

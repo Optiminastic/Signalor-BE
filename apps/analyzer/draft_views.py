@@ -24,8 +24,9 @@ from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
 from .access import accessible_org_ids, writable_org_ids
 from .agent_plan import sow_action_ids
-from .models import AnalysisRun, ContentDraft, ContentGap, UserAction
+from .models import AnalysisRun, ArticleTemplate, ContentDraft, ContentGap, UserAction
 from .services import (
+    article_settings,
     content_calendar,
     content_drafts,
     content_gaps,
@@ -33,6 +34,8 @@ from .services import (
     content_publish,
     llms_txt,
     page_enhancer,
+    page_findings,
+    page_preview,
     page_section_audit,
     wireframe_enhance,
     wireframe_sheet,
@@ -56,6 +59,31 @@ def _brand_run(request, slug: str, *, write: bool):
     if not (run.organization_id and run.organization_id in allowed):
         return None, None, Response(_NOT_FOUND.data, status=status.HTTP_404_NOT_FOUND)
     return run, email, None
+
+
+def _chosen_prompts(run, data):
+    """(gap, prompts, error). The prompts come from the brand's own open gap, never from
+    the request's text; ``prompts`` (texts) may narrow them to the ones the owner ticked."""
+    raw = data.get("gap_id")
+    if raw in (None, ""):
+        return None, [], None
+    try:
+        gap_pk = int(raw)
+    except (TypeError, ValueError):
+        return None, [], Response({"detail": "gap_id must be a number."}, status=400)
+    gap = ContentGap.objects.filter(
+        pk=gap_pk, organization_id=run.organization_id, status=ContentGap.Status.OPEN
+    ).first()
+    if gap is None:
+        return None, [], Response({"detail": "Those prompts aren't open any more."}, status=404)
+    prompts = content_drafts.prompt_list(gap.prompts)
+    # The ticked ones, matched against the gap's own prompts (unknown text is ignored).
+    wanted = {str(t).strip() for t in data.get("prompts") or [] if str(t).strip()}
+    if wanted:
+        prompts = [p for p in prompts if p["text"] in wanted]
+    if not prompts:
+        return None, [], Response({"detail": "Pick at least one prompt."}, status=400)
+    return gap, prompts[: content_drafts.MAX_DRAFT_PROMPTS], None
 
 
 def _parse_day(raw, *, allow_empty: bool = False):
@@ -90,6 +118,10 @@ def _summary(d: ContentDraft, sow_ids: frozenset[int] = frozenset()) -> dict:
         "keyword_difficulty": d.keyword_difficulty,
         "funnel": d.funnel or {},
         "published_url": d.published_url,
+        "language": d.language or "en",
+        "template_id": d.template_id,
+        "translation_of": d.translation_of_id,
+        "is_article": bool(d.settings),
         "created_at": d.created_at.isoformat(),
         "updated_at": d.updated_at.isoformat(),
     }
@@ -109,6 +141,12 @@ def _detail(d: ContentDraft) -> dict:
         "cms_edit_url": d.cms_edit_url,
         "author": _author(d),
         "error": d.error,
+        "settings": d.settings or {},
+        "extras": d.extras or {},
+        "translations": [
+            {"id": t.id, "language": t.language, "status": t.status} for t in d.translations.all()
+        ],
+        "publications": [_publication(p) for p in d.publications.select_related("draft")[:10]],
     }
 
 
@@ -117,6 +155,47 @@ def _author(d: ContentDraft) -> dict | None:
     profile = BrandProfile.objects.filter(organization_id=d.organization_id).only("author").first()
     author = (profile.author if profile else None) or {}
     return {"name": author["name"], "bio": author.get("bio", "")} if author.get("name") else None
+
+
+def _publication(p) -> dict:
+    from .publish_views import publication_json  # it imports this module
+
+    return publication_json(p)
+
+
+def _article_setup(run, data) -> tuple[dict, Response | None]:
+    """Template and settings for an article ({} keeps the plain Content page draft).
+
+    The template's settings, then any changes for this one article, validated and
+    copied onto the draft so later template edits don't change it."""
+    template_id, raw = data.get("template_id"), data.get("settings")
+    if template_id in (None, "") and raw is None:
+        return {}, None
+    template = None
+    if template_id not in (None, ""):
+        try:
+            template = ArticleTemplate.objects.filter(
+                pk=int(template_id), organization_id=run.organization_id
+            ).first()
+        except (TypeError, ValueError):
+            template = None
+        if template is None:
+            return {}, Response({"detail": "Template not found for this brand."}, status=404)
+    if raw is not None and not isinstance(raw, dict):
+        return {}, Response({"detail": "Settings must be an object.", "code": "bad_settings"}, status=400)
+    try:
+        settings = article_settings.parse_settings(
+            article_settings.merge(template.settings if template else {}, raw or {})
+        )
+    except article_settings.SettingsError as exc:
+        return {}, Response({"detail": str(exc), "code": "bad_settings"}, status=400)
+    keyword = " ".join(str(data.get("keyword") or "").split())[:200]
+    return {
+        "template": template,
+        "settings": settings.model_dump(),
+        "language": settings.content.language,
+        "keyword": keyword,
+    }, None
 
 
 class ContentDraftListView(APIView):
@@ -164,18 +243,70 @@ class ContentDraftListView(APIView):
             topic = content_drafts.topic_for_action(action)
         else:
             topic = str(request.data.get("topic") or "").strip()[: content_drafts.TOPIC_MAX_CHARS]
-            if not topic:
-                return Response({"detail": "Give an action_id or a topic."}, status=400)
+        gap, prompts, gap_err = _chosen_prompts(run, request.data)
+        if gap_err:
+            return gap_err
+        topic = topic or (gap.topic[: content_drafts.TOPIC_MAX_CHARS] if gap else "")
+        if not topic:
+            return Response({"detail": "Give an action_id, a topic or prompts to answer."}, status=400)
 
+        setup, err = _article_setup(run, request.data)
+        if err:
+            return err
+        day = None
+        if request.data.get("scheduled_for") not in (None, ""):
+            if not setup:
+                return Response({"detail": "Pick a template or settings to plan an article."}, status=400)
+            day, bad = _parse_day(request.data.get("scheduled_for"))
+            if bad:
+                return bad
         draft = ContentDraft.objects.create(
             organization_id=run.organization_id,
             analysis_run=run,
             action=action,
             topic=topic,
             created_by=email,
+            scheduled_for=day,
+            status=ContentDraft.Status.QUEUED if day else ContentDraft.Status.GENERATING,
+            prompts=prompts,
+            **setup,
         )
-        content_drafts.start_generation(draft.id)
+        if gap:
+            ContentGap.objects.filter(pk=gap.pk, status=ContentGap.Status.OPEN).update(
+                status=ContentGap.Status.DRAFTED, draft=draft
+            )
+        if content_calendar.write_now(draft):
+            content_drafts.start_generation(draft.id)
         return Response(_detail(draft), status=status.HTTP_202_ACCEPTED)
+
+
+class ArticleProposedEditView(APIView):
+    """POST runs/s/<slug>/content/drafts/<id>/proposed-edit/ {id, decision: keep|discard}.
+
+    Keeps or discards the Agent's pending edit of the article, by that edit's id only.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug, draft_id):
+        from .services import article_revise
+
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        decision = str(request.data.get("decision") or "")
+        if decision not in ("keep", "discard"):
+            return Response({"detail": "decision must be keep or discard."}, status=400)
+        try:
+            draft = article_revise.decide(
+                draft_id, run.organization_id, str(request.data.get("id") or ""), keep=decision == "keep"
+            )
+        except LookupError:
+            return Response({"detail": "Draft not found."}, status=404)
+        except article_revise.ReviseError as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response(_detail(draft))
 
 
 class ContentDraftDetailView(APIView):
@@ -305,7 +436,12 @@ class PageSectionsView(APIView):
         url = str(request.query_params.get("url") or "").strip()
         if not url:
             return Response({"detail": "url is required."}, status=400)
-        return Response({"audit": page_section_audit.saved_audit(run, url)})
+        return Response(
+            {
+                "audit": page_section_audit.saved_audit(run, url),
+                "findings": page_findings.page_findings(run, url),
+            }
+        )
 
     def post(self, request, slug):
         run, _, err = _brand_run(request, slug, write=True)
@@ -331,6 +467,49 @@ class PageSectionPagesView(APIView):
         if err:
             return err
         return Response({"pages": page_section_audit.pages_with_scores(run)})
+
+
+class PageSectionPreviewView(APIView):
+    """GET runs/s/<slug>/content/sections/preview/?url= -> a script-free copy of a brand page.
+
+    Only pages on the brand's own site. The copy has no scripts or inline handlers and is
+    cached for an hour, so the Page Enhancer can show the page as it looks, fast."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        url = (request.query_params.get("url") or "").strip()
+        if not url or not run.url or not page_preview.same_site(run.url, url):
+            return Response({"detail": "Pick a page on this brand's site."}, status=400)
+        try:
+            html = page_preview.preview_html(url)
+        except page_preview.PreviewError as exc:
+            return Response({"detail": str(exc)}, status=502)
+        return Response({"url": url, "html": html})
+
+
+class OwnerFactsView(APIView):
+    """POST runs/s/<slug>/content/sections/facts/ {text} -> save facts the agent asked for.
+
+    Owners and agency admins only. The next Page Enhancer scan reads them, and the fact
+    check accepts them as the brand's own facts."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def post(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=True)
+        if err:
+            return err
+        try:
+            facts = page_findings.add_owner_fact(run.organization, request.data.get("text"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=400)
+        return Response({"facts": len(facts)})
 
 
 class LlmsTxtDraftView(APIView):

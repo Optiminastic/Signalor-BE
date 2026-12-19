@@ -306,6 +306,31 @@ def _turn_options(data: dict) -> dict:
     return {"think": bool(data.get("think")), "search": bool(data.get("search"))}
 
 
+class ArticleConversationView(GrowthBaseView):
+    """POST {article_id, fresh?}: the chat that edits this Content Studio article ("Edit with Agent").
+
+    Returns the article's latest chat, or a new one when ``fresh`` is true or none exists.
+    """
+
+    def post(self, request, org_slug: str):
+        from apps.analyzer.services import article_revise
+
+        program, missing = _program_response(request, org_slug)
+        if missing:
+            return missing
+        try:
+            article_id = int(request.data.get("article_id"))
+        except (TypeError, ValueError):
+            return Response({"detail": "article_id must be a number."}, status=status.HTTP_400_BAD_REQUEST)
+        draft = article_revise.article_for(program.organization_id, article_id)
+        if draft is None:
+            return Response({"detail": "Article not found."}, status=status.HTTP_404_NOT_FOUND)
+        conv = conversation.article_conversation(
+            program, draft.id, draft.title or draft.topic, fresh=bool(request.data.get("fresh"))
+        )
+        return Response({"conversation": AgentConversationSerializer(conv).data})
+
+
 class ConversationChatView(GrowthBaseView):
     """GET one chat's messages; POST a message into it (the reply is filled in the background)."""
 

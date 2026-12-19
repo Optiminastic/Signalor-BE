@@ -6,6 +6,29 @@ from .run import AnalysisRun
 from .tasks import UserAction
 
 
+class ArticleTemplate(models.Model):
+    """A brand's saved article setup (the Content, Structure, Linking ... choices), reused per article."""
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="article_templates"
+    )
+    name = models.CharField(max_length=80)
+    # Validated by services.article_settings.ArticleSettings before it is stored.
+    settings = models.JSONField(default=dict, blank=True)
+    created_by = models.EmailField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "name"], name="article_template_unique_name")
+        ]
+
+    def __str__(self) -> str:
+        return f"Template {self.pk}: {self.name}"
+
+
 class ContentDraft(models.Model):
     """A new-page draft for one brand, opened and edited on the Content page.
 
@@ -57,6 +80,20 @@ class ContentDraft(models.Model):
     check_passed = models.BooleanField(null=True, blank=True)
     check_issues = models.JSONField(default=list, blank=True)
     error = models.CharField(max_length=500, blank=True, default="")
+    # Article setup (services.article_settings), copied from the template at creation so
+    # later template edits don't change an article that is already written. {} = the
+    # original Content page draft, written exactly as before.
+    template = models.ForeignKey(
+        ArticleTemplate, on_delete=models.SET_NULL, null=True, blank=True, related_name="drafts"
+    )
+    settings = models.JSONField(default=dict, blank=True)
+    language = models.CharField(max_length=8, blank=True, default="en")
+    # A translation points at the article it was translated from.
+    translation_of = models.ForeignKey(
+        "self", on_delete=models.CASCADE, null=True, blank=True, related_name="translations"
+    )
+    # What the writer added around the text: image briefs, the video, links it kept.
+    extras = models.JSONField(default=dict, blank=True)
     created_by = models.EmailField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

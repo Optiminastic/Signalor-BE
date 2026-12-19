@@ -216,7 +216,8 @@ class ContentApplyElementView(APIView):
             )
 
         try:
-            result = co.apply_element_edit(run, url, original_text, new_text)
+            links = co.clean_links(request.data.get("links"), new_text)
+            result = co.apply_element_edit(run, url, original_text, new_text, links)
         except co.ContentOptimisationError as exc:
             msg = str(exc)
             status_code = 503 if "integration" in msg.lower() else 400

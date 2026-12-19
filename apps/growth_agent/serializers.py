@@ -227,7 +227,7 @@ class AgentConversationSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AgentConversation
-        fields = ["id", "title", "updated_at"]
+        fields = ["id", "title", "article_id", "updated_at"]
         read_only_fields = fields
 
 
