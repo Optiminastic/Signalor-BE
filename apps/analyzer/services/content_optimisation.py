@@ -19,6 +19,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import html
 import json
 import logging
 import os
@@ -80,6 +81,34 @@ class ContentOptimisationError(Exception):
 
 # ── Page list ────────────────────────────────────────────────────────────
 
+# Enough for every real page of a small or mid-size site, small enough for a picker.
+MAX_DISCOVERED_PAGES = 300
+
+
+def _discovered_pages(run: AnalysisRun) -> list[dict]:
+    """Pages without a sitemap audit: the homepage, the pages the analysis scored, then
+    the site's live sitemap (cached), each once and only on the brand's own domain."""
+    from apps.analyzer.models import PageScore
+    from apps.analyzer.services import page_preview
+
+    if not run.url:
+        return []
+    scored = list(PageScore.objects.filter(analysis_run=run).values_list("url", flat=True))
+    candidates = [run.url, *scored, *page_preview.sitemap_urls(run.url)]
+    seen: set[str] = set()
+    out: list[dict] = []
+    for url in candidates:
+        key = url.rstrip("/").lower().replace("://www.", "://")
+        if key in seen or not page_preview.same_site(run.url, url):
+            continue
+        seen.add(key)
+        title = (run.brand_name or "") if url == run.url else ""
+        out.append({"url": url, "path": _path_of(url) or "/", "title": title, "last_audited_at": None})
+        if len(out) >= MAX_DISCOVERED_PAGES:
+            break
+    # One page means discovery found nothing beyond the homepage: let the caller decide.
+    return out if len(out) > 1 else []
+
 
 def list_pages_for_run(run: AnalysisRun) -> list[dict]:
     """Return [{url, path, title, last_audited_at}] for the run.
@@ -106,6 +135,10 @@ def list_pages_for_run(run: AnalysisRun) -> list[dict]:
         ]
         if out:
             return out
+
+    discovered = _discovered_pages(run)
+    if discovered:
+        return discovered
 
     if run.url:
         return [
@@ -747,11 +780,46 @@ def rewrite_element_text(tag: str, text: str, instruction: str = "") -> str:
     return cleaned or text
 
 
+MAX_LINKS_PER_EDIT = 5
+SAFE_PATH_RE = re.compile(r"^/(?!/)[^\s\"'<>\\]*$")
+
+
+def clean_links(raw: object, new_text: str) -> list[dict]:
+    """Links the owner accepted: same-site paths only, anchor text present in the new text."""
+    if not isinstance(raw, list):
+        return []
+    out: list[dict] = []
+    for item in raw[:MAX_LINKS_PER_EDIT]:
+        if not isinstance(item, dict):
+            continue
+        text, path = str(item.get("text") or "").strip(), str(item.get("path") or "").strip()
+        if text and SAFE_PATH_RE.match(path) and text in new_text:
+            out.append({"text": text, "path": path})
+    return out
+
+
+def linked_html(new_text: str, links: list[dict]) -> tuple[str, int]:
+    """The new text as escaped HTML, with each link's first anchor wrapped in <a href>."""
+    out = html.escape(new_text, quote=False)
+    added = 0
+    for link in links:
+        anchor = html.escape(link["text"], quote=False)
+        tag = f'<a href="{html.escape(link["path"], quote=True)}">{anchor}</a>'
+        at = out.find(anchor)
+        # Skip an anchor already inside a link added above.
+        if at < 0 or out.rfind("<a ", 0, at) > out.rfind("</a>", 0, at):
+            continue
+        out = out[:at] + tag + out[at + len(anchor) :]
+        added += 1
+    return out, added
+
+
 def apply_element_edit(
     run: AnalysisRun,
     url: str,
     original_text: str,
     new_text: str,
+    links: list[dict] | None = None,
 ) -> dict:
     """Replace `original_text` inside the page's body_html with `new_text`,
     then push the updated body_html through the connected plugin.
@@ -773,9 +841,10 @@ def apply_element_edit(
 
     # Try the Pages-API path first — fast, no Shopify Asset round-trip.
     if body_html:
-        new_body, replaced = _replace_first_text_in_html(body_html, original_text, new_text)
+        replacement, added = linked_html(new_text, links or []) if links else (new_text, 0)
+        new_body, replaced = _replace_first_text_in_html(body_html, original_text, replacement)
         if replaced:
-            return save_page_edits(run, url, {FIELD_BODY: new_body})
+            return {**save_page_edits(run, url, {FIELD_BODY: new_body}), "links_added": added}
 
     # Fall back to Shopify theme-asset edit. Most homepage / hero / nav /
     # footer text lives in sections/*.json, not in any Page body_html. The
@@ -805,7 +874,9 @@ def apply_element_edit(
                     # placeholder field-name (closest semantic equivalent for
                     # "page body content was changed"); the real provenance
                     # of the edit goes into plugin_responses for debugging.
+                    # Theme settings are plain text: links are never added here.
                     return {
+                        "links_added": 0,
                         "saved": ["body_html"],
                         "failed": [],
                         "plugin_responses": {

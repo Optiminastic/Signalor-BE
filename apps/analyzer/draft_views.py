@@ -35,6 +35,7 @@ from .services import (
     llms_txt,
     page_enhancer,
     page_findings,
+    page_preview,
     page_section_audit,
     wireframe_enhance,
     wireframe_sheet,
@@ -466,6 +467,29 @@ class PageSectionPagesView(APIView):
         if err:
             return err
         return Response({"pages": page_section_audit.pages_with_scores(run)})
+
+
+class PageSectionPreviewView(APIView):
+    """GET runs/s/<slug>/content/sections/preview/?url= -> a script-free copy of a brand page.
+
+    Only pages on the brand's own site. The copy has no scripts or inline handlers and is
+    cached for an hour, so the Page Enhancer can show the page as it looks, fast."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, _, err = _brand_run(request, slug, write=False)
+        if err:
+            return err
+        url = (request.query_params.get("url") or "").strip()
+        if not url or not run.url or not page_preview.same_site(run.url, url):
+            return Response({"detail": "Pick a page on this brand's site."}, status=400)
+        try:
+            html = page_preview.preview_html(url)
+        except page_preview.PreviewError as exc:
+            return Response({"detail": str(exc)}, status=502)
+        return Response({"url": url, "html": html})
 
 
 class OwnerFactsView(APIView):

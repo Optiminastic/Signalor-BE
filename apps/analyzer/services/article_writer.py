@@ -39,6 +39,7 @@ from .article_render import (
     strip_links,
 )
 from .article_settings import LANGUAGES, LENGTH_WORDS, ArticleSettings, parse_settings
+from .article_voice import VOICE_RULES, polish
 
 logger = logging.getLogger("apps")
 
@@ -152,6 +153,7 @@ def build_prompt(
         + "\n".join(lines)
         + f"\n- Name {brand} in the opening answer and again in the conclusion, where it fits naturally."
         + f"\n- Meta description: 150 to {META_LIMIT} characters, one or two plain sentences."
+        + f"\n\n{VOICE_RULES}"
     )
 
 
@@ -315,12 +317,13 @@ def write(draft: ContentDraft) -> Written | None:
         article = _ask(prompt + BRAND_RETRY.format(brand=brand), org) or article
     if article is None:
         return None
+    article, voice = polish(article, LANGUAGES[s.content.language], brand_card(org) or None)
     article.meta_description = fit_meta(article.meta_description)
     known = {normalize_url(u) for u in pages}
     allowed = set(pages) | (external_links(article, known) if s.linking.external_links else set())
     video = find_video(draft.keyword or draft.topic, s.content.language) if s.videos.youtube else None
     markdown = render_article(article, render_options(s, allowed, video))
-    return Written(article, markdown, knowledge, _extras(article, s, video, markdown))
+    return Written(article, markdown, knowledge, {**_extras(article, s, video, markdown), "voice": voice})
 
 
 def _extras(article: StudioDraft, s: ArticleSettings, video: dict | None, markdown: str) -> dict:

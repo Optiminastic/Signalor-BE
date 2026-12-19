@@ -24,6 +24,7 @@ from contextlib import contextmanager
 from html import escape
 from urllib.parse import urlparse
 
+from django.utils import timezone
 from pydantic import BaseModel, Field
 
 from apps.growth_agent.services.execution.brand import brand_card, brand_facts, display_name
@@ -386,12 +387,25 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "needs_facts": context.get("needs_facts", []),
         # Scans saved before this flag never matched actions to sections: rescan to link them.
         "actions_linked": True,
+        "scanned_at": timezone.now().isoformat(),
     }
     save_audit(run, url, result)
     return result
 
 
+def _without_previous(result: dict, scanned_at: str) -> dict:
+    """A saved scan as the "previous" of the next one: one level deep, dated."""
+    old = {k: v for k, v in result.items() if k != "previous"}
+    old.setdefault("scanned_at", scanned_at)
+    return old
+
+
 def save_audit(run: AnalysisRun, url: str, result: dict) -> None:
+    """Save a page's scan. A rescan keeps the scan it replaces as ``previous``, so the
+    owner can compare the two; older scans are dropped."""
+    row = ContentPageAudit.objects.filter(organization=run.organization, url=url).first()
+    if row and (row.result or {}).get("sections"):
+        result["previous"] = _without_previous(row.result, row.updated_at.isoformat())
     ContentPageAudit.objects.update_or_create(
         organization=run.organization,
         url=url,
@@ -401,7 +415,9 @@ def save_audit(run: AnalysisRun, url: str, result: dict) -> None:
 
 def saved_audit(run: AnalysisRun, url: str) -> dict | None:
     row = ContentPageAudit.objects.filter(organization=run.organization, url=url).first()
-    return row.result if row else None
+    if row is None:
+        return None
+    return {**row.result, "scanned_at": row.result.get("scanned_at") or row.updated_at.isoformat()}
 
 
 def pages_with_scores(run: AnalysisRun) -> list[dict]:
