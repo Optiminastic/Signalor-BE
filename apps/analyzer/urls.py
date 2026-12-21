@@ -181,6 +181,7 @@ from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView
 from .views.notifications import NotificationsView
 from .views.onboarding_profile import OnboardingBrandProfileView
 from .views.platform_activity import PlatformActivityView
+from .views.qbr import QbrReportView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
 
 app_name = "analyzer"
@@ -251,6 +252,7 @@ urlpatterns = [
     ),
     path("runs/s/<str:slug>/rankings/", RankingsView.as_view(), name="rankings"),
     path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
+    path("runs/s/<str:slug>/report/qbr/", QbrReportView.as_view(), name="qbr-report"),
     path("runs/s/<str:slug>/plan/", PlanView.as_view(), name="plan"),
     path("runs/s/<str:slug>/plan/sow/", MasterSowView.as_view(), name="plan-master-sow"),
     path("runs/s/<str:slug>/plan/deliverables/", PlanDeliverablesView.as_view(), name="plan-deliverables"),
