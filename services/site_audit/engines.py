@@ -171,9 +171,24 @@ def codoseo(part: dict, url: str, folder: Path, opts: dict) -> None:
 # ── GEO Optimizer ──────────────────────────────────────────────────────────
 
 
+def final_url(url: str) -> str:
+    """Where the URL lands after redirects (http→https, www, trailing slash), or the URL itself.
+
+    GEO Optimizer fetches the page as each AI bot without following redirects, so a redirecting
+    start URL makes every bot read "301" instead of what it really gets.
+    """
+    try:
+        resp = requests.get(url, timeout=15, allow_redirects=True, stream=True)
+        resp.close()
+        return resp.url or url
+    except requests.RequestException:
+        return url
+
+
 @timed
 def geo(part: dict, url: str, folder: Path, opts: dict) -> None:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    url = final_url(url)
     # The JSON and HTML reports are two separate audits; run them side by side, not one after the other.
     with ThreadPoolExecutor(max_workers=2) as pool:
         runs = list(

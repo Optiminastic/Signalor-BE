@@ -589,6 +589,42 @@ def _geo_bots(report: dict) -> list[dict]:
     ]
 
 
+def _penalty_reasons(report: dict) -> list[str]:
+    """GEO Optimizer's negative signals, in plain words."""
+    neg = report.get("negative_signals") or {}
+    out = []
+    if neg.get("has_broken_links"):
+        n = neg.get("broken_links_count") or 0
+        out.append(f"{n} broken link{'s' if n != 1 else ''}" if n else "Broken links")
+    if neg.get("has_empty_links"):
+        n = neg.get("empty_links_count") or 0
+        out.append(f"{n} empty link{'s' if n != 1 else ''}" if n else "Empty links")
+    checks = (
+        ("is_thin_content", "Thin content"),
+        ("cta_density_high", "Too many calls to action"),
+        ("has_popup_signals", "Pop-ups"),
+        ("has_keyword_stuffing", "Keyword stuffing"),
+        ("has_mixed_signals", "Mixed signals"),
+    )
+    out += [label for key, label in checks if neg.get(key)]
+    if neg and not neg.get("has_author_signal", True):
+        out.append("No author shown")
+    return out
+
+
+def _geo_penalty(report: dict, shown: list[dict]) -> dict:
+    """Points GEO Optimizer took off (0 or less), so the shown parts add up to the score.
+
+    The score includes a negative-signals penalty and parts below zero; the parts are shown
+    from 0, so the gap between their sum and the score is the penalty.
+    """
+    score = report.get("score")
+    if not isinstance(score, (int, float)):
+        return {"points": 0, "reasons": []}
+    points = min(0, round(score - sum(p["points"] for p in shown)))
+    return {"points": points, "reasons": _penalty_reasons(report) if points else []}
+
+
 def _geo_llms(report: dict) -> dict:
     d = ((report.get("checks") or {}).get("llms_txt") or {}).get("details") or {}
     return {
@@ -618,15 +654,17 @@ def geo_detail(job: dict) -> dict | None:
         return None
     breakdown, maxes = report.get("score_breakdown") or {}, report.get("score_max") or {}
     robots = ((report.get("checks") or {}).get("robots_txt") or {}).get("details") or {}
+    parts = [
+        {"key": k, "points": max(0, breakdown.get(k) or 0), "max": maxes[k]}
+        for k in GEO_PARTS
+        if maxes.get(k)
+    ]
     return {
         "score": report.get("score"),
         "band": report.get("band"),
         "url": report.get("url"),
-        "parts": [
-            {"key": k, "points": max(0, breakdown.get(k) or 0), "max": maxes[k]}
-            for k in GEO_PARTS
-            if maxes.get(k)
-        ],
+        "parts": parts,
+        "penalty": _geo_penalty(report, parts),
         "bots": _geo_bots(report),
         "robots": {k: list(robots.get(k) or []) for k in ROBOTS_BOT_LISTS}
         | {"found": bool(robots.get("found"))},

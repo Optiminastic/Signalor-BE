@@ -304,3 +304,23 @@ class GeoDetailTests(SimpleTestCase):
 
     def test_none_when_geo_did_not_finish(self):
         self.assertIsNone(mapping.geo_detail({"geo": {"status": "error"}}))
+
+    def test_penalty_makes_the_parts_add_up_to_the_score(self):
+        # Shown parts: 14 + 5 + 0 + 0 = 19; the score is 16, so 3 points were taken off.
+        report = {
+            **GEO_REPORT,
+            "score": 16,
+            "negative_signals": {
+                "has_broken_links": True,
+                "broken_links_count": 2,
+                "is_thin_content": True,
+                "has_author_signal": True,
+            },
+        }
+        d = mapping.geo_detail({"geo": {"status": "done", "report": report}})
+        self.assertEqual(d["penalty"], {"points": -3, "reasons": ["2 broken links", "Thin content"]})
+
+    def test_no_penalty_when_the_parts_already_add_up(self):
+        report = {**GEO_REPORT, "score": 19}
+        d = mapping.geo_detail({"geo": {"status": "done", "report": report}})
+        self.assertEqual(d["penalty"], {"points": 0, "reasons": []})
