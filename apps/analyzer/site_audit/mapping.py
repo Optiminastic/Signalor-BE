@@ -398,6 +398,33 @@ ENGINE_FINDINGS = {
 }
 
 
+# Finding kinds a count-only tool (SiteOne says "3 page(s) without a meta description" and
+# names none) can report, with the CodoSEO page field that is empty on the pages it means.
+EMPTY_FIELD_KINDS = {
+    "title_missing": "title",
+    "description_missing": "meta_description",
+    "h1_missing": "h1",
+}
+
+
+def _backfill_pages(by_code: dict[str, dict], job: dict) -> None:
+    """Name the pages for a finding that arrived as a bare count.
+
+    Only pages whose field is truly empty in CodoSEO's crawl are added, so a finding is
+    never given pages it does not apply to; when the crawl shows none, it stays as it was.
+    """
+    crawl = job.get("codoseo") or {}
+    if crawl.get("status") != "done":
+        return
+    pages = [p for p in crawl.get("pages") or [] if p.get("status") == HTTP_OK]
+    for f in by_code.values():
+        kind = f["code"].removeprefix(FINDING_PREFIX) if f.get("rule") else ""
+        field = EMPTY_FIELD_KINDS.get(kind)
+        if f["pages"] or not field:
+            continue
+        f["pages"] = _unique([p["url"] for p in pages if not p.get(field)])
+
+
 def recommendations(job: dict) -> list[dict]:
     """Every finding from every engine that finished, one Recommendation per kind of issue.
 
@@ -416,6 +443,7 @@ def recommendations(job: dict) -> list[dict]:
                 _merge(by_code[f["code"]], f)
             else:
                 by_code[f["code"]] = f
+    _backfill_pages(by_code, job)
     return [_render(f) for f in by_code.values()]
 
 

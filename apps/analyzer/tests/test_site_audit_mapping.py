@@ -324,3 +324,38 @@ class GeoDetailTests(SimpleTestCase):
         report = {**GEO_REPORT, "score": 19}
         d = mapping.geo_detail({"geo": {"status": "done", "report": report}})
         self.assertEqual(d["penalty"], {"points": 0, "reasons": []})
+
+
+class CountOnlyFindingPagesTests(SimpleTestCase):
+    """SiteOne says "3 page(s) without a meta description" and names none: the crawl does."""
+
+    def job(self, pages, crawl_status="done"):
+        return {
+            "codoseo": {"status": crawl_status, "checks": {}, "pages": pages},
+            "siteone": {
+                "status": "done",
+                "findings": [
+                    {"aplCode": "meta", "status": "WARNING", "text": "3 page(s) without a meta description"}
+                ],
+            },
+        }
+
+    def affected(self, job):
+        recs = {r["finding_code"]: r for r in mapping.recommendations(job)}
+        return recs["sa:description_missing"]["affected_pages"]
+
+    def test_names_the_pages_whose_description_is_empty(self):
+        pages = [
+            {"url": "https://x.com/", "status": 200, "meta_description": "A real summary", "issues": []},
+            {"url": "https://x.com/a", "status": 200, "meta_description": "", "issues": []},
+            {"url": "https://x.com/b", "status": 200, "meta_description": None, "issues": []},
+        ]
+        self.assertEqual(self.affected(self.job(pages)), ["https://x.com/a", "https://x.com/b"])
+
+    def test_skips_pages_that_did_not_load(self):
+        pages = [{"url": "https://x.com/gone", "status": 404, "meta_description": "", "issues": []}]
+        self.assertEqual(self.affected(self.job(pages)), [])
+
+    def test_leaves_the_finding_alone_when_the_crawl_did_not_finish(self):
+        pages = [{"url": "https://x.com/a", "status": 200, "meta_description": "", "issues": []}]
+        self.assertEqual(self.affected(self.job(pages, crawl_status="failed")), [])
