@@ -1,7 +1,10 @@
 """Content gaps: topics buyers ask AI engines about where the brand isn't named.
 
 A tracked prompt is uncovered when it has answers in the last LOOKBACK_DAYS and
-none of them mentions the brand. Uncovered prompts are grouped into a few topics
+the brand is left out of at least one of them; the worst-covered come first, so a
+well-known brand that is named somewhere for every prompt still sees where it's
+missing. If the brand is named in every recent answer, the brand's tracked prompts
+are offered instead, so there is always something to write about. Prompts are grouped into a few topics
 (one page could answer each topic), so the Content page can draft one page per
 topic instead of one per prompt. Prompts already in a drafted or dismissed gap
 are left out, so refreshing doesn't bring back work the person already handled.
@@ -12,13 +15,14 @@ from __future__ import annotations
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Count, F, FloatField, Q
+from django.db.models.functions import Cast
 from django.utils import timezone
 from pydantic import BaseModel, Field
 
 from core.llm.structured import ask_structured
 
-from ..models import AnalysisRun, ContentGap, PromptResult, PromptTrack
+from ..models import AnalysisRun, ContentGap, PromptTrack
 
 PURPOSE = "content-gap-topics"
 LOOKBACK_DAYS = 30
@@ -40,17 +44,35 @@ class TopicPlan(BaseModel):
     topics: list[Topic] = Field(default_factory=list)
 
 
+def _live_tracks(run: AnalysisRun):
+    return PromptTrack.objects.filter(analysis_run=run, deleted_at__isnull=True)
+
+
+def _row(track: PromptTrack) -> dict:
+    return {"id": track.id, "text": track.prompt_text, "volume": track.search_volume}
+
+
 def uncovered_prompts(run: AnalysisRun, *, now=None) -> list[dict]:
-    """[{id, text, volume}] (highest volume first) for the run's live tracked prompts that recent answers never name the brand in."""
+    """[{id, text, volume}] for live tracked prompts whose recent answers leave the brand
+    out at least once: never named first, then the lowest share named, then highest volume."""
     since = (now or timezone.now()) - timedelta(days=LOOKBACK_DAYS)
-    recent = PromptResult.objects.filter(prompt_track=OuterRef("pk"), checked_at__gte=since)
+    recent = Q(results__checked_at__gte=since)
     tracks = (
-        PromptTrack.objects.filter(analysis_run=run, deleted_at__isnull=True)
-        .annotate(answered=Exists(recent), named=Exists(recent.filter(brand_mentioned=True)))
-        .filter(answered=True, named=False)
-        .order_by("-search_volume", "id")
+        _live_tracks(run)
+        .annotate(
+            answers=Count("results", filter=recent),
+            named=Count("results", filter=recent & Q(results__brand_mentioned=True)),
+        )
+        .filter(answers__gt=0, named__lt=F("answers"))
+        .annotate(share=Cast(F("named"), FloatField()) / Cast(F("answers"), FloatField()))
+        .order_by("share", "-search_volume", "id")
     )
-    return [{"id": t.id, "text": t.prompt_text, "volume": t.search_volume} for t in tracks[:MAX_PROMPTS]]
+    return [_row(t) for t in tracks[:MAX_PROMPTS]]
+
+
+def tracked_prompts(run: AnalysisRun) -> list[dict]:
+    """Every live tracked prompt, highest volume first: the fallback when none are uncovered."""
+    return [_row(t) for t in _live_tracks(run).order_by("-search_volume", "id")[:MAX_PROMPTS]]
 
 
 def _handled_prompt_ids(run: AnalysisRun) -> set[int]:
@@ -96,6 +118,8 @@ def refresh_gaps(run: AnalysisRun) -> list[ContentGap]:
     """Rebuild the brand's open gaps from its latest uncovered prompts."""
     handled = _handled_prompt_ids(run)
     prompts = [p for p in uncovered_prompts(run) if p["id"] not in handled]
+    if not prompts:
+        prompts = [p for p in tracked_prompts(run) if p["id"] not in handled]
     groups = group_into_topics(prompts) if prompts else []
     with transaction.atomic():
         ContentGap.objects.filter(organization_id=run.organization_id, status=ContentGap.Status.OPEN).delete()
