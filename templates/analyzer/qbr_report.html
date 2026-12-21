@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Monthly AI visibility report - {{ brand }}</title>
+  <style>
+    @page { size: A4; margin: 44pt 48pt 56pt 48pt; }
+    body { font-family: Helvetica, Arial, sans-serif; color: #18181B; font-size: 10pt; line-height: 1.5; }
+    h1 { font-size: 20pt; margin: 0 0 2pt 0; }
+    h2 { font-size: 12pt; margin: 22pt 0 6pt 0; padding-bottom: 3pt; border-bottom: 1pt solid #E4E4E7; }
+    .muted { color: #71717A; }
+    table { width: 100%; border-collapse: collapse; }
+    th { text-align: left; font-size: 8.5pt; color: #71717A; padding: 4pt 6pt; border-bottom: 1pt solid #E4E4E7; }
+    td { padding: 5pt 6pt; border-bottom: 1pt solid #F4F4F5; }
+    .num { text-align: right; }
+    .up { color: #15803D; }
+    .down { color: #B91C1C; }
+    .you { font-weight: bold; }
+    .footer { margin-top: 26pt; font-size: 8.5pt; color: #71717A; }
+  </style>
+</head>
+<body>
+  <h1>Monthly AI visibility report</h1>
+  <p class="muted">
+    {{ brand }} ({{ site }}) &middot;
+    {{ period_start|date:"j M Y" }} to {{ period_end|date:"j M Y" }}
+    {% if prepared_by %}&middot; Prepared by {{ prepared_by }}{% endif %}
+  </p>
+
+  <h2>How AI engines see {{ brand }}</h2>
+  <table>
+    <tr><th>Measure</th><th class="num">This period</th><th class="num">Change vs previous 30 days</th></tr>
+    {% for kpi in kpis %}
+    <tr>
+      <td>{{ kpi.label }}</td>
+      <td class="num">{% if kpi.value is None %}-{% else %}{{ kpi.value }}{% if kpi.unit == "%" %}%{% endif %}{% endif %}</td>
+      <td class="num {% if kpi.change is not None and kpi.change > 0 %}up{% elif kpi.change is not None and kpi.change < 0 %}down{% endif %}">
+        {% if kpi.change is None %}-{% elif kpi.change > 0 %}+{{ kpi.change }}{% else %}{{ kpi.change }}{% endif %}{% if kpi.change is not None and kpi.unit == "%" %} pts{% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </table>
+  <p class="muted">Based on {{ answers }} AI answers to the questions tracked for this brand.</p>
+
+  {% if leaderboard %}
+  <h2>Who AI names most often</h2>
+  <table>
+    <tr><th>Brand</th><th class="num">Visibility</th></tr>
+    {% for row in leaderboard %}
+    <tr class="{% if row.is_you %}you{% endif %}">
+      <td>{{ row.name }}{% if row.is_you %} (you){% endif %}</td>
+      <td class="num">{% if row.visibility is None %}-{% else %}{{ row.visibility }}%{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+
+  <h2>Fixes that went live this period</h2>
+  {% if went_live %}
+  <table>
+    <tr><th>Deliverable</th><th>Went live</th></tr>
+    {% for d in went_live %}
+    <tr><td>{{ d.title }}</td><td>{{ d.live_at|date:"j M Y" }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">Nothing went live in this period.</p>
+  {% endif %}
+
+  <h2>Next steps</h2>
+  {% if next_steps %}
+  <table>
+    <tr><th>Deliverable</th><th>Owner</th><th>Status</th></tr>
+    {% for d in next_steps %}
+    <tr><td>{{ d.title }}</td><td>{{ d.get_owner_display }}</td><td>{{ d.get_status_display }}</td></tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">Every planned deliverable is live.</p>
+  {% endif %}
+
+  <p class="footer">Generated {{ generated|date:"j M Y" }}. Figures come from the brand's tracked AI answers and its Plan.</p>
+</body>
+</html>
