@@ -245,3 +245,11 @@ def test_a_rival_on_the_brands_own_site_is_dropped():
     assert [c["key"] for c in overview.competitors(prompts, rows)] == ["printme3d"]
     board = overview.leaderboard(prompts, rows, overview.competitors(prompts, rows), None)
     assert [p["is_you"] for p in board].count(True) == 1 and len(board) == 2
+
+
+def test_engine_without_a_mention_has_no_rank():
+    rows = overview.answers(PROMPTS)
+    engines = {e["engine"]: e for e in overview.by_engine(PROMPTS, rows, overview.competitors(PROMPTS, rows))}
+    assert engines["Claude"]["visibility"] == 0
+    assert engines["Claude"]["rank"] is None  # not "#1" because nobody beat 0%
+    assert engines["ChatGPT"]["rank"] is not None

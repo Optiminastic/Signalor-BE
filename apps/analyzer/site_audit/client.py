@@ -46,14 +46,17 @@ class SiteAuditClient:
         max_pages: int = DEFAULT_MAX_PAGES,
         prompts: int = DEFAULT_PROMPTS,
         custom_prompts: list[str] | None = None,
+        previous_job: str = "",
     ) -> str:
         """Start an audit; waits for a free slot when the service is busy (429). Returns the job id.
-        ``custom_prompts`` (the user's own, from onboarding) are asked instead of generated ones."""
+        ``custom_prompts`` (the user's own, from onboarding) are asked instead of generated ones.
+        ``previous_job`` is the brand's previous audit, the only one its changes compare with."""
         body = {
             "url": url,
             "max_pages": max_pages,
             "prompts": prompts,
             "custom_prompts": custom_prompts or [],
+            "previous_job": previous_job,
         }
         for _ in range(BUSY_RETRY_LIMIT):
             resp = requests.post(

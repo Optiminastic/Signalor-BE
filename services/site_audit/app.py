@@ -18,6 +18,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import shutil
 import threading
 import time
@@ -44,6 +45,7 @@ DEFAULT_MAX_PAGES = 100
 MAX_PAGES_LIMIT = 500
 DEFAULT_PROMPTS = 4
 JOBS: dict[str, dict] = {}
+JOB_ID = re.compile(r"[0-9a-f]{10}")
 PREVIOUS: dict[str, dict | None] = {}  # job id -> previous run's Prompt Rank results
 
 
@@ -83,29 +85,22 @@ def snapshot(job: dict) -> dict:
 
 
 def previous_prompts(job: dict) -> dict | None:
-    """Prompt Rank's results from the latest earlier run on the same site (for the changes columns)."""
+    """Prompt Rank's results from the run the caller named as this brand's previous one.
+
+    Only that run: picking "the latest earlier run on the same site" compared a brand's
+    first analysis with another account's analysis of the same website.
+    """
     if job["id"] in PREVIOUS:
         return PREVIOUS[job["id"]]
-    domain = job["prompts"]["result"].get("domain")
-    mine = RUNS / job["id"] / "prompts.json"
-    earlier = sorted(
-        (
-            f
-            for f in RUNS.glob("*/prompts.json")
-            if f != mine and mine.exists() and f.stat().st_mtime < mine.stat().st_mtime
-        ),
-        key=lambda f: f.stat().st_mtime,
-        reverse=True,
-    )
     found = None
-    for f in earlier:
+    prev_id = (job.get("options") or {}).get("previous_job") or ""
+    if prev_id:
         try:
-            data = json.loads(f.read_text(encoding="utf-8"))
+            data = json.loads((RUNS / prev_id / "prompts.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            continue
-        if data.get("domain") == domain and data.get("status") == "done":
+            data = {}
+        if data.get("status") == "done":
             found = data
-            break
     PREVIOUS[job["id"]] = found  # kept outside the job so it is not sent to the page
     return found
 
@@ -182,11 +177,19 @@ class Handler(BaseHTTPRequestHandler):
             "prompts": max(1, min(int(body.get("prompts") or DEFAULT_PROMPTS), 12)),
             # The user's own prompts (onboarding); Prompt Rank asks these instead of writing new ones.
             "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][:12],
+            # The brand's previous job, for the changes columns; a job id or nothing.
+            "previous_job": previous_job_id(body.get("previous_job")),
         }
         self._send(200, json.dumps({"id": start(url, selected, opts)}).encode())
 
     def log_message(self, *args) -> None:
         pass
+
+
+def previous_job_id(value: object) -> str:
+    """A job id as start() makes them (10 hex characters), else ""; it becomes a folder name."""
+    text = value if isinstance(value, str) else ""
+    return text if JOB_ID.fullmatch(text) else ""
 
 
 def running_count() -> int:

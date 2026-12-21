@@ -90,7 +90,9 @@ def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[s
         )
     save_score(run, overview)
     # Full engine results ride along under "details"; the Overview endpoint leaves them out.
-    run.site_audit = {**overview, "details": mapping.details(snap)}
+    # The job id stays under "details" (never sent to the page); the brand's next run
+    # compares with this job only.
+    run.site_audit = {**overview, "details": {**mapping.details(snap), "job_id": snap.get("id") or ""}}
     if not run.brand_name and overview.get("brand"):
         run.brand_name = overview["brand"][:255]
     run.llm_cost_usd = _prompts_cost(snap)
@@ -170,6 +172,23 @@ def _own_prompts(run: AnalysisRun) -> list[str]:
     return [p.strip() for p in run.onboarding_prompts or [] if isinstance(p, str) and p.strip()]
 
 
+def _previous_job(run: AnalysisRun) -> str:
+    """The audit job of this brand's latest earlier completed run ("" if none or not recorded)."""
+    earlier = (
+        AnalysisRun.objects.filter(
+            organization_id=run.organization_id,
+            status=AnalysisRun.Status.COMPLETE,
+            created_at__lt=run.created_at,
+            site_audit__isnull=False,
+        )
+        .exclude(pk=run.pk)
+        .order_by("-created_at")
+        .first()
+    )
+    details = ((earlier.site_audit or {}).get("details") or {}) if earlier else {}
+    return details.get("job_id") or ""
+
+
 def run_site_audit_analysis(run_id: int) -> None:
     """The whole analysis for one run. Marks the run failed with the reason on any error."""
     run = AnalysisRun.objects.filter(pk=run_id).first()
@@ -181,7 +200,12 @@ def run_site_audit_analysis(run_id: int) -> None:
     )
     try:
         client = SiteAuditClient.from_settings()
-        job_id = client.start(run.url, prompts=PROMPTS_PER_RUN, custom_prompts=_own_prompts(run))
+        job_id = client.start(
+            run.url,
+            prompts=PROMPTS_PER_RUN,
+            custom_prompts=_own_prompts(run),
+            previous_job=_previous_job(run),
+        )
         snap = client.wait(job_id, on_progress=_on_progress(run_id))
         run.refresh_from_db()
         save_results(run, snap)

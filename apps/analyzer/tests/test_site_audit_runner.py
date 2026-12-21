@@ -155,6 +155,28 @@ class RunnerTests(TestCase):
         self._run(client)
         self.assertEqual(client.started_with["custom_prompts"], [])
 
+    def test_first_analysis_names_no_previous_job(self):
+        client = FakeClient(snap={**SNAP, "id": "aaaaaaaaaa"})
+        self._run(client)
+        self.assertEqual(client.started_with["previous_job"], "")
+        self.assertEqual(self.run.site_audit["details"]["job_id"], "aaaaaaaaaa")
+
+    def test_later_analysis_compares_with_this_brands_previous_job_only(self):
+        self._run(FakeClient(snap={**SNAP, "id": "aaaaaaaaaa"}))
+        other_org = Organization.objects.create(name="Other", owner_email="x@other.com")
+        AnalysisRun.objects.create(  # another account's newer run of a site: never used
+            organization=other_org,
+            url="https://acme.com",
+            email="x@other.com",
+            status=AnalysisRun.Status.COMPLETE,
+            site_audit={"details": {"job_id": "ffffffffff"}},
+        )
+        nxt = AnalysisRun.objects.create(organization=self.org, url="https://acme.com", email=OWNER)
+        client = FakeClient(snap={**SNAP, "id": "bbbbbbbbbb"})
+        with mock.patch.object(runner.SiteAuditClient, "from_settings", return_value=client):
+            runner.run_site_audit_analysis(nxt.pk)
+        self.assertEqual(client.started_with["previous_job"], "aaaaaaaaaa")
+
     @override_settings(SIGNALOR_ANALYSIS_ENGINE="site_audit")
     def test_engine_switch_routes_the_analysis_to_the_site_audit(self):
         from apps.analyzer.tasks.analysis import run_single_page_analysis

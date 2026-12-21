@@ -220,7 +220,8 @@ def by_engine(prompts: dict, rows: list[dict], rivals: list[dict]) -> list[dict]
         er = [r for r in rows if r["engine"] == engine]
         you = _visibility(er, True, "")
         others = [_visibility(er, False, c["key"]) for c in rivals] if engine != GOOGLE else []
-        rank = 1 + sum(1 for v in others if v > you)
+        # Unranked when no answer there named you (it would read #1 when everyone scored 0).
+        rank = 1 + sum(1 for v in others if v > you) if you else None
         out.append({"engine": engine, "visibility": you, "rank": rank, "of": 1 + len(others)})
     return out
 
