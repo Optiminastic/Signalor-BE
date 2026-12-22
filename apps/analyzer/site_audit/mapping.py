@@ -425,6 +425,25 @@ def _backfill_pages(by_code: dict[str, dict], job: dict) -> None:
         f["pages"] = _unique([p["url"] for p in pages if not p.get(field)])
 
 
+def _has_nothing_to_act_on(f: dict, crawl_checked: bool) -> bool:
+    """True for a finding that names no page, gives no example and has no fix of its own.
+
+    Its action would say "open the affected pages listed below" with no list, so it could
+    never be completed. The tool's own sentence, which a catalogue match keeps as a
+    technical detail, is not an example of anything. A kind the catalogue knows keeps its curated steps, except the
+    three a count-only tool reports (``EMPTY_FIELD_KINDS``): once CodoSEO's crawl has
+    finished, loaded pages and shows none with the field empty, the tool's count is not
+    borne out.
+    """
+    examples = [e for e in f["examples"] if not e.startswith(TECHNICAL_DETAIL)]
+    if f["pages"] or examples:
+        return False
+    if f["rule"] is None:
+        return not f["fix"]
+    kind = f["code"].removeprefix(FINDING_PREFIX)
+    return crawl_checked and kind in EMPTY_FIELD_KINDS
+
+
 def recommendations(job: dict) -> list[dict]:
     """Every finding from every engine that finished, one Recommendation per kind of issue.
 
@@ -444,7 +463,11 @@ def recommendations(job: dict) -> list[dict]:
             else:
                 by_code[f["code"]] = f
     _backfill_pages(by_code, job)
-    return [_render(f) for f in by_code.values()]
+    crawl = job.get("codoseo") or {}
+    crawl_checked = crawl.get("status") == "done" and any(
+        p.get("status") == HTTP_OK for p in crawl.get("pages") or []
+    )
+    return [_render(f) for f in by_code.values() if not _has_nothing_to_act_on(f, crawl_checked)]
 
 
 # ── Competitors, score, Overview ───────────────────────────────────────────
