@@ -1,0 +1,16 @@
+signalor.ai is live. Sign up and sign in today.
+
+Watch the full video: {{VIDEO_PAGE_URL}}
+
+Hi there,
+
+Thanks for your interest in Signalor. The sign-up and sign-in pages are now open, so you can create your account and see how your brand shows up when people ask ChatGPT, Claude, Gemini and Perplexity.
+
+Create your account: {{SIGN_UP_URL}}
+Sign in: {{SIGN_IN_URL}}
+
+Want to talk it through first? Reply to this email and we will set up a time.
+
+The Signalor team
+
+You are receiving this because you contacted signalor.ai about Enterprise. If you would rather not hear from us, reply with "unsubscribe" and we will stop.
