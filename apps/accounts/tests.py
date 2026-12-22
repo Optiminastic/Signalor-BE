@@ -16,6 +16,7 @@ from apps.accounts.models import (
     AGENCY_UNPAID_MAX_PROJECTS,
     PLAN_LIMITS,
     AccountProfile,
+    InvoiceRecord,
     Subscription,
 )
 from apps.accounts.subscription_utils import effective_max_projects, project_limit_reached
@@ -298,3 +299,51 @@ class VerifyCheckoutTests(TestCase):
             )
         self.assertTrue(resp.json()["is_active"])
         get_dodo.assert_not_called()
+
+    # Google Ads "Purchase" conversion details, read by /payments/success.
+
+    def _post(self, subscription_id=None):
+        return self.client.post(
+            "/api/payments/verify-checkout/",
+            {
+                "email": self.EMAIL,
+                "subscription_id": self.SUB_ID if subscription_id is None else subscription_id,
+            },
+            content_type="application/json",
+        ).json()
+
+    def test_reconciled_activation_returns_what_dodo_charges(self):
+        remote = self._remote(plan="pro")
+        remote.recurring_pre_tax_amount = 4900
+        remote.currency = "usd"
+        purchase = self._verify(remote).json()["purchase"]
+        self.assertEqual(
+            purchase,
+            {"transaction_id": self.SUB_ID, "plan": "pro", "trial": False, "value": 49.0, "currency": "USD"},
+        )
+
+    def test_purchase_prefers_the_recorded_payment(self):
+        Subscription.objects.create(
+            email=self.EMAIL, status="active", plan="agency", payment_subscription_id=self.SUB_ID
+        )
+        InvoiceRecord.objects.create(email=self.EMAIL, payment_id="pay_1", amount="89.97", currency="gbp")
+        purchase = self._post()["purchase"]
+        self.assertEqual((purchase["value"], purchase["currency"]), (89.97, "GBP"))
+
+    def test_trial_is_marked_and_carries_no_amount(self):
+        Subscription.objects.create(email=self.EMAIL, status="trialing", payment_subscription_id=self.SUB_ID)
+        purchase = self._post()["purchase"]
+        self.assertTrue(purchase["trial"])
+        self.assertIsNone(purchase["value"])
+
+    def test_purchase_hidden_without_the_matching_subscription_id(self):
+        Subscription.objects.create(email=self.EMAIL, status="active", payment_subscription_id=self.SUB_ID)
+        for sub_id in ("", "sub_someone_else"):
+            body = self._post(sub_id)
+            self.assertTrue(body["is_active"])
+            self.assertNotIn("purchase", body)
+
+    def test_amount_unknown_when_nothing_was_recorded(self):
+        purchase = self._verify(self._remote()).json()["purchase"]
+        self.assertIsNone(purchase["value"])
+        self.assertIsNone(purchase["currency"])

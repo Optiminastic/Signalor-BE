@@ -1356,7 +1356,7 @@ class VerifyCheckoutView(APIView):
 
         sub = Subscription.objects.filter(email=email).first()
         if sub and sub.is_active:
-            return Response({"is_active": True, "status": sub.status})
+            return Response(_active_response(sub, subscription_id))
 
         if not subscription_id:
             # Nothing to reconcile against — report current state; the client
@@ -1407,7 +1407,60 @@ class VerifyCheckoutView(APIView):
             return Response({"is_active": False, "status": sub.status if sub else "none"})
 
         sub = Subscription.objects.filter(email=email).first()
-        return Response({"is_active": bool(sub and sub.is_active), "status": sub.status if sub else "none"})
+        if sub and sub.is_active:
+            return Response(_active_response(sub, subscription_id, remote))
+        return Response({"is_active": False, "status": sub.status if sub else "none"})
+
+
+# A payment recorded this recently is the one the customer just made at checkout.
+_PURCHASE_RECENT = timedelta(days=1)
+
+
+def _paid_amount(email: str, remote=None) -> tuple[float | None, str | None]:
+    """What the checkout just charged, as (amount, ISO currency), or (None, None).
+
+    Prefers the payment the webhook recorded (the real total, with quantity,
+    tax and discounts); falls back to Dodo's recurring amount (minor units)
+    when verify-checkout activated the subscription before the webhook landed.
+    """
+    since = timezone.now() - _PURCHASE_RECENT
+    record = (
+        InvoiceRecord.objects.filter(email=email, created_at__gte=since, amount__isnull=False)
+        .order_by("-created_at")
+        .first()
+    )
+    if record and record.amount > 0:
+        return float(record.amount), record.currency.upper()
+    if remote is None:
+        return None, None
+    minor = getattr(remote, "recurring_pre_tax_amount", None)
+    currency = str(getattr(remote, "currency", "") or "").upper()
+    if isinstance(minor, int) and minor > 0 and currency:
+        return minor / 100.0, currency
+    return None, None
+
+
+def _active_response(sub: Subscription, subscription_id: str, remote=None) -> dict:
+    """Body for an active subscription, plus what the Ads "Purchase" conversion needs.
+
+    ``purchase`` is only returned to a caller who already holds this
+    subscription's id (Dodo puts it in the return URL), so this AllowAny
+    endpoint never reveals someone's plan or payment from an email alone.
+    A trial has not paid anything yet, so it is marked and carries no amount.
+    """
+    body = {"is_active": True, "status": sub.status}
+    if not subscription_id or subscription_id != sub.payment_subscription_id:
+        return body
+    trial = sub.status == Subscription.Status.TRIALING
+    value, currency = (None, None) if trial else _paid_amount(sub.email, remote)
+    body["purchase"] = {
+        "transaction_id": subscription_id,
+        "plan": sub.plan,
+        "trial": trial,
+        "value": value,
+        "currency": currency,
+    }
+    return body
 
 
 class UsageView(APIView):
