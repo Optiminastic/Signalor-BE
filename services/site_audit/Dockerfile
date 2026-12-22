@@ -57,7 +57,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --require-hashes --only-binary :all: -r requirements.txt
 
 # Only the files the service runs; nothing else from the build context.
-COPY app.py engines.py overview.py prompt_rank.py codoseo_checks.json unlighthouse.config.js entrypoint.sh ./
+COPY app.py engines.py overview.py prompt_rank.py renderer.py codoseo_checks.json unlighthouse.config.js entrypoint.sh ./
 RUN chmod +x entrypoint.sh \
  && useradd --create-home --uid 10001 audit \
  && mkdir -p /data/runs && chown -R audit /data
