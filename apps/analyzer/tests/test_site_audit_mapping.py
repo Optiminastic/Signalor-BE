@@ -120,6 +120,20 @@ class RecommendationsTests(SimpleTestCase):
         self.assertFalse(any("ok-" in c for c in self.recs))
 
     def test_codes_are_stable_when_counts_change(self):
+        def codes(count: int) -> list[str]:
+            issue = {
+                "issue": f"{count} page(s) with a widget problem",
+                "type": "error",
+                "pages": ["https://x.com/a"],
+                "examples": [],
+            }
+            job = {**JOB, "librecrawl": {"status": "done", "issues": [issue]}}
+            return [r["finding_code"] for r in mapping.recommendations(job) if "widget" in r["finding_code"]]
+
+        self.assertEqual(len(codes(12)), 1)
+        self.assertEqual(codes(12), codes(13))
+
+    def test_a_count_only_finding_with_no_page_to_name_is_not_an_action(self):
         job = {
             **JOB,
             "siteone": {
@@ -134,7 +148,7 @@ class RecommendationsTests(SimpleTestCase):
             },
         }
         codes = [r["finding_code"] for r in mapping.recommendations(job)]
-        self.assertIn("sa:siteone:pages-with-x-page-s-with-a-widget-problem", codes)
+        self.assertFalse([c for c in codes if "widget" in c])
 
     def test_failed_engines_add_nothing(self):
         job = {**JOB, "lighthouse": {"status": "error", "failed": [{"id": "x", "title": "x"}]}}
