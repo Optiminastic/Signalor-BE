@@ -16,10 +16,12 @@ applied here: the person applies a section through the editor's existing route.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import re
 import uuid
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from html import escape
 from urllib.parse import urlparse
@@ -36,8 +38,8 @@ from core.observability import tracing
 
 from ..integration_resolve import resolve_store_integration_for_run
 from ..models import AnalysisRun, ContentPageAudit
-from ..site_audit.client import SiteAuditClient, SiteAuditError
-from . import content_optimisation, page_enhancer
+from ..site_audit.client import SiteAuditBlocked, SiteAuditClient, SiteAuditError, renderer_configured
+from . import content_optimisation, page_enhancer, reference_pages
 from .content_optimisation import list_pages_for_run
 from .page_findings import page_findings, with_owner_facts
 from .page_sections import Section, parse_sections
@@ -59,6 +61,10 @@ KIND = {"p": "primary", "l": "local", "k": "link"}
 class BlockEdit(BaseModel):
     block: int = Field(description="Index of the block to rewrite, from the section's BLOCKS")
     new_text: str = Field(description="The rewritten text with [[p:]], [[l:]] and [[k:anchor|/path]] markers")
+    why: str = Field(
+        default="",
+        description="One plain sentence for the owner: which buyer question or problem this change answers",
+    )
 
 
 class SectionPlan(BaseModel):
@@ -134,8 +140,11 @@ def build_prompt(context: dict, sections: list[Section]) -> str:
         "[[l:place]], each link as [[k:anchor text|/path]] using only paths from the list.\n"
         "7. Never invent facts: no new prices, numbers, dates, awards or claims the page or facts don't "
         "state. If a section is already strong, return no edits for it.\n"
-        f"8. Never use these generic phrases: {', '.join(page_enhancer.GENERIC_PHRASES)}. No hype, no emoji."
-        "\n9. PROBLEMS: for each section whose edits fix one, list its #id in that section's fixes (only "
+        "8. why: for each edit, one plain sentence (max 25 words) telling the owner why this line should "
+        "change: quote the buyer question or PROBLEM it answers and what the current line misses. No "
+        "promises about rankings or numbers.\n"
+        f"9. Never use these generic phrases: {', '.join(page_enhancer.GENERIC_PHRASES)}. No hype, no emoji."
+        "\n10. PROBLEMS: for each section whose edits fix one, list its #id in that section's fixes (only "
         "when the edits really fix it). A problem that needs facts the page and facts don't give (sizes, "
         "materials, specs, policies, numbers) goes in needs_facts with what's missing; never invent them."
     )
@@ -204,7 +213,13 @@ def _edits(section: Section, plan: SectionPlan, rules: dict) -> list[dict]:
             continue
         used.add(edit.block)
         out.append(
-            {"block": edit.block, "current": block["text"], "proposed": proposed, "segments": segments}
+            {
+                "block": edit.block,
+                "current": block["text"],
+                "proposed": proposed,
+                "segments": segments,
+                "why": " ".join(edit.why.split())[:240],
+            }
         )
     return out
 
@@ -274,19 +289,32 @@ def check_results(results: list[dict], context: dict, sections: list[Section]) -
 
 def page_html(run: AnalysisRun, url: str) -> bytes | str:
     """The page's HTML: through the brand's connected WordPress/Shopify plugin when
-    there is one, else the public page; if a firewall turns our reader away, through
-    the site audit crawler, which reads the same pages in every audit."""
+    there is one, else as a browser shows it (the Site Audit service's headless Chromium,
+    the same reader as the preview). Without that service (local development): the public
+    page, then the site audit crawler if a firewall turns our reader away."""
     integration = resolve_store_integration_for_run(run.organization, url) if run.organization_id else None
     if integration:
         body, title, _ = content_optimisation._fetch_via_plugin(integration, url)
         if body:
             return f"<html><head><title>{escape(title)}</title></head><body><main>{body}</main></body></html>"
+    if renderer_configured():
+        return _rendered(url)
     try:
         return page_enhancer._fetch_html(url)
     except page_enhancer.PageEnhancerError as blocked:
         if str(blocked) != page_enhancer.BLOCKED_MESSAGE:
             raise
         return _via_site_audit(url, blocked)
+
+
+def _rendered(url: str) -> str:
+    try:
+        return SiteAuditClient.from_settings().render(url)
+    except SiteAuditBlocked as exc:
+        raise page_enhancer.PageEnhancerError(page_enhancer.BLOCKED_MESSAGE) from exc
+    except SiteAuditError as exc:
+        logger.info("site audit render failed for %s: %s", url, exc)
+        raise page_enhancer.PageEnhancerError(str(exc) or "Couldn't load the page.") from exc
 
 
 def _via_site_audit(url: str, blocked: page_enhancer.PageEnhancerError) -> str:
@@ -374,7 +402,13 @@ def _needs_facts(plan: SectionsPlan, finding_ids: set[int], results: list[dict])
 
 def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
     title, sections, context = page
-    results = plan_results(run, context, sections)
+    # Ideas from the pages AI cites run beside the rewrite (same trace and usage context).
+    with ThreadPoolExecutor(1) as pool:
+        ideas = pool.submit(
+            contextvars.copy_context().run, reference_pages.reference_ideas, run, context, sections
+        )
+        results = plan_results(run, context, sections)
+        references = ideas.result()
     passed, issues = check_results(results, context, sections)
     result = {
         "url": url,
@@ -385,6 +419,8 @@ def _write_and_save(run: AnalysisRun, url: str, page: tuple) -> dict:
         "check_issues": issues,
         "findings": context.get("findings", []),
         "needs_facts": context.get("needs_facts", []),
+        # Additions suggested from the pages AI engines cite for this page's buyer questions.
+        "references": references,
         # Scans saved before this flag never matched actions to sections: rescan to link them.
         "actions_linked": True,
         "scanned_at": timezone.now().isoformat(),

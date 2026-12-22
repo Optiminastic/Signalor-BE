@@ -575,7 +575,13 @@ def _librecrawl_after_stop(s: requests.Session, last: dict) -> dict:
 def prompts(part: dict, url: str, folder: Path, opts: dict) -> None:
     job = requests.post(
         PROMPT_RANK + "/api/start",
-        json={"url": url, "prompts": opts["prompts"], "custom_prompts": opts.get("custom_prompts") or []},
+        json={
+            "url": url,
+            "prompts": opts["prompts"],
+            "custom_prompts": opts.get("custom_prompts") or [],
+            "market": opts.get("market") or "",
+            "competitors": opts.get("competitors") or [],
+        },
         timeout=30,
     ).json()
     if "id" not in job:
@@ -599,7 +605,17 @@ def prompts(part: dict, url: str, folder: Path, opts: dict) -> None:
     (folder / "prompts.json").write_text(json.dumps(st), encoding="utf-8")
     part["result"] = {
         k: st.get(k)
-        for k in ("brand", "domain", "category", "market", "engines", "prompts", "summary", "costs")
+        for k in (
+            "brand",
+            "domain",
+            "category",
+            "market",
+            "rivals_given",
+            "engines",
+            "prompts",
+            "summary",
+            "costs",
+        )
     }
 
 

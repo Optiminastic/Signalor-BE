@@ -304,11 +304,15 @@ class CitationSourcesView(APIView):
 
         from core.cache.keys import cached_or_compute
 
-        from ..models import PromptCitation
+        from ..models import PromptCitation, PromptResult
 
         run = get_object_or_404(AnalysisRun, slug=slug)
 
         def _compute():
+            # Coverage denominator: the run's live AI answers (search rows are never answers).
+            answers = PromptResult.objects.filter(
+                prompt_track__analysis_run=run, prompt_track__deleted_at__isnull=True
+            ).count()
             qs = PromptCitation.objects.filter(
                 prompt_result__prompt_track__analysis_run=run,
                 prompt_result__prompt_track__deleted_at__isnull=True,
@@ -320,7 +324,11 @@ class CitationSourcesView(APIView):
             counts = citation_totals(run)
 
             # Domain roll-up
-            domain_rows = list(qs.values("domain").annotate(total=Count("id")).order_by("-total")[:40])
+            domain_rows = list(
+                qs.values("domain")
+                .annotate(total=Count("id"), answers=Count("prompt_result", distinct=True))
+                .order_by("-total")[:40]
+            )
             top_domains = [r["domain"] for r in domain_rows]
 
             # Flags per domain (is_brand / is_competitor) — restricted to the
@@ -359,6 +367,8 @@ class CitationSourcesView(APIView):
                     {
                         "domain": d,
                         "total": row["total"],
+                        # Share of the run's AI answers that cite this site at least once.
+                        "coverage": round(row["answers"] / answers * 100, 1) if answers else 0.0,
                         "is_brand": flags["is_brand"],
                         "is_competitor": flags["is_competitor"],
                         "by_engine": dict(by_engine.get(d, {})),
@@ -385,12 +395,14 @@ class CitationSourcesView(APIView):
                 "competitor_citations": counts["rival"] or 0,
                 # `domains` is the top 40; this counts every cited site.
                 "total_domains": qs.order_by().values("domain").distinct().count(),
+                "answers": answers,
                 "domains": domains,
                 "your_pages": your_pages,
                 "rival_pages": rival_pages,
             }
 
-        return Response(cached_or_compute(f"cite:{slug}", 600, _compute))
+        # v2: per-site coverage; search rows left out.
+        return Response(cached_or_compute(f"cite:v2:{slug}", 600, _compute))
 
 
 class VisibilitySeriesView(APIView):

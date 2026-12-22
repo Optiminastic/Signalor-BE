@@ -13,6 +13,7 @@ from django.conf import settings
 
 REQUEST_TIMEOUT_SEC = 30
 PAGE_HTML_TIMEOUT_SEC = 75  # the service gives SiteOne 60 s for one page
+RENDER_TIMEOUT_SEC = 95  # up to a minute in line, then 20 s to render
 POLL_SEC = 3
 RUN_DEADLINE_SEC = 600  # an audit is ~2 minutes; past this something is stuck
 BUSY_RETRY_LIMIT = 40  # x Retry-After (30 s) = 20 minutes waiting for a free slot
@@ -22,6 +23,10 @@ DEFAULT_PROMPTS = 6
 
 class SiteAuditError(RuntimeError):
     """The service refused, failed or did not finish in time."""
+
+
+class SiteAuditBlocked(SiteAuditError):
+    """The site's bot protection turned the service's browser away."""
 
 
 @dataclass(frozen=True)
@@ -47,16 +52,22 @@ class SiteAuditClient:
         prompts: int = DEFAULT_PROMPTS,
         custom_prompts: list[str] | None = None,
         previous_job: str = "",
+        market: str = "",
+        competitors: list[dict] | None = None,
     ) -> str:
         """Start an audit; waits for a free slot when the service is busy (429). Returns the job id.
         ``custom_prompts`` (the user's own, from onboarding) are asked instead of generated ones.
-        ``previous_job`` is the brand's previous audit, the only one its changes compare with."""
+        ``previous_job`` is the brand's previous audit, the only one its changes compare with.
+        ``market`` and ``competitors`` ({name, domain}) are what the owner set: prompts are
+        written for that market and only those competitors are measured."""
         body = {
             "url": url,
             "max_pages": max_pages,
             "prompts": prompts,
             "custom_prompts": custom_prompts or [],
             "previous_job": previous_job,
+            "market": market,
+            "competitors": competitors or [],
         }
         for _ in range(BUSY_RETRY_LIMIT):
             resp = requests.post(
@@ -85,6 +96,23 @@ class SiteAuditClient:
             raise SiteAuditError(f"Site Audit could not read the page ({resp.status_code})")
         return resp.json().get("html") or ""
 
+    def render(self, url: str) -> str:
+        """The page's HTML after its scripts ran, from the service's headless Chromium."""
+        try:
+            resp = requests.post(
+                f"{self.base_url}/api/render",
+                json={"url": url},
+                headers=self._headers(),
+                timeout=RENDER_TIMEOUT_SEC,
+            )
+        except requests.RequestException as exc:
+            raise SiteAuditError("Site Audit could not be reached") from exc
+        if resp.status_code == 403:
+            raise SiteAuditBlocked(url)
+        if resp.status_code != 200:
+            raise SiteAuditError(_error_text(resp))
+        return resp.json().get("html") or ""
+
     def job(self, job_id: str) -> dict:
         resp = requests.get(
             f"{self.base_url}/api/job/{job_id}", headers=self._headers(), timeout=REQUEST_TIMEOUT_SEC
@@ -104,3 +132,17 @@ class SiteAuditClient:
                 return snap
             time.sleep(POLL_SEC)
         raise SiteAuditError(f"Site Audit job {job_id} did not finish within {RUN_DEADLINE_SEC} s")
+
+
+def _error_text(resp: requests.Response) -> str:
+    """The service's own short reason (it never includes page content), else the status."""
+    try:
+        reason = resp.json().get("error")
+    except ValueError:
+        reason = None
+    return str(reason)[:200] if reason else f"Site Audit could not read the page ({resp.status_code})"
+
+
+def renderer_configured() -> bool:
+    """Whether a Site Audit service is set up to render pages (not in local development)."""
+    return bool(getattr(settings, "SITE_AUDIT_URL", ""))

@@ -255,7 +255,7 @@ def _providers_and_search_from_plan_engines(
     If allowed_engines is None, use full stack.
     """
     if allowed_engines is None:
-        return (["gpt", "claude", "gemini", "perplexity", "deepseek", "grok", "llama"], True, True)
+        return (["gpt", "claude", "gemini", "perplexity", "deepseek", "grok", "llama"], False, False)
     s = {e.strip().lower() for e in allowed_engines if e}
     provs: list[str] = []
     if "chatgpt" in s:
@@ -272,11 +272,11 @@ def _providers_and_search_from_plan_engines(
         provs.append("grok")
     if "llama" in s:
         provs.append("llama")
-    include_google = "google" in s
-    include_bing = "bing" in s
-    if not provs and not include_google and not include_bing:
+    # Google and Bing search results are not AI answers: they are never run for prompts,
+    # so prompt scores and every visibility number come from AI engines only.
+    if not provs:
         provs = ["gemini"]
-    return (provs, include_google, include_bing)
+    return (provs, False, False)
 
 
 # Keep old name as alias so existing callers (tasks.py etc.) don't break
@@ -836,11 +836,13 @@ def compute_prompt_score(results: list[dict]) -> dict:
       mention_rate × avg_confidence_when_mentioned
 
     Factor 5 — Third-Party Validation (supplementary)
-      Google/Bing mention weight (0.40) + AI cross-engine coverage (0.60)
+      AI cross-engine coverage (Google/Bing search rows never count)
 
     Final: score = authority×0.40 + content_quality×0.35 + structural×0.25
     """
     _SEARCH_ENGINES = {"google", "bing"}
+    # Older runs stored Google/Bing search rows; they are not AI answers, so they never count.
+    results = [r for r in results if r.get("engine") not in _SEARCH_ENGINES]
 
     if not results:
         return {
@@ -921,16 +923,8 @@ def compute_prompt_score(results: list[dict]) -> dict:
     semantic_score = min(mention_rate * avg_confidence_when_mentioned, 1.0)
 
     # ── Factor 5: Third-Party Validation (supplementary) ─────────────────
-    search_results = [r for r in results if r.get("engine") in _SEARCH_ENGINES]
-    search_mentioned = any(r.get("brand_mentioned") for r in search_results)
-    search_signal = 1.0 if search_mentioned else 0.0
-
-    ai_results = [r for r in results if r.get("engine") not in _SEARCH_ENGINES]
-    ai_engines_all = {r.get("engine") for r in ai_results}
-    ai_engines_cited = {r.get("engine") for r in ai_results if r.get("brand_mentioned")}
-    ai_coverage = len(ai_engines_cited) / len(ai_engines_all) if ai_engines_all else 0.0
-
-    third_party_score = min(search_signal * 0.40 + ai_coverage * 0.60, 1.0)
+    # AI engines only: the share of engines that mention the brand.
+    third_party_score = min(engine_coverage, 1.0)
 
     # ── Composite score ───────────────────────────────────────────────────
     score = min(

@@ -24,7 +24,7 @@ from ..models import (
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services import competitor_choices
 from ..services.score_engine import ScoreInputs, compute_score
-from . import mapping, rivals, wording
+from . import brand_setup, mapping, rivals, wording
 from .client import SiteAuditClient, SiteAuditError
 
 logger = logging.getLogger("apps")
@@ -61,7 +61,9 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
     check of which named brands are direct competitors (rivals.py).
     """
     recs = wording.reword(mapping.recommendations(snap))
-    direct = rivals.direct_competitors(snap, [c["name"] for c in mapping.competitors(snap)])
+    direct = None  # the owner's own list is measured as is
+    if not (snap.get("options") or {}).get("competitors"):
+        direct = rivals.direct_competitors(snap, [c["name"] for c in mapping.competitors(snap)])
     _write_results(run, snap, recs, direct)
 
 
@@ -205,6 +207,8 @@ def run_site_audit_analysis(run_id: int) -> None:
             prompts=PROMPTS_PER_RUN,
             custom_prompts=_own_prompts(run),
             previous_job=_previous_job(run),
+            market=brand_setup.market(run.organization),
+            competitors=brand_setup.competitors(run.organization),
         )
         snap = client.wait(job_id, on_progress=_on_progress(run_id))
         run.refresh_from_db()

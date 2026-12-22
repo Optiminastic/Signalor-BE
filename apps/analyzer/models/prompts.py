@@ -65,6 +65,25 @@ class PromptTrack(models.Model):
         ]
 
 
+# Search engines are not AI answers. Older runs stored Google/Bing search results as
+# PromptResult rows; new runs never do. They are left out of every query by default.
+SEARCH_ENGINES = ("google", "bing")
+
+
+class AIAnswerManager(models.Manager):
+    """PromptResult rows from AI engines only (Google/Bing search rows are never counted)."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(engine__in=SEARCH_ENGINES)
+
+
+class AICitationManager(models.Manager):
+    """Citations from AI answers only (not from older Google/Bing search rows)."""
+
+    def get_queryset(self):
+        return super().get_queryset().exclude(prompt_result__engine__in=SEARCH_ENGINES)
+
+
 class PromptResult(models.Model):
     class Engine(models.TextChoices):
         CHATGPT = "chatgpt", "ChatGPT"
@@ -90,6 +109,10 @@ class PromptResult(models.Model):
     confidence = models.FloatField(default=0.0)
     rank_position = models.IntegerField(default=0)
     checked_at = models.DateTimeField(auto_now_add=True)
+
+    objects = AIAnswerManager()
+    # Every row, search rows included (data clean-up only).
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ["checked_at"]
@@ -118,6 +141,9 @@ class PromptCitation(models.Model):
     is_brand = models.BooleanField(default=False, db_index=True)
     is_competitor = models.BooleanField(default=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = AICitationManager()
+    all_objects = models.Manager()
 
     class Meta:
         ordering = ["prompt_result_id", "position", "id"]
@@ -215,4 +241,3 @@ class PromptEvalLog(models.Model):
 
     def __str__(self):
         return f"PromptEvalLog<{self.prompt_name}/{self.prompt_version}:{'pass' if self.passed else 'fail'}>"
-

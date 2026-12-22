@@ -11,8 +11,10 @@ it in the wizard, and only then does it become the verified brand card that prom
 and every later analysis read (organizations/services/brand_context.py). An APPROVED
 profile is never overwritten here.
 
-Competitors are checked deterministically: one is kept only if its name appears in
-the fetched sources, so the model cannot add one from memory.
+Competitors come from two places: rivals the fetched sources name (kept only if the
+name really appears there), then direct competitors a model suggests for the brand's
+market (``suggest_competitors``). The owner confirms or edits the list in the wizard,
+and the analysis then measures only those brands.
 """
 
 from __future__ import annotations
@@ -70,6 +72,10 @@ class _Audience(BaseModel):
 class _Competitor(BaseModel):
     name: str
     url: str = ""
+
+
+class _Suggested(BaseModel):
+    competitors: list[_Competitor] = Field(default_factory=list)
 
 
 class DraftProfile(BaseModel):
@@ -181,6 +187,59 @@ def _ask(brand: str, url: str, sources: list[dict]) -> DraftProfile | None:
     )
 
 
+def _suggest_brief(brand: str, url: str, about: str, market: str) -> str:
+    where = market or "the market its website serves"
+    return (
+        f"Name up to {MAX_COMPETITORS} real, direct competitors of {brand} ({url}) in {where}.\n"
+        f"What {brand} does: {about or 'see its website'}\n"
+        "Direct = sells the same kind of product or service to the same buyers in that market. "
+        "Not partners, clients, marketplaces, media or tools it uses. Give each one's main website "
+        "domain. Only companies you are confident exist; return fewer rather than guess."
+    )
+
+
+def suggest_competitors(brand: str, url: str, *, about: str = "", market: str = "") -> list[dict]:
+    """Direct competitors a model knows for the brand in ``market`` ({name, url}); [] on failure."""
+    from core.llm.structured import ask_structured
+
+    out = ask_structured(
+        _suggest_brief(brand, url, about[:600], market[:60]),
+        _Suggested,
+        tier="strong",
+        max_tokens=600,
+        temperature=0.0,
+        purpose="Onboarding competitor suggestions",
+    )
+    return _clean_competitors(out.competitors if out else [], url)
+
+
+def _clean_competitors(rows: list[_Competitor], own_url: str) -> list[dict]:
+    own = _host(own_url)
+    out, seen = [], set()
+    for c in rows:
+        name, site = c.name.strip(), c.url.strip()
+        if site and "://" not in site:
+            site = f"https://{site}"
+        if not name or name.lower() in seen or (site and _host(site) == own):
+            continue
+        seen.add(name.lower())
+        out.append({"name": name[:255], "url": site[:2048]})
+    return out[:MAX_COMPETITORS]
+
+
+def _with_suggestions(sections: dict, brand: str, url: str) -> dict:
+    """The grounded competitors, topped up with suggested ones for the brand's first market."""
+    have = sections["competitors"]
+    if len(have) >= MAX_COMPETITORS:
+        return sections
+    markets = sections["audience"].get("target_markets") or []
+    about = sections["identity"].get("short_description") or ""
+    extra = suggest_competitors(brand, url, about=about, market=markets[0] if markets else "")
+    names = {c["name"].lower() for c in have}
+    sections["competitors"] = (have + [c for c in extra if c["name"].lower() not in names])[:MAX_COMPETITORS]
+    return sections
+
+
 # ── Checks and saving ─────────────────────────────────────────────────────
 
 
@@ -249,6 +308,7 @@ def draft_profile(organization, *, brand: str, url: str):
         sections, confidence = _sections(DraftProfile(), brand, url, []), 0.0
     else:
         sections, confidence = _sections(draft, brand, url, sources), _confidence(pages, search)
+    sections = _with_suggestions(sections, brand, url)
     profile, _ = BrandProfile.objects.update_or_create(
         organization=organization,
         defaults={"status": BrandProfile.Status.PENDING, "confidence": confidence, **sections},

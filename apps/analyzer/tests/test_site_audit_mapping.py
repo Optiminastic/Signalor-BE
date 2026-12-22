@@ -211,16 +211,15 @@ PROMPTS_RESULT = {
 
 
 class PromptAnswersTests(SimpleTestCase):
-    def test_prompts_answers_and_google_as_an_engine(self):
+    def test_prompts_keep_ai_answers_and_drop_google_search_results(self):
         out = mapping.prompt_answers({"prompts": {"status": "done", "result": PROMPTS_RESULT}})
         self.assertEqual(len(out), 1)  # a prompt with no answers is skipped
         p = out[0]
         self.assertEqual((p["prompt"], p["intent"]), ("best hosting for next.js", "transactional"))
         self.assertEqual(
-            [a["engine"] for a in p["answers"]], ["chatgpt", "claude", "google"]
-        )  # failed Gemini dropped
+            [a["engine"] for a in p["answers"]], ["chatgpt", "claude"]
+        )  # failed Gemini dropped; Google search results are not AI answers
         self.assertEqual(p["answers"][0]["sources"], ["https://acme.com/a", "https://dev.to/x"])
-        self.assertEqual(p["answers"][2]["position"], 4)
 
     def test_intent_mapping(self):
         self.assertEqual(mapping._intent("comparisons"), "transactional")

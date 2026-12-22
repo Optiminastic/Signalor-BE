@@ -179,7 +179,7 @@ from .views import (
 from .views.cited_urls import CitedUrlsView
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.notifications import NotificationsView
-from .views.onboarding_profile import OnboardingBrandProfileView
+from .views.onboarding_profile import OnboardingBrandProfileView, OnboardingCompetitorsView
 from .views.platform_activity import PlatformActivityView
 from .views.qbr import QbrReportView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
@@ -189,6 +189,7 @@ app_name = "analyzer"
 urlpatterns = [
     path("notifications/", NotificationsView.as_view(), name="notifications"),
     path("onboarding/brand-profile/", OnboardingBrandProfileView.as_view(), name="onboarding-brand-profile"),
+    path("onboarding/competitors/", OnboardingCompetitorsView.as_view(), name="onboarding-competitors"),
     path("platform/activity/", PlatformActivityView.as_view(), name="platform-activity"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
     path("health/worker/", WorkerHealthView.as_view(), name="worker-health-check"),

@@ -96,11 +96,10 @@ class RunnerTests(TestCase):
         self.assertEqual(list(tracks.values_list("prompt_text", flat=True)), ["best hosting for next.js"])
         self.assertTrue(PromptTrack.objects.filter(analysis_run=self.run, is_custom=True).exists())
         results = {r.engine: r for r in PromptResult.objects.filter(prompt_track__in=tracks)}
-        self.assertEqual(sorted(results), ["chatgpt", "claude", "google"])
+        self.assertEqual(sorted(results), ["chatgpt", "claude"])  # no Google search rows
         self.assertTrue(results["chatgpt"].brand_mentioned)
         self.assertEqual(results["chatgpt"].rank_position, 2)
         self.assertFalse(results["claude"].brand_mentioned)
-        self.assertEqual(results["google"].rank_position, 4)
         cites = PromptCitation.objects.filter(prompt_result=results["chatgpt"]).order_by("position")
         self.assertEqual([(c.domain, c.is_brand) for c in cites], [("acme.com", True), ("dev.to", False)])
 

@@ -39,7 +39,7 @@ MAX_DAYS = 365
 SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": 0.0}
 # PromptResult engines that are not AI answers: the Site Audit stores a Google search
 # row per prompt (brand in the top 10), which would otherwise inflate visibility.
-NON_AI_ENGINES = ("google",)
+NON_AI_ENGINES = ("google", "bing")
 
 
 @dataclass(frozen=True)

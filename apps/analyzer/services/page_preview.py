@@ -1,7 +1,8 @@
 """Fast, script-free copies of a brand's live pages for the Page Enhancer preview.
 
-The preview has to show quickly and look like the real page, so we fetch the page's
-HTML once, strip everything that runs code (scripts, inline handlers, iframes,
+The preview has to look like the real page, also on sites built in the browser, so
+the page is rendered once in the Site Audit service's headless Chromium (plain fetch
+only in local development, where that service isn't set up), strip everything that runs code (scripts, inline handlers, iframes,
 meta refresh) and keep the markup and stylesheets. The frontend shows it in a
 sandboxed frame where scripts can't run anyway; stripping them makes the copy
 smaller and stops the browser downloading them.
@@ -18,6 +19,7 @@ from bs4 import BeautifulSoup
 from django.core.cache import cache
 
 from ..pipeline.sitemap_audit import discover_sitemap
+from ..site_audit.client import SiteAuditBlocked, SiteAuditClient, SiteAuditError, renderer_configured
 from ..url_guard import SSRFValidationError, guarded_session
 
 logger = logging.getLogger(__name__)
@@ -31,8 +33,9 @@ USER_AGENT = "Mozilla/5.0 (compatible; SignalorBot/1.0; +https://signalor.ai)"
 # with these. We say so plainly; we never try to get past the protection.
 BLOCKED_STATUSES = {401, 403, 429}
 BLOCKED_MESSAGE = (
-    "This site blocks automated visits (bot protection), so we can't show a preview. "
-    "Use Excel wireframe to work on this page's copy."
+    "This site's bot protection blocked our page reader. To fix it, allow SignalorBot "
+    '(its user agent contains "SignalorBot") in your Cloudflare or firewall bot settings, then '
+    "try again. Until then, use Excel wireframe to work on this page's copy."
 )
 
 # Without JavaScript, scroll-reveal and fade-in libraries leave content invisible.
@@ -91,6 +94,19 @@ def _fetch(url: str) -> str:
     return body.decode(encoding, errors="replace")
 
 
+def read_page(url: str) -> str:
+    """The page as a browser shows it (headless Chromium), or a plain fetch in local dev."""
+    if not renderer_configured():
+        return _fetch(url)
+    try:
+        return SiteAuditClient.from_settings().render(url)
+    except SiteAuditBlocked as exc:
+        raise PreviewError(BLOCKED_MESSAGE) from exc
+    except SiteAuditError as exc:
+        logger.info("page render failed for %s: %s", url, exc)
+        raise PreviewError(str(exc) or "Couldn't load the page.") from exc
+
+
 def _drop_code(soup: BeautifulSoup) -> None:
     for tag in soup.find_all(_STRIP_TAGS):
         tag.decompose()
@@ -136,11 +152,11 @@ def clean_html(html: str, url: str) -> str:
 
 def preview_html(url: str) -> str:
     """A cached, script-free copy of the page at url."""
-    key = f"page-preview:v1:{url}"
+    key = f"page-preview:v2:{url}"
     cached = cache.get(key)
     if cached is not None:
         return cached
-    html = clean_html(_fetch(url), url)
+    html = clean_html(read_page(url), url)
     cache.set(key, html, PREVIEW_TTL)
     return html
 

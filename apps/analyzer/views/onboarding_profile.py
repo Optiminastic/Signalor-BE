@@ -11,9 +11,23 @@ from core.auth.identity import resolve_request_email
 from core.permissions.throttling import ExpensiveThrottle
 
 from ..access import writable_org_ids
-from ..services.onboarding_profile import draft_profile
+from ..services.onboarding_profile import draft_profile, suggest_competitors
 
 NOT_FOUND = {"error": "Brand not found for this account."}
+
+
+def _writable_org(request):
+    """(org, None) for a brand the caller may change, else (None, error response)."""
+    email, err = resolve_request_email(request)
+    if err:
+        return None, err
+    org_id = str(request.data.get("org_id") or "")
+    if not org_id.isdigit() or int(org_id) not in writable_org_ids(email):
+        return None, Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+    org = Organization.objects.filter(pk=int(org_id)).first()
+    if org is None or not org.url:
+        return None, Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
+    return org, None
 
 
 class OnboardingBrandProfileView(APIView):
@@ -28,16 +42,29 @@ class OnboardingBrandProfileView(APIView):
     throttle_classes = [ExpensiveThrottle]
 
     def post(self, request) -> Response:
-        email, err = resolve_request_email(request)
+        org, err = _writable_org(request)
         if err:
             return err
-        org_id = str(request.data.get("org_id") or "")
-        if not org_id.isdigit() or int(org_id) not in writable_org_ids(email):
-            return Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
-        org = Organization.objects.filter(pk=int(org_id)).first()
-        if org is None or not org.url:
-            return Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
         profile = draft_profile(org, brand=org.name, url=org.url)
         return Response(
             {"slug": org.slug, "profile": BrandProfileSerializer(profile).data if profile else None}
         )
+
+
+class OnboardingCompetitorsView(APIView):
+    """Direct competitors for the brand in a market, suggested again when the owner picks one.
+
+    Body: ``{"org_id": <id>, "market": "United States"}``. Same access rule as the profile
+    draft. Returns ``{"competitors": [{name, url}]}`` (empty when the model fails).
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request) -> Response:
+        org, err = _writable_org(request)
+        if err:
+            return err
+        market = str(request.data.get("market") or "")[:60]
+        about = str(request.data.get("about") or "")[:600]
+        return Response({"competitors": suggest_competitors(org.name, org.url, about=about, market=market)})

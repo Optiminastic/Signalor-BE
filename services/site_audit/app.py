@@ -133,6 +133,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, NOT_FOUND)
         return self._send(200, json.dumps(snapshot(job)).encode())
 
+    def _render(self) -> None:
+        """POST /api/render {url} -> {"html", "url"}: the page after its scripts ran (Page Enhancer).
+        403 {"error": "blocked"} when bot protection turned the browser away."""
+        import renderer  # Playwright loads only in the service, not in unit tests
+
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+        except ValueError:
+            return self._send(400, b'{"error":"invalid JSON"}')
+        url = (body.get("url") or "").strip() if isinstance(body, dict) else ""
+        if not url.startswith(("http://", "https://")) or "." not in (urlparse(url).hostname or ""):
+            return self._send(400, b'{"error":"send a full page URL"}')
+        try:
+            html, final = page_renderer().render(url)
+        except renderer.RenderBlocked:
+            return self._send(403, b'{"error":"blocked"}')
+        except renderer.RenderError as exc:
+            return self._send(502, json.dumps({"error": str(exc)}).encode())
+        return self._send(200, json.dumps({"html": html, "url": final}).encode())
+
     def _page_html(self) -> None:
         """POST /api/page-html {url} -> {"html": ...}: one page's content, for the Page Enhancer."""
         try:
@@ -149,12 +169,14 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(200, json.dumps({"html": html}).encode())
 
     def do_POST(self) -> None:
-        if self.path not in ("/api/start", "/api/page-html"):
+        if self.path not in ("/api/start", "/api/page-html", "/api/render"):
             return self._send(404, NOT_FOUND)
         if not self._authorized():
             return self._send(401, UNAUTHORIZED)
         if self.path == "/api/page-html":
             return self._page_html()
+        if self.path == "/api/render":
+            return self._render()
         if MAX_RUNNING and running_count() >= MAX_RUNNING:
             self.send_response(429)
             self.send_header("Retry-After", str(RETRY_AFTER_SEC))
@@ -179,11 +201,39 @@ class Handler(BaseHTTPRequestHandler):
             "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][:12],
             # The brand's previous job, for the changes columns; a job id or nothing.
             "previous_job": previous_job_id(body.get("previous_job")),
+            # What the owner set for the brand: its market and the competitors to measure.
+            "market": str(body.get("market") or "")[:60],
+            "competitors": clean_rivals(body.get("competitors")),
         }
         self._send(200, json.dumps({"id": start(url, selected, opts)}).encode())
 
     def log_message(self, *args) -> None:
         pass
+
+
+def clean_rivals(raw: object) -> list[dict]:
+    """[{name, domain}] from the request, at most 10, names required."""
+    out = []
+    for row in raw if isinstance(raw, list) else []:
+        if isinstance(row, dict) and isinstance(row.get("name"), str) and row["name"].strip():
+            domain = row.get("domain") if isinstance(row.get("domain"), str) else ""
+            out.append({"name": row["name"].strip()[:120], "domain": domain.strip().lower()[:120]})
+    return out[:10]
+
+
+_RENDERER = None
+_RENDERER_LOCK = threading.Lock()
+
+
+def page_renderer():
+    """The one shared browser front; one page at a time while an audit runs."""
+    import renderer
+
+    global _RENDERER
+    with _RENDERER_LOCK:
+        if _RENDERER is None:
+            _RENDERER = renderer.Renderer(busy=lambda: running_count() > 0)
+        return _RENDERER
 
 
 def previous_job_id(value: object) -> str:

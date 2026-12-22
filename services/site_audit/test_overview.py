@@ -49,20 +49,19 @@ def test_brand_key_merges_spellings():
     assert overview.brand_key("Peec AI") == "peec"
 
 
-def test_answers_include_one_google_row_per_prompt():
+def test_google_search_results_are_not_answers():
     rows = overview.answers(PROMPTS)
-    assert len(rows) == 6
-    google = [r for r in rows if r["engine"] == "Google"]
-    assert [g["position"] for g in google] == [4, None]
+    assert all(r["engine"] != "Google" for r in rows)
+    assert "Google" not in overview.engines(PROMPTS)
 
 
 def test_kpis_follow_signalor_formulas():
     rows = overview.answers(PROMPTS)
     rivals = overview.competitors(PROMPTS, rows)
     k = overview.kpis(PROMPTS, rows, rivals)
-    assert k["ai_visibility"] == round(100 * 2 / 6, 1)  # ChatGPT #2 and Google #4 of 6 answers
-    # 2 naming answers; competitor mentions: Otterly x2, Profound x2
-    assert k["share_of_voice"] == round(100 * 2 / (2 + 4), 1)
+    assert k["ai_visibility"] == 25.0  # ChatGPT #2 of 4 AI answers (Google search rows never count)
+    # 1 naming answer; competitor mentions: Otterly x2, Profound x2
+    assert k["share_of_voice"] == round(100 * 1 / (1 + 4), 1)
     # 1 answer cites signalor.ai, out of 4 citations in total
     assert k["citation_share"] == 25.0
     assert k["sentiment"] is None
@@ -175,9 +174,9 @@ def test_score_applies_ai_visibility_cap():
         "siteone": {"overall": 10},
         "codoseo": {"report": {"health_score": 100}, "pages": []},
     }
-    s = overview.signalor_score(job, PROMPTS)  # brand named in 1 of 4 AI answers, Google 1 of 2
+    s = overview.signalor_score(job, PROMPTS)  # brand named in 1 of 4 AI answers
     p = {x["key"]: x["score"] for x in s["pillars"]}
-    assert p["entity"] == 25 and p["ai_visibility"] == 25  # both over 20: no cap
+    assert p["entity"] == 0 and p["ai_visibility"] == 25  # entity from the site's signals only
     s0 = overview.signalor_score(job, {**PROMPTS, "prompts": [PROMPTS["prompts"][1]]})
     assert s0["score"] <= 50 and s0["caps"]
 
@@ -253,3 +252,18 @@ def test_engine_without_a_mention_has_no_rank():
     assert engines["Claude"]["visibility"] == 0
     assert engines["Claude"]["rank"] is None  # not "#1" because nobody beat 0%
     assert engines["ChatGPT"]["rank"] is not None
+
+
+def test_owner_competitors_replace_the_ones_ai_named():
+    given = {**PROMPTS, "rivals_given": [{"name": "Profound", "domain": "tryprofound.com"}]}
+    rows = overview.answers(given)
+    rivals = overview.competitors(given, rows)
+    assert [r["name"] for r in rivals] == ["Profound"]
+    board = overview.leaderboard(given, rows, rivals, None)
+    assert [p["name"] for p in board if not p["is_you"]] == ["Profound"]
+
+
+def test_owner_competitors_never_include_the_brand():
+    given = {**PROMPTS, "rivals_given": [{"name": "Signalor", "domain": "signalor.ai"}]}
+    rows = overview.answers(given)
+    assert overview.competitors(given, rows) != []  # falls back to the brands AI named

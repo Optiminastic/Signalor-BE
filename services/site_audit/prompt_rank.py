@@ -6,7 +6,7 @@
 3. Each prompt is asked to the answer engines (web search on). A second cheap
    call lists the brands each answer recommends, in order, so we know the site's
    position. Cited URLs show whether the site itself was a source.
-4. Each fan-out search is checked on Google (Serper) for the site's position.
+4. (Removed) Fan-out searches are no longer checked on Google: only AI answers count.
 
 Local only (127.0.0.1). Keys come from the environment (see start.ps1), never from files here.
 """
@@ -192,6 +192,26 @@ def clean_prompts(raw: object) -> list[str]:
     return out[:MAX_PROMPTS]
 
 
+def _market_line(market: str) -> str:
+    """Tells the model the market the owner chose (it then stops guessing one)."""
+    if not market:
+        return ""
+    return (
+        f"The brand's market is {market}: use that as its main market and write for buyers there "
+        "(their place names, currency and spelling where it matters).\n"
+    )
+
+
+def clean_rivals(raw: object) -> list[dict]:
+    """The owner's competitors [{name, domain}], at most 10."""
+    out = []
+    for row in raw if isinstance(raw, list) else []:
+        if isinstance(row, dict) and isinstance(row.get("name"), str) and row["name"].strip():
+            domain = row.get("domain") if isinstance(row.get("domain"), str) else ""
+            out.append({"name": row["name"].strip()[:120], "domain": domain.strip().lower()[:120]})
+    return out[:10]
+
+
 def _given_instruction(site: dict, given: list[str]) -> str:
     return (
         "You help measure how visible a business is in AI answers. From the website below, work out the "
@@ -219,8 +239,11 @@ def _keep_given(out: dict, given: list[str]) -> dict:
     return out
 
 
-def write_prompts(site: dict, count: int, ledger: Ledger, given: list[str] | None = None) -> dict:
-    """Brand, category, market and the buyer prompts: the user's own when ``given``, else written."""
+def write_prompts(
+    site: dict, count: int, ledger: Ledger, given: list[str] | None = None, market: str = ""
+) -> dict:
+    """Brand, category, market and the buyer prompts: the user's own when ``given``, else written
+    (for ``market`` when the owner chose one)."""
     if given:
         data, _ = _openrouter(
             WORKER_MODEL,
@@ -234,6 +257,7 @@ def write_prompts(site: dict, count: int, ledger: Ledger, given: list[str] | Non
     instruction = (
         "You help measure how visible a business is in AI answers. From the website below, work out the "
         "brand name, what it sells, its category and its main market (country). Then write "
+        f"{_market_line(market)}"
         f"{count} different questions a real buyer would ask ChatGPT when looking for this kind of product "
         "or service. Do NOT name the brand in the questions. Mix intents: best/top lists, comparisons, "
         "budget, use cases, local where relevant. For each question, list the "
@@ -353,13 +377,16 @@ def run_job(job: dict, url: str, count: int, engines: list[str], given: list[str
         site = read_site(url)
         domain = _host(site["url"])
         job["step"] = "Writing buyer prompts and fan-out searches"
-        plan = write_prompts(site, count, ledger, given)
+        chosen = job.get("market_given") or ""
+        plan = write_prompts(site, count, ledger, given, chosen)
         brand = plan.get("brand") or domain
-        job.update(brand=brand, domain=domain, category=plan.get("category"), market=plan.get("market"))
+        market = chosen or plan.get("market")
+        job.update(brand=brand, domain=domain, category=plan.get("category"), market=market)
         job["prompts"] = [{**p, "answers": {}, "google": []} for p in plan["prompts"]]
-        total = len(job["prompts"]) * (len(engines) + FANOUT_PER_PROMPT)
+        # AI answers only: Google search results are not AI answers, so no Serper searches run.
+        total = len(job["prompts"]) * len(engines)
         job["total"], job["done"] = total, 0
-        job["step"] = "Asking the AI engines and checking Google"
+        job["step"] = "Asking the AI engines"
 
         def answer_task(index: int, p: dict, engine: str) -> None:
             try:
@@ -378,19 +405,10 @@ def run_job(job: dict, url: str, count: int, engines: list[str], given: list[str
                 p["answers"][engine] = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
             job["done"] += 1
 
-        def google_task(index: int, p: dict, query: str) -> None:
-            try:
-                p["google"].append(google_position(query, domain, plan.get("market", ""), ledger, index))
-            except Exception as exc:  # noqa: BLE001
-                p["google"].append({"query": query, "error": f"{type(exc).__name__}"})
-            job["done"] += 1
-
         with ThreadPoolExecutor(PARALLEL) as pool:
             for index, p in enumerate(job["prompts"]):
                 for engine in engines:
                     pool.submit(answer_task, index, p, engine)
-                for query in p.get("fanout", [])[:FANOUT_PER_PROMPT]:
-                    pool.submit(google_task, index, p, query)
         job["summary"] = summarize(job, engines)
         job["costs"] = cost_breakdown(ledger.rows, len(job["prompts"]))
         job["step"], job["status"] = "Done", "done"
@@ -505,6 +523,8 @@ class Handler(BaseHTTPRequestHandler):
             "done": 0,
             "total": 0,
             "engines": engines,
+            "market_given": str(body.get("market") or "")[:60],
+            "rivals_given": clean_rivals(body.get("competitors")),
         }
         given = clean_prompts(body.get("custom_prompts"))
         threading.Thread(target=run_job, args=(JOBS[job_id], url, count, engines, given), daemon=True).start()

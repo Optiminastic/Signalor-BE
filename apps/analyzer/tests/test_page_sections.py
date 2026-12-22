@@ -18,7 +18,7 @@ from apps.analyzer.services.page_section_audit import (
     parse_segments,
 )
 from apps.analyzer.services.page_sections import CARDS, FAQ, GRID, LIST, PROSE, parse_sections
-from apps.analyzer.site_audit.client import SiteAuditError
+from apps.analyzer.site_audit.client import SiteAuditBlocked, SiteAuditError
 from apps.growth_agent.services.execution.safety import SafetyVerdict
 from apps.organizations.models import Organization
 
@@ -222,6 +222,41 @@ class PageHtmlSourceTests(TestCase):
         ):
             page_section_audit.page_html(self.run, "https://bandra.example/")
         public.assert_called_once()
+
+
+class RenderedScanTests(TestCase):
+    """With the Site Audit service set up, the scan reads the page in its headless Chromium."""
+
+    def setUp(self):
+        self.org = Organization.objects.create(
+            name="Bandra House", url="https://bandra.example/", owner_email=OWNER
+        )
+        self.run = AnalysisRun.objects.create(
+            organization=self.org, url="https://bandra.example/", email=OWNER, status="complete"
+        )
+
+    def read(self, client):
+        with (
+            mock.patch(f"{SVC}.renderer_configured", return_value=True),
+            mock.patch(f"{SVC}.resolve_store_integration_for_run", return_value=None),
+            mock.patch("apps.analyzer.services.page_enhancer._fetch_html") as public,
+            mock.patch(f"{SVC}.SiteAuditClient.from_settings", return_value=client),
+        ):
+            return page_section_audit.page_html(self.run, "https://bandra.example/"), public
+
+    def test_reads_the_rendered_page_not_the_plain_fetch(self):
+        client = mock.Mock()
+        client.render.return_value = PAGE
+        html, public = self.read(client)
+        self.assertEqual(html, PAGE)
+        public.assert_not_called()
+
+    def test_bot_protection_keeps_the_allow_signalorbot_message(self):
+        client = mock.Mock()
+        client.render.side_effect = SiteAuditBlocked("https://bandra.example/")
+        with self.assertRaises(page_enhancer.PageEnhancerError) as ctx:
+            self.read(client)
+        self.assertEqual(str(ctx.exception), page_enhancer.BLOCKED_MESSAGE)
 
 
 class BlockedPageTests(SimpleTestCase):

@@ -185,3 +185,34 @@ class PreviousScanTests(TestCase):
         self.assertEqual(saved["score"], 30)
         self.assertEqual(saved["previous"]["score"], 20)
         self.assertNotIn("previous", saved["previous"])
+
+
+@override_settings(SITE_AUDIT_URL="http://site-audit:8040", SITE_AUDIT_TOKEN="t")
+class RenderedReadTests(SimpleTestCase):
+    """With the Site Audit service set up, pages are read in its headless Chromium."""
+
+    def _post(self, status, body):
+        resp = mock.Mock(status_code=status)
+        resp.json.return_value = body
+        return mock.patch("apps.analyzer.site_audit.client.requests.post", return_value=resp)
+
+    def test_preview_uses_the_rendered_page(self):
+        with (
+            self._post(200, {"html": "<html><body>Rendered</body></html>"}) as post,
+            mock.patch.object(page_preview, "_fetch") as fetch,
+        ):
+            self.assertIn("Rendered", page_preview.read_page("https://acme.example/"))
+        self.assertTrue(post.call_args.args[0].endswith("/api/render"))
+        fetch.assert_not_called()
+
+    def test_bot_protection_asks_the_owner_to_allow_us(self):
+        with self._post(403, {"error": "blocked"}):
+            with self.assertRaises(page_preview.PreviewError) as err:
+                page_preview.read_page("https://acme.example/")
+        self.assertIn("SignalorBot", str(err.exception))
+
+    def test_a_failed_render_says_why(self):
+        with self._post(502, {"error": "The page rendered empty."}):
+            with self.assertRaises(page_preview.PreviewError) as err:
+                page_preview.read_page("https://acme.example/")
+        self.assertEqual(str(err.exception), "The page rendered empty.")

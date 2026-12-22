@@ -4,3 +4,4 @@
 requests==2.32.5
 beautifulsoup4==4.13.5
 geo-optimizer-skill==4.31.2
+playwright==1.52.0

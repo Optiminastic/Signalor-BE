@@ -67,12 +67,14 @@ class SourceTests(SimpleTestCase):
 class DraftTests(TestCase):
     def setUp(self):
         self.org = Organization.objects.create(name="LTM", owner_email=OWNER, url="https://ltm.com")
+        self.suggested = []
 
     def _draft(self, draft=DRAFT, pages=SOURCES[:1], search=SOURCES[1:]):
         with (
             mock.patch(f"{SVC}.read_site", return_value=pages),
             mock.patch(f"{SVC}.search_results", return_value=search),
             mock.patch(f"{SVC}._ask", return_value=draft) as ask,
+            mock.patch(f"{SVC}.suggest_competitors", return_value=self.suggested),
         ):
             return op.draft_profile(self.org, brand="LTM", url="https://ltm.com"), ask
 
@@ -83,6 +85,14 @@ class DraftTests(TestCase):
         self.assertEqual(profile.identity["url"], "https://ltm.com")
         self.assertEqual(profile.canonical_facts["products"], ["Cloud migration", "Managed services"])
         self.assertEqual(profile.sources["onboarding"], ["https://ltm.com", "https://g.co/1"])
+
+    def test_suggested_competitors_top_up_the_grounded_ones(self):
+        self.suggested = [
+            {"name": "Infosys", "url": "https://infosys.com"},
+            {"name": "Wipro", "url": "https://wipro.com"},
+        ]
+        profile, _ = self._draft()
+        self.assertEqual([c["name"] for c in profile.competitors], ["Accenture", "Infosys", "Wipro"])
 
     def test_never_overwrites_an_approved_profile(self):
         BrandProfile.objects.create(
@@ -118,6 +128,7 @@ class EndpointTests(TestCase):
             mock.patch(f"{SVC}.read_site", return_value=SOURCES[:1]),
             mock.patch(f"{SVC}.search_results", return_value=[]),
             mock.patch(f"{SVC}._ask", return_value=DRAFT),
+            mock.patch(f"{SVC}.suggest_competitors", return_value=[]),
         ):
             return APIClient().post(
                 "/api/analyzer/onboarding/brand-profile/", {"org_id": self.org.id}, format="json"
@@ -132,6 +143,32 @@ class EndpointTests(TestCase):
     def test_another_account_gets_404_and_nothing_is_saved(self):
         self.assertEqual(self._post(OTHER).status_code, 404)
         self.assertFalse(BrandProfile.objects.exists())
+
+
+class CompetitorsEndpointTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="LTM", owner_email=OWNER, url="https://ltm.com")
+
+    def _post(self, email):
+        rows = [{"name": "Rival", "url": "https://rival.com"}]
+        with _as(email), mock.patch(VIEW_SUGGEST, return_value=rows) as suggest:
+            body = {"org_id": self.org.id, "market": "United States"}
+            resp = APIClient().post("/api/analyzer/onboarding/competitors/", body, format="json")
+        return resp, suggest
+
+    def test_owner_gets_competitors_for_the_market(self):
+        resp, suggest = self._post(OWNER)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["competitors"][0]["name"], "Rival")
+        self.assertEqual(suggest.call_args.kwargs["market"], "United States")
+
+    def test_another_account_gets_404(self):
+        resp, suggest = self._post("someone@else.example")
+        self.assertEqual(resp.status_code, 404)
+        suggest.assert_not_called()
+
+
+VIEW_SUGGEST = "apps.analyzer.views.onboarding_profile.suggest_competitors"
 
 
 class PromptGroundingTests(TestCase):
@@ -162,3 +199,22 @@ class PromptGroundingTests(TestCase):
     def test_unreviewed_or_other_accounts_profiles_are_not_used(self):
         self.assertEqual(self._context(OWNER, BrandProfile.Status.PENDING), {})
         self.assertEqual(self._context(OTHER, BrandProfile.Status.APPROVED), {})
+
+
+class SuggestTests(SimpleTestCase):
+    def test_suggestions_for_a_market_skip_the_brand_and_repeats(self):
+        out = op._Suggested(
+            competitors=[
+                op._Competitor(name="Rival", url="rival.com"),
+                op._Competitor(name="rival", url="rival.com"),
+                op._Competitor(name="LTM", url="https://www.ltm.com"),
+            ]
+        )
+        with mock.patch("core.llm.structured.ask_structured", return_value=out) as ask:
+            rows = op.suggest_competitors("LTM", "https://ltm.com", market="United States")
+        self.assertEqual(rows, [{"name": "Rival", "url": "https://rival.com"}])
+        self.assertIn("United States", ask.call_args.args[0])
+
+    def test_a_failed_model_suggests_nothing(self):
+        with mock.patch("core.llm.structured.ask_structured", return_value=None):
+            self.assertEqual(op.suggest_competitors("LTM", "https://ltm.com"), [])

@@ -18,7 +18,7 @@ import re
 from collections import Counter, defaultdict
 from urllib.parse import urlparse
 
-GOOGLE = "Google"  # signalor.ai counts Google's top 10 as one more engine
+GOOGLE = "Google"  # older jobs stored Google search rows; they never count as an engine
 TOP_COMPETITORS = 5  # players shown next to the brand (signalor: TREND_COMPETITORS + leaderboard)
 STABLE_WITHIN = 0.5  # citation share moved less than this many points = stable
 TOP_SOURCES = 8
@@ -57,11 +57,8 @@ def brand_key(name: str) -> str:
 
 
 def answers(prompts: dict) -> list[dict]:
-    """Every answer as one flat row: one per prompt and engine, plus Google per prompt.
-
-    Google's answer names the brand when any of the prompt's searches has the site in
-    the top 10; its position is the best of them.
-    """
+    """Every AI answer as one flat row, one per prompt and engine. Google search results
+    (older jobs' `p["google"]`) are not AI answers and are left out."""
     rows = []
     for i, p in enumerate(prompts.get("prompts") or []):
         for engine, a in (p.get("answers") or {}).items():
@@ -76,28 +73,11 @@ def answers(prompts: dict) -> list[dict]:
                     "cited": bool(a.get("cited")),
                 }
             )
-        searches = p.get("google") or []
-        if searches:
-            hits = [g["position"] for g in searches if g.get("position")]
-            rows.append(
-                {
-                    "prompt": i,
-                    "engine": GOOGLE,
-                    "position": min(hits) if hits else None,
-                    "brands": [],
-                    "domains": {},
-                    "sources": [],
-                    "cited": bool(hits),
-                }
-            )
     return rows
 
 
 def engines(prompts: dict) -> list[str]:
-    names = list(prompts.get("engines") or [])
-    if any(p.get("google") for p in prompts.get("prompts") or []):
-        names.append(GOOGLE)
-    return names
+    return list(prompts.get("engines") or [])
 
 
 def _own_keys(prompts: dict) -> set[str]:
@@ -113,8 +93,12 @@ def is_own_site(site: str, domain: str) -> bool:
 
 
 def competitors(prompts: dict, rows: list[dict]) -> list[dict]:
-    """The brands AI names most, other than the brand itself (by name or by site), with
+    """The owner's competitors when they set some (onboarding or the Competitors page),
+    else the brands AI names most, other than the brand itself (by name or by site), with
     the spelling and domain used most."""
+    given = _given_rivals(prompts)
+    if given:
+        return given
     own = _own_keys(prompts)
     domain = prompts.get("domain") or ""
     counts: Counter[str] = Counter()
@@ -137,6 +121,17 @@ def competitors(prompts: dict, rows: list[dict]) -> list[dict]:
         for k, _ in counts.most_common()
     )
     return [c for c in rivals if not is_own_site(c["domain"], domain)][:TOP_COMPETITORS]
+
+
+def _given_rivals(prompts: dict) -> list[dict]:
+    own = _own_keys(prompts)
+    domain = prompts.get("domain") or ""
+    out = []
+    for r in prompts.get("rivals_given") or []:
+        key = brand_key(r.get("name") or "")
+        if key and key not in own and not is_own_site(r.get("domain") or "", domain):
+            out.append({"key": key, "name": r["name"], "domain": r.get("domain") or ""})
+    return out
 
 
 def _cited_site(key: str, cited: Counter[str]) -> str:
@@ -426,7 +421,6 @@ def pillars(job: dict, prompts: dict | None) -> dict[str, float | None]:
     siteone = (job.get("siteone") or {}).get("overall")
     rows = answers(prompts) if prompts else []
     llm = [r for r in rows if r["engine"] != GOOGLE]
-    google = [r for r in rows if r["engine"] == GOOGLE]
     return {
         "content": _mean([_part_pct(parts, maxes, ("content", "meta")), content_ok]),
         "schema": _part_pct(parts, maxes, ("schema",)),
@@ -439,9 +433,7 @@ def pillars(job: dict, prompts: dict | None) -> dict[str, float | None]:
                 _part_pct(parts, maxes, ("robots", "llms", "signals", "ai_discovery")),
             ]
         ),
-        "entity": _mean(
-            [_part_pct(parts, maxes, ("brand_entity",)), _visibility(google, True, "") if google else None]
-        ),
+        "entity": _part_pct(parts, maxes, ("brand_entity",)),
         "ai_visibility": _visibility(llm, True, "") if llm else None,
     }
 

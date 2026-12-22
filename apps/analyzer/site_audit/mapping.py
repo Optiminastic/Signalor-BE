@@ -476,7 +476,6 @@ def competitors(job: dict) -> list[dict]:
 
 # Prompt Rank intent -> PromptTrack.SearchIntent. Buyer prompts never name the brand.
 TRANSACTIONAL_INTENT_WORDS = ("best", "top", "compar", "budget", "price", "cost", "local", "vs")
-GOOGLE_ENGINE = "google"
 
 
 def _intent(raw: str) -> str:
@@ -484,25 +483,9 @@ def _intent(raw: str) -> str:
     return "transactional" if any(w in low for w in TRANSACTIONAL_INTENT_WORDS) else "informational"
 
 
-def _google_answer(searches: list[dict]) -> dict | None:
-    """Google as one more engine: names the brand when a fan-out search has the site in the top 10."""
-    if not searches:
-        return None
-    hits = [g["position"] for g in searches if g.get("position")]
-    lines = [
-        f"{g.get('query', '')}: {'#' + str(g['position']) if g.get('position') else 'not in top 10'}"
-        for g in searches
-    ]
-    return {
-        "engine": GOOGLE_ENGINE,
-        "text": "\n".join(lines),
-        "position": min(hits) if hits else None,
-        "sources": [],
-    }
-
-
 def prompt_answers(job: dict) -> list[dict]:
-    """Every Prompt Rank prompt with each engine's answer, ready for PromptTrack / PromptResult rows."""
+    """Every Prompt Rank prompt with each AI engine's answer, ready for PromptTrack / PromptResult
+    rows. Google search results (`p["google"]`) are not AI answers and are not stored."""
     result = (job.get("prompts") or {}).get("result") or {}
     out = []
     for p in result.get("prompts") or []:
@@ -516,9 +499,6 @@ def prompt_answers(job: dict) -> list[dict]:
             for engine, a in (p.get("answers") or {}).items()
             if not a.get("error")
         ]
-        google = _google_answer(p.get("google") or [])
-        if google:
-            answers.append(google)
         if p.get("prompt") and answers:
             out.append({"prompt": p["prompt"], "intent": _intent(p.get("intent", "")), "answers": answers})
     return out
