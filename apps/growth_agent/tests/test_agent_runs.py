@@ -367,7 +367,7 @@ class RunsApiTests(RunsTestCase):
 
     def test_routines_can_be_switched_off_and_moved(self):
         listed = self.signed("GET", self.path("routines"), PRO_EMAIL)
-        self.assertEqual([r["key"] for r in listed.data["routines"]], [routines.WEEKLY_CONTENT_REVIEW])
+        self.assertEqual([r["key"] for r in listed.data["routines"]], list(routines.CATALOGUE))
         changed = self.send(
             "PATCH",
             self.path("routines", routines.WEEKLY_CONTENT_REVIEW),

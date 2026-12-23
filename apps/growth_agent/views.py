@@ -43,6 +43,7 @@ from .serializers import (
 )
 from .services import activity, autopilot, onboarding, programs
 from .services.chat import conversation
+from .services.context.page import PageContext
 from .services.execution import on_demand
 from .services.onboarding import Outcome
 from .services.outreach import connect as gmail_connect
@@ -303,7 +304,11 @@ class ConversationListView(GrowthBaseView):
 
 
 def _turn_options(data: dict) -> dict:
-    return {"think": bool(data.get("think")), "search": bool(data.get("search"))}
+    options = {"think": bool(data.get("think")), "search": bool(data.get("search"))}
+    origin = PageContext.from_request(str(data.get("page") or ""), data.get("item"))
+    if origin.area:
+        options.update(about=origin.area, item=origin.item)
+    return options
 
 
 class ArticleConversationView(GrowthBaseView):

@@ -277,6 +277,10 @@ class AgentConversation(models.Model):
     title = models.CharField(max_length=CONVERSATION_TITLE_CHARS, blank=True, default="")
     # The Content Studio article this chat edits ("Edit with Agent"); checked against the brand on use.
     article_id = models.PositiveIntegerField(null=True, blank=True)
+    # A running summary of the messages too old to send to the model in full, and the id of
+    # the last message it covers (see ``services/chat/history.py``).
+    summary = models.TextField(blank=True, default="")
+    summary_through_id = models.PositiveBigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1082,6 +1086,7 @@ class ReplyGeneration(models.Model):
 
 
 # Agent runs live in their own module (this one is already large); importing it registers the models.
+from .models_memory import AgentMemory  # noqa: E402, F401
 from .models_runs import AgentRoutine, AgentRun, AgentRunStep  # noqa: E402, F401
 
 

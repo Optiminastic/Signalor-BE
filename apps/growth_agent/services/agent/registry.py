@@ -15,7 +15,7 @@ from dataclasses import dataclass, replace
 
 from ...models import CHANNELS, GrowthProgram
 from ..chat import article_tools, insight_tools, read_tools, status_tools, write_tools
-from . import app_tools, outreach_tools, plan_tools, stats, web_tools
+from . import app_tools, dashboard_tools, memory_tools, outreach_tools, plan_tools, stats, web_tools
 from .results import Failure, ToolKind, ToolResult, nearest
 
 logger = logging.getLogger("apps")
@@ -99,6 +99,13 @@ TOOLS: tuple[Tool, ...] = (
         ),
         parameters=_NO_ARGS,
         handler=status_tools.get_overview,
+    ),
+    Tool(
+        name="read_dashboard",
+        kind=ToolKind.READ,
+        description=dashboard_tools.READ_DASHBOARD_DESCRIPTION,
+        parameters=dashboard_tools.READ_DASHBOARD_PARAMETERS,
+        handler=dashboard_tools.read_dashboard,
     ),
     Tool(
         name="get_approvals",
@@ -383,6 +390,20 @@ TOOLS: tuple[Tool, ...] = (
         description=plan_tools.ADD_TASK_DESCRIPTION,
         parameters=plan_tools.ADD_TASK_PARAMETERS,
         handler=plan_tools.add_calendar_task,
+    ),
+    Tool(
+        name="remember",
+        kind=ToolKind.MEMORY,
+        description=memory_tools.REMEMBER_DESCRIPTION,
+        parameters=memory_tools.REMEMBER_PARAMETERS,
+        handler=memory_tools.remember,
+    ),
+    Tool(
+        name="forget",
+        kind=ToolKind.MEMORY,
+        description=memory_tools.FORGET_DESCRIPTION,
+        parameters=memory_tools.FORGET_PARAMETERS,
+        handler=memory_tools.forget,
     ),
 )
 

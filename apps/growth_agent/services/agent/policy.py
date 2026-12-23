@@ -45,6 +45,10 @@ ROUTINE = Policy(
 )
 
 
+# A run that only reports: it reads and summarises, and can change nothing.
+BRIEF = Policy("brief", frozenset({ToolKind.READ}))
+
+
 @dataclass(frozen=True)
 class Decision:
     tool: Tool | None

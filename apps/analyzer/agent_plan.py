@@ -184,6 +184,21 @@ def actions_ready(run) -> bool:
     return not PipelineJob.objects.filter(analysis_run=run, kind="actions").exists()
 
 
+def ranked_open_actions(run) -> list[UserAction]:
+    """The run's open tasks in the order the Actions page shows them. Reads only."""
+    actions = list(
+        UserAction.objects.filter(analysis_run=run, status__in=_OPEN_STATUSES).select_related(
+            "recommendation"
+        )
+    )
+    actions.sort(key=_sort_key)
+    return actions
+
+
+def done_action_count(run) -> int:
+    return UserAction.objects.filter(analysis_run=run, status__in=_DONE_STATUSES).count()
+
+
 def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     """Assemble the full plan payload for ``run``.
 
@@ -193,13 +208,8 @@ def build_agent_plan(run, owner_email: str, *, today: date) -> dict:
     if not UserAction.objects.filter(analysis_run=run).exists():
         materialize_run_actions(run, owner_email)
 
-    open_actions = list(
-        UserAction.objects.filter(analysis_run=run, status__in=_OPEN_STATUSES).select_related(
-            "recommendation"
-        )
-    )
-    open_actions.sort(key=_sort_key)
-    done_count = UserAction.objects.filter(analysis_run=run, status__in=_DONE_STATUSES).count()
+    open_actions = ranked_open_actions(run)
+    done_count = done_action_count(run)
 
     # Show the full ranked backlog grouped by display bucket (not just the top N):
     # the Growth Agent is the brand's whole task list for the run, ranked, with the

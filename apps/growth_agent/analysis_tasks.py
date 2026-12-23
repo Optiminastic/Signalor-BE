@@ -79,29 +79,37 @@ def run_growth_task(task_id: int) -> None:
         close_old_connections()
 
 
-def _chat(reply_id: int, think: bool = False, search: bool = False) -> None:
+def _chat(
+    reply_id: int, think: bool = False, search: bool = False, about: str = "", item: int | None = None
+) -> None:
     from django.db import close_old_connections
 
     from .services.chat.agent import TurnOptions, run_turn
+    from .services.context.page import PageContext
 
     close_old_connections()
     try:
-        run_turn(reply_id, TurnOptions(think=think, search=search))
+        run_turn(reply_id, TurnOptions(think=think, search=search, page=PageContext(area=about, item=item)))
     finally:
         close_old_connections()
 
 
 @analysis_app.task(name="growth_agent.run_chat_turn")
-def run_chat_turn_task(reply_id: int, think: bool = False, search: bool = False) -> None:
+def run_chat_turn_task(
+    reply_id: int, think: bool = False, search: bool = False, about: str = "", item: int | None = None
+) -> None:
     # The options default to off, so turns queued before they existed still run.
-    _chat(reply_id, think, search)
+    _chat(reply_id, think, search, about, item)
 
 
-def dispatch_chat_turn(reply_id: int, *, think: bool = False, search: bool = False) -> None:
+def dispatch_chat_turn(
+    reply_id: int, *, think: bool = False, search: bool = False, about: str = "", item: int | None = None
+) -> None:
+    """``about`` is a dashboard area key and ``item`` the id open on that page (see ``context.page``)."""
     if analysis_app.conf.task_always_eager:
-        threading.Thread(target=_chat, args=(reply_id, think, search), daemon=True).start()
+        threading.Thread(target=_chat, args=(reply_id, think, search, about, item), daemon=True).start()
     else:
-        run_chat_turn_task.delay(reply_id, think, search)
+        run_chat_turn_task.delay(reply_id, think, search, about, item)
 
 
 def _preview(task_id: int) -> None:

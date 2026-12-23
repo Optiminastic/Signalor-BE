@@ -236,3 +236,7 @@ class PostMessageSerializer(serializers.Serializer):
     # The composer's toggles: a stronger model ("Think") and web search ("Search").
     think = serializers.BooleanField(required=False, default=False)
     search = serializers.BooleanField(required=False, default=False)
+    # Where the chat was opened from: a dashboard page name and the id open on it.
+    # Both are hints from the browser; the view keeps them only if they match a known page.
+    page = serializers.CharField(required=False, allow_blank=True, max_length=40, default="")
+    item = serializers.IntegerField(required=False, allow_null=True, min_value=1, default=None)

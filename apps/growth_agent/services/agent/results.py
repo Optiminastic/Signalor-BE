@@ -31,6 +31,7 @@ class ToolKind(StrEnum):
     DRAFT = "draft"  # writes drafts now (model cost); each still needs the owner's approval to send
     EDIT = "edit"  # changes the owner's existing tasks (skip, restore, move)
     CONTROL = "control"  # program settings (pause, resume, targets, whole channels)
+    MEMORY = "memory"  # saves or deletes a note the owner asked the agent to keep; chat only
 
 
 class Failure(StrEnum):
@@ -52,14 +53,18 @@ class ToolResult:
     changed: tuple[int, ...] = ()
     # A short headline for the owner, e.g. "scanned 1,240 citations" (shown beside "Used 4 tools").
     stat: str = ""
+    # A display-ready card for the owner, shown under the chat reply. Never sent to the model.
+    card: dict | None = None
 
     @property
     def ok(self) -> bool:
         return self.failure is None
 
     @classmethod
-    def success(cls, data: dict, *, changed: Iterable[int] = (), stat: str = "") -> ToolResult:
-        return cls(data=data, changed=tuple(changed), stat=stat)
+    def success(
+        cls, data: dict, *, changed: Iterable[int] = (), stat: str = "", card: dict | None = None
+    ) -> ToolResult:
+        return cls(data=data, changed=tuple(changed), stat=stat, card=card)
 
     @classmethod
     def fail(cls, failure: Failure, message: str, hint: str = "") -> ToolResult:

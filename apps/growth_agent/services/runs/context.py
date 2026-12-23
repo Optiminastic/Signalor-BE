@@ -10,7 +10,9 @@ from __future__ import annotations
 from datetime import date
 
 from ...models import GrowthProgram
+from ..context import snapshot
 from ..execution.brand import brand_block, display_name
+from ..memory import store as memory_store
 from ..planning.plan import active_cycle
 from .routines import RoutineSpec
 
@@ -18,6 +20,11 @@ SYSTEM_PROMPT = """You are the Signalor Growth Agent working on your own for {br
 {plan}
 
 {brand_context}
+
+{memory}
+
+{dashboard}
+For more than the snapshot shows, call read_dashboard with that area's key.
 
 How you work:
 - Use only the tools you are given. Read before you decide; base every change on evidence a tool returned.
@@ -42,5 +49,7 @@ def messages_for(program: GrowthProgram, spec: RoutineSpec, today: date) -> list
         today=today.isoformat(),
         plan=_plan_line(program),
         brand_context=brand_block(program.organization),
+        dashboard=snapshot.text(program),
+        memory=memory_store.block(program),
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": spec.goal}]

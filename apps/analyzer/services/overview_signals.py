@@ -127,14 +127,18 @@ def _gsc_signals(snap, index_snap) -> dict[str, Any] | None:
     return out
 
 
+def analytics_signals(org) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(Google Analytics, Search Console) signals from the latest cached snapshots.
+    Each is None when that tool is not connected or has not synced yet."""
+    if not org:
+        return None, None
+    gsc_snap, gsc_index = _latest_gsc(org)
+    return _ga_signals(_latest_ga(org)), _gsc_signals(gsc_snap, gsc_index)
+
+
 def build_overview_signals(run: AnalysisRun) -> dict[str, Any]:
     """Compact, LLM-ready signal bundle for one run. GA/GSC are None when absent."""
-    org = run.organization
-    ga_snap = _latest_ga(org) if org else None
-    gsc_snap, gsc_index = _latest_gsc(org) if org else (None, None)
-
-    ga = _ga_signals(ga_snap)
-    gsc = _gsc_signals(gsc_snap, gsc_index)
+    ga, gsc = analytics_signals(run.organization)
 
     return {
         "brand": {

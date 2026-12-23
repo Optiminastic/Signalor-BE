@@ -1,6 +1,5 @@
 """Technical audits: sitemap, schema, rank, crawler access."""
 
-from datetime import timedelta
 
 import requests
 from django.utils import timezone
@@ -637,13 +636,7 @@ class CrawlerLogsView(APIView):
     throttle_classes = [PollingThrottle]
 
     def get(self, request, slug):
-        from collections import defaultdict
-
-        from django.db.models import Count
-        from django.db.models.functions import TruncDate
-        from django.utils import timezone
-
-        from ..crawler_bots import BOT_LABELS
+        from ..services import crawler_logs
 
         # Scoped: this response carries the org's ingest token, a write credential, so
         # a verified caller must never get another brand's (404, like every scoped run).
@@ -654,31 +647,7 @@ class CrawlerLogsView(APIView):
         if org is None:
             return Response({"detail": "Run has no organization."}, status=status.HTTP_400_BAD_REQUEST)
 
-        since = timezone.now() - timedelta(days=30)
-        qs = CrawlerHit.objects.filter(organization=org, hit_at__gte=since)
-
-        by_day: dict[str, dict[str, int]] = defaultdict(dict)
-        daily = qs.annotate(day=TruncDate("hit_at")).values("day", "bot").annotate(n=Count("id"))
-        for row in daily:
-            by_day[row["day"].isoformat()][row["bot"]] = row["n"]
-
-        bots = [
-            {"bot": r["bot"], "label": BOT_LABELS.get(r["bot"], r["bot"]), "hits": r["n"]}
-            for r in qs.values("bot").annotate(n=Count("id")).order_by("-n")
-        ]
-        pages = [
-            {"path": r["path"], "hits": r["n"]}
-            for r in qs.values("path").annotate(n=Count("id")).order_by("-n")[:10]
-        ]
-        return Response(
-            {
-                "ingest_token": crawler_ingest_token(org.id),
-                "total_hits": qs.count(),
-                "days": [{"date": d, "bots": b} for d, b in sorted(by_day.items())],
-                "bots": bots,
-                "pages": pages,
-            }
-        )
+        return Response({"ingest_token": crawler_ingest_token(org.id), **crawler_logs.activity(org)})
 
 
 class TechnicalChecksView(APIView):
