@@ -11,6 +11,8 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.http import HttpResponseRedirect
 from rest_framework import status
+from rest_framework.exceptions import PermissionDenied
+from rest_framework.permissions import SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
@@ -53,11 +55,32 @@ from .services.planning import plan as planning
 from .services.positioning import report as positioning
 from .services.tracking import tracker
 
+OWNER_ONLY_MESSAGE = "Only the brand's owner can do this."
+
 
 class GrowthBaseView(APIView):
     authentication_classes = [GrowthServiceAuthentication]
     permission_classes = [HasGrowthAgentPlan]
     throttle_classes = [GrowthAgentThrottle]
+    # Whether an admin of the owning agency may call this view's writes. Off by default,
+    # so a new endpoint is owner-only until someone decides otherwise. Reads are never
+    # affected: an admin sees everything the owner sees.
+    admin_writes = False
+
+    def initial(self, request, *args, **kwargs):
+        super().initial(request, *args, **kwargs)
+        self._refuse_admin_write(request, kwargs.get("org_slug", ""))
+
+    def _refuse_admin_write(self, request, org_slug: str) -> None:
+        """An agency admin changing something only the owner may change gets a plain 403.
+        A caller with no access at all falls through to the view's own 404."""
+        if request.method in SAFE_METHODS or self.admin_writes or not org_slug:
+            return
+        email = request.user.email
+        if programs.owns(email, org_slug):
+            return
+        if programs.get_managed_organization(email, org_slug) is not None:
+            raise PermissionDenied(OWNER_ONLY_MESSAGE)
 
 
 class MeView(GrowthBaseView):
@@ -71,7 +94,7 @@ class MeView(GrowthBaseView):
 
     def get(self, request):
         email = request.user.email
-        brands = programs.owned_organizations(email).select_related("growth_program")
+        brands = programs.managed_organizations(email).select_related("growth_program")
         return Response(
             {
                 "email": email,
@@ -82,19 +105,25 @@ class MeView(GrowthBaseView):
         )
 
 
+def _program_payload(request, program) -> dict:
+    """The program plus how the caller reaches it, so the screens show only what they may do."""
+    access = programs.access_level(request.user, program.organization)
+    return {**GrowthProgramSerializer(program).data, "access": access}
+
+
 class ProgramListCreateView(GrowthBaseView):
     def post(self, request):
         payload = CreateProgramSerializer(data=request.data)
         payload.is_valid(raise_exception=True)
         email = request.user.email
-        org = programs.get_owned_organization(email, payload.validated_data["org_slug"])
+        org = programs.get_managed_organization(email, payload.validated_data["org_slug"])
         if org is None:
             return Response({"detail": "Brand not found."}, status=status.HTTP_404_NOT_FOUND)
         program, created = programs.get_or_create_program(email, org)
         autopilot.advance_onboarding(program)  # report -> plan, with no human step
         program.refresh_from_db()
         code = status.HTTP_201_CREATED if created else status.HTTP_200_OK
-        return Response(GrowthProgramSerializer(program).data, status=code)
+        return Response(_program_payload(request, program), status=code)
 
 
 class ProgramDetailView(GrowthBaseView):
@@ -102,7 +131,7 @@ class ProgramDetailView(GrowthBaseView):
         program = programs.get_program(request.user.email, org_slug)
         if program is None:
             return Response({"detail": "Program not found."}, status=status.HTTP_404_NOT_FOUND)
-        return Response(GrowthProgramSerializer(program).data)
+        return Response(_program_payload(request, program))
 
 
 def _run_payload(run) -> dict | None:
@@ -133,7 +162,7 @@ class BrandAnalysisView(GrowthBaseView):
     """Latest analysis status for one of the caller's brands (polled by the chat)."""
 
     def get(self, request, org_slug: str):
-        org = programs.get_owned_organization(request.user.email, org_slug)
+        org = programs.get_managed_organization(request.user.email, org_slug)
         if org is None:
             return Response({"detail": "Brand not found."}, status=status.HTTP_404_NOT_FOUND)
         return Response({"analysis": _run_payload(onboarding.latest_run(org))})
@@ -192,6 +221,8 @@ class PlanView(GrowthBaseView):
 
 class TaskUpdateView(GrowthBaseView):
     """PATCH a task to skip it or restore it. Only not-yet-started tasks can change."""
+
+    admin_writes = True  # an agency admin may chat and change the plan
 
     def patch(self, request, org_slug: str, task_id: int):
         program = programs.get_program(request.user.email, org_slug)
@@ -281,6 +312,8 @@ def _program_response(request, org_slug: str):
 class ConversationListView(GrowthBaseView):
     """GET the brand's saved chats; POST a first message to start a new one."""
 
+    admin_writes = True  # an agency admin may chat and change the plan
+
     def get(self, request, org_slug: str):
         program, missing = _program_response(request, org_slug)
         if missing:
@@ -317,6 +350,8 @@ class ArticleConversationView(GrowthBaseView):
     Returns the article's latest chat, or a new one when ``fresh`` is true or none exists.
     """
 
+    admin_writes = True  # an agency admin may chat and change the plan
+
     def post(self, request, org_slug: str):
         from apps.analyzer.services import article_revise
 
@@ -338,6 +373,8 @@ class ArticleConversationView(GrowthBaseView):
 
 class ConversationChatView(GrowthBaseView):
     """GET one chat's messages; POST a message into it (the reply is filled in the background)."""
+
+    admin_writes = True  # an agency admin may chat and change the plan
 
     def _conversation(self, request, org_slug: str, public_id: str):
         program, missing = _program_response(request, org_slug)

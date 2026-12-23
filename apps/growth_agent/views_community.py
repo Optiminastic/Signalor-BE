@@ -30,7 +30,7 @@ MAX_ANGLE_CHARS = 300
 def _brand(request, org_slug: str):
     """(organization, program or None), or (None, 404 response)."""
     email = request.user.email
-    organization = programs.get_owned_organization(email, org_slug)
+    organization = programs.get_managed_organization(email, org_slug)
     if organization is None:
         return None, Response(NOT_FOUND, status=status.HTTP_404_NOT_FOUND)
     return organization, programs.get_program(email, org_slug)

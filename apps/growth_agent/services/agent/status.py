@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ...models import GrowthProgram
 from ..chat import status_tools
+from ..connectors import service as connector_service
 from . import policy
 
 NOT_SET_UP = frozenset({"not_connected", "no_property"})
@@ -37,7 +38,9 @@ def _connected(connections: dict) -> list[tuple[str, str]]:
 
 def agent_status(program: GrowthProgram) -> dict:
     connections = status_tools.get_connections(program, {})
+    # The brand's own tools first, then any extra apps connected through the provider.
+    connected = [*_connected(connections), *connector_service.connected_names(program.organization)]
     return {
-        "connected": [{"key": key, "label": label} for key, label in _connected(connections)],
+        "connected": [{"key": key, "label": label} for key, label in connected],
         "tools": len(policy.CHAT.allowed_names()),
     }

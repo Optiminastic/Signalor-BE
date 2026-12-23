@@ -101,6 +101,24 @@ No KPI formula is copied.
 - A card that fails to build is logged and dropped; the read still succeeds.
 - The frontend validates each card with Zod, shows at most three per reply (one per area), and only links to plain dashboard paths.
 
+### 3.10 Who can open the Agent (approved 2026-12-23)
+
+Problem: the dashboard lists brands a person owns, brands of agencies they belong to, and (for staff) a customer they are viewing.
+The Agent accepted only the owner's email, so everyone else saw "Brand not found".
+
+- `services/programs.py` is still the one scoping seam.
+- **Owner**: everything, as before.
+- **Agency admin**: reads everything; may chat, keep notes, change the plan and start runs.
+  Every other write is refused with 403 "Only the brand's owner can do this."
+  `GrowthBaseView.admin_writes` is off by default, so a new endpoint is owner-only until it opts in.
+- **Agency member (not admin)** and anyone else: 404, the same answer as for a brand that does not exist.
+- **Signalor staff viewing a customer**: the proxy forwards `X-View-As-Owner`.
+  The backend honours it only for emails in `PLATFORM_VIEWER_EMAILS`, only for reads, and logs each use.
+  The request is then authenticated as the owner, so all owner scoping applies unchanged.
+- The owner's plan decides whether the Agent is on for a brand, so a teammate needs no subscription of their own.
+- Program responses carry `access` (`owner`, `admin` or `viewer`) so the screens hide what the caller may not do.
+- OAuth callbacks (Gmail, contact finders) remain owner-only.
+
 ## 4. Security and tenant isolation
 
 - The brand always comes from the `GrowthProgram`, never from tool arguments.

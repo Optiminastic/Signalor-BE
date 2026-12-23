@@ -246,3 +246,46 @@ class ApiTests(ConnectorsTestCase):
         ):
             self.assertIn(self.signed(method, path, OTHER_EMAIL).status_code, (403, 404), path)
         self.assertEqual((self.fake.removed, self.fake.linked), ([], []))
+
+
+class StatusLineTests(GrowthApiTestCase):
+    """Connected apps show in the composer's "tools connected" line."""
+
+    def setUp(self):
+        super().setUp()
+        self.program = GrowthProgram.objects.create(
+            organization=self.pro_org, created_by_email=PRO_EMAIL, status=GrowthProgram.Status.ACTIVE
+        )
+        self.mine = f"signalor-org-{self.pro_org.pk}"
+
+    def test_only_live_apps_are_named(self):
+        with mock.patch(CONFIGURED, return_value=FakeProvider(self.mine)):
+            self.assertEqual(service.connected_names(self.pro_org), [("webflow", "Webflow")])
+
+    def test_another_brands_apps_are_never_named(self):
+        with mock.patch(CONFIGURED, return_value=FakeProvider(self.mine)):
+            self.assertEqual(service.connected_names(self.other_org), [("notion", "Notion")])
+            self.assertNotIn(("notion", "Notion"), service.connected_names(self.pro_org))
+
+    def test_no_key_or_a_failing_provider_names_nothing_and_never_raises(self):
+        with mock.patch(CONFIGURED, return_value=None):
+            self.assertEqual(service.connected_names(self.pro_org), [])
+        broken = FakeProvider(self.mine)
+        broken.connections = mock.Mock(side_effect=ConnectorError("down"))
+        with mock.patch(CONFIGURED, return_value=broken):
+            self.assertEqual(service.connected_names(self.pro_org), [])
+
+    def test_the_agent_status_lists_connected_apps_after_the_brands_own_tools(self):
+        from ..services.agent.status import agent_status
+
+        with mock.patch(CONFIGURED, return_value=FakeProvider(self.mine)):
+            connected = agent_status(self.program)["connected"]
+        self.assertEqual(connected[-1], {"key": "webflow", "label": "Webflow"})
+
+    def test_the_tool_search_uses_the_current_parameter_name(self):
+        session = mock.Mock()
+        session.request.return_value = reply(body={"items": []})
+        ComposioProvider("key", session).actions("webflow", "items")
+        params = session.request.call_args.kwargs["params"]
+        self.assertEqual(params["query"], "items")
+        self.assertNotIn("search", params)

@@ -45,6 +45,8 @@ class ConnectorConnectView(GrowthBaseView):
         program, missing = _program_or_404(request, org_slug)
         if missing:
             return missing
+        # The owner is about to sign in at the provider: read the result fresh afterwards.
+        service.forget_connected(program.organization)
         try:
             return Response({"url": service.connect(program.organization, app)})
         except ConnectorError as exc:

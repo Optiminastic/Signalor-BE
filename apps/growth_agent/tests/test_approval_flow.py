@@ -264,7 +264,8 @@ class AuthorizationTests(ApprovalFlowTestCase):
         self.assert_untouched()
 
     def test_an_agency_admin_cannot_decide(self):
-        """Approval is for the brand owner only, whatever agency role the caller holds."""
+        """Approval is for the brand owner only, whatever agency role the caller holds.
+        An admin can read the draft, so the refusal says why (403) rather than hiding it."""
         AccountProfile.objects.create(email=PRO_EMAIL, account_type="agency")
         AgencyMembership.objects.create(
             agency_email=PRO_EMAIL,
@@ -273,7 +274,9 @@ class AuthorizationTests(ApprovalFlowTestCase):
             status=AgencyMembership.Status.ACTIVE,
         )
         Subscription.objects.create(email=AGENCY_ADMIN, plan="pro", status="active")
-        self.assertEqual(self.approve(email=AGENCY_ADMIN).status_code, 404)
+        response = self.approve(email=AGENCY_ADMIN)
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("owner", response.data["detail"])
         self.assert_untouched()
 
 

@@ -112,6 +112,8 @@ def _page(request) -> tuple[int, int | None]:
 
 
 class RunListView(GrowthBaseView):
+    admin_writes = True  # part of running the agent, which an agency admin may do
+
     def get(self, request, org_slug: str):
         program, missing = _program_or_404(request, org_slug)
         if missing:
@@ -159,6 +161,8 @@ class RoutineListView(GrowthBaseView):
 
 
 class RoutineDetailView(GrowthBaseView):
+    admin_writes = True  # part of running the agent, which an agency admin may do
+
     def patch(self, request, org_slug: str, key: str):
         program, missing = _program_or_404(request, org_slug)
         if missing:

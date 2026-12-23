@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from django.conf import settings
+from django.core.cache import cache
 
 from apps.organizations.models import Organization
 
@@ -95,6 +96,36 @@ def cards(organization: Organization, provider: ConnectorProvider | None = None)
     ]
 
 
+CONNECTED_CACHE_SECONDS = 60
+
+
+def _connected_cache_key(organization: Organization) -> str:
+    return f"growth:connected-apps:{organization.pk}"
+
+
+def connected_names(organization: Organization) -> list[tuple[str, str]]:
+    """(slug, name) of this brand's live apps, for the composer's status line.
+
+    Kept for a minute and never raises: the line is shown on every Agent screen, so a
+    slow or failing provider must not hold the page up or break it.
+    """
+    key = _connected_cache_key(organization)
+    cached = cache.get(key)
+    if cached is not None:
+        return [tuple(row) for row in cached]
+    try:
+        names = [(card.slug, card.name) for card in cards(organization) if card.connected]
+    except ConnectorError:
+        return []
+    cache.set(key, names, CONNECTED_CACHE_SECONDS)
+    return names
+
+
+def forget_connected(organization: Organization) -> None:
+    """Called after connecting or disconnecting, so the status line is right at once."""
+    cache.delete(_connected_cache_key(organization))
+
+
 def connect(organization: Organization, toolkit: str, provider: ConnectorProvider | None = None) -> str:
     """The provider's sign-in link for this product, for this brand."""
     slug = valid_slug(toolkit)
@@ -117,6 +148,7 @@ def disconnect(organization: Organization, toolkit: str, provider: ConnectorProv
     mine = [c for c in provider.connections(user_id_for(organization)) if c.toolkit == str(toolkit).lower()]
     for connection in mine:
         provider.disconnect(connection.id)
+    forget_connected(organization)
     return len(mine)
 
 

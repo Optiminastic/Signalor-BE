@@ -12,7 +12,10 @@ They are frozen.
 - Batches group actions for review. Bulk reject is allowed. Bulk approve is not.
 - Every follow-up email is a separate action with its own approval.
 - Approval is bound to an exact, immutable version of the content and destination. An edit creates a new version with no approval.
-- Only the brand owner may approve, reject, edit or revoke. Agency admins come later.
+- Only the brand owner may approve, reject, edit or revoke.
+- Since 2026-12-23 an admin of the owning agency may read everything, chat, keep notes, change the plan and start runs.
+  They still cannot approve, reject, edit, revoke or resolve a draft, or connect a tool.
+  See `PHASE_3_DASHBOARD_CONTEXT.md`, section 3.10.
 - Existing `channel_modes` values are preserved. A legacy `autonomous` value never bypasses individual approval.
 - No chat tool may approve, reject or confirm anything.
 

@@ -137,7 +137,7 @@ class ComposioProvider:
     def actions(self, toolkit: str, query: str) -> list[ActionInfo]:
         params: dict[str, Any] = {"toolkit_slug": toolkit, "limit": TOOLS_PAGE_SIZE}
         if query:
-            params["search"] = query
+            params["query"] = query  # ``search`` is deprecated at the provider
         data = self._request("GET", "/tools", params=params)
         return [_action_of(item) for item in data.get("items", [])]
 

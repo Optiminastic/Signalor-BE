@@ -38,6 +38,8 @@ def _payload(program) -> dict:
 
 
 class MemoryListView(GrowthBaseView):
+    admin_writes = True  # part of running the agent, which an agency admin may do
+
     def get(self, request, org_slug: str):
         program, missing = _program_or_404(request, org_slug)
         if missing:
@@ -58,6 +60,8 @@ class MemoryListView(GrowthBaseView):
 
 
 class MemoryDetailView(GrowthBaseView):
+    admin_writes = True  # part of running the agent, which an agency admin may do
+
     def delete(self, request, org_slug: str, memory_id: int):
         program, missing = _program_or_404(request, org_slug)
         if missing:
