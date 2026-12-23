@@ -240,6 +240,44 @@ class OneNumberTests(KpiCase):
         self.assertEqual(board["Rival"]["visibility"], 50.0)
         self.assertEqual(k["leaderboard"][0]["name"], "Rival")  # highest first
 
+    def test_each_row_carries_the_counts_behind_its_visibility(self):
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        self.answer(text="Brand is great", named=True)
+        self.answer(text="Rival is fine")
+        self.answer(text="Rival again")
+        self.answer(text="nobody")
+        board = {row["name"]: row for row in self.kpis()["leaderboard"]}
+        # Visibility is named answers over all tracked answers, so anyone can check it.
+        self.assertEqual((board["Brand"]["naming"], board["Brand"]["answers"]), (1, 4))
+        self.assertEqual((board["Rival"]["naming"], board["Rival"]["answers"]), (2, 4))
+        for row in board.values():
+            self.assertEqual(row["visibility"], round(row["naming"] / row["answers"] * 100, 1))
+
+    def test_ranking_follows_visibility_and_not_share_of_voice(self):
+        Competitor.objects.create(analysis_run=self.run, name="Alpha", url="https://alpha.in")
+        Competitor.objects.create(analysis_run=self.run, name="Beta", url="https://beta.in")
+        self.answer(text="Alpha and Beta")
+        self.answer(text="Alpha and Beta")
+        self.answer(text="Beta")
+        self.answer(text="nobody")
+        names = [row["name"] for row in self.kpis()["leaderboard"]]
+        self.assertEqual(names, ["Beta", "Alpha", "Brand"])
+
+    def test_a_tie_has_no_favourite_and_is_ordered_by_name(self):
+        Competitor.objects.create(analysis_run=self.run, name="Zeta", url="https://zeta.in")
+        Competitor.objects.create(analysis_run=self.run, name="Alpha", url="https://alpha.in")
+        self.answer(text="Brand Zeta Alpha", named=True)
+        self.answer(text="nobody")
+        rows = self.kpis()["leaderboard"]
+        # all three are named in 1 of 2 answers: your brand is not placed first for being you
+        self.assertEqual({r["naming"] for r in rows}, {1})
+        self.assertEqual([r["name"] for r in rows], ["Alpha", "Brand", "Zeta"])
+
+    def test_no_answers_gives_a_board_with_zero_counts(self):
+        Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
+        rows = self.kpis()["leaderboard"]
+        self.assertEqual([(r["naming"], r["answers"]) for r in rows], [(0, 0), (0, 0)])
+
     def test_deleted_prompts_do_not_count(self):
         gone = PromptTrack.objects.create(analysis_run=self.run, prompt_text="old", deleted_at=timezone.now())
         r = PromptResult.objects.create(
