@@ -27,6 +27,7 @@ SAMPLES = {
     "geo_meta": dict(brand_name="Acme", site_url="u", current_title="(not set)", current_desc="(not set)"),
     "geo_product_desc": dict(product_title="P", brand_name="Acme"),
     "judge_eval": dict(task="T", output="O", context="", reference="", format_spec=""),
+    "answer_sentiment": dict(brand_name="Acme", aliases="acme", answer="Acme is solid."),
     # Task enrichment. These were registered in MANIFEST without sample context,
     # which made test_samples_cover_manifest fail and left the templates
     # unexercised by the registry suite.

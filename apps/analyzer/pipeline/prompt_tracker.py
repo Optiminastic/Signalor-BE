@@ -717,6 +717,7 @@ def fire_prompt_across_engines(
         _check_ranking_position,
         _match_brand,
     )
+    from .answer_sentiment import sentiment_for
 
     provider_keys, include_google, include_bing = _providers_and_search_from_plan_engines(allowed_engines)
 
@@ -786,7 +787,13 @@ def fire_prompt_across_engines(
             rank_position = 0
             if found:
                 quality = _analyze_mention_quality(response_text, brand_aliases)
-                sentiment = quality.get("sentiment", "neutral")
+                # A model reads the answer; the keyword label is only the fallback.
+                sentiment = sentiment_for(
+                    response_text,
+                    brand_name,
+                    brand_aliases,
+                    fallback=quality.get("sentiment", "neutral"),
+                )
                 ranking = _check_ranking_position(response_text, brand_aliases)
                 rank_position = ranking.get("rank_position", 0)
 
