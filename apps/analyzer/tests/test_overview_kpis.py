@@ -76,6 +76,17 @@ class FormulaTests(KpiCase):
         for name in ("ai_visibility", "share_of_voice", "citation_share", "sentiment"):
             self.assertIsNone(k[name]["value"], name)
 
+    def test_answers_that_never_name_the_brand_score_a_neutral_zero(self):
+        # Answers were measured but none names the brand: sentiment is a real 0, not a gap.
+        self.answer(text="no names")
+        self.answer(text="still none", engine="gemini")
+        self.assertEqual(self.kpis()["sentiment"]["value"], 0.0)
+
+    def test_the_zero_does_not_reach_the_score(self):
+        self.answer(text="no names")
+        score = save_run_score(self.run)
+        self.assertIn("sentiment", score.left_out)
+
     def test_share_of_voice_is_the_brand_among_all_brand_mentions(self):
         Competitor.objects.create(analysis_run=self.run, name="Rival", url="https://rival.in")
         self.answer(text="Brand and Rival", named=True)

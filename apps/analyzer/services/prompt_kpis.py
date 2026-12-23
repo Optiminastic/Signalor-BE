@@ -139,16 +139,24 @@ def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list
     return sorted(rows, key=lambda r: -(r["visibility"] or 0))
 
 
+def _sentiment_score(naming: list[dict], *, measured: bool) -> float | None:
+    """Mean tone of the answers that name the brand, 0-100 (50 is neutral).
+
+    Answers were measured but none names the brand: a neutral 0, there being nothing said
+    about it to score. With no answers at all there is nothing measured, so None. The score
+    leaves a 0 like this out anyway (it needs MIN_SENTIMENT_MENTIONS naming answers).
+    """
+    if naming:
+        return _round(sum(SENTIMENT_POINTS.get(a["sentiment"], 50.0) for a in naming) / len(naming))
+    return 0.0 if measured else None
+
+
 def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
     """The four answer KPIs for one set of answers (pure apart from the citation lookup)."""
     naming = [a for a in answers if a["brand_mentioned"]]
     rival = _competitor_mentions(answers, competitors)
     competitive = _pct(len(naming), len(naming) + rival) if (naming or rival) else None
-    sentiment = (
-        _round(sum(SENTIMENT_POINTS.get(a["sentiment"], 50.0) for a in naming) / len(naming))
-        if naming
-        else None
-    )
+    sentiment = _sentiment_score(naming, measured=bool(answers))
     return {
         "ai_visibility": _pct(len(naming), len(answers)),
         # The brand's mentions among everyone's: the number the Overview leaderboard shows

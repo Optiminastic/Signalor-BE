@@ -37,4 +37,7 @@ MANIFEST: dict[str, str] = {
     # Paste-ready passage that makes one page answer one tracked prompt
     # (services/answer_block.py).
     "answer_block": "v1",
+    # How one AI answer portrays the brand (pipeline/answer_sentiment.py): replaces the
+    # keyword check that labelled nearly every answer neutral.
+    "answer_sentiment": "v1",
 }
