@@ -115,28 +115,44 @@ def _cited_answers(answer_ids: list[int]) -> int:
     )
 
 
+def _board_row(name: str, url: str, *, is_you: bool, naming: int, answers: int) -> dict:
+    """One leaderboard row. ``naming`` and ``answers`` are the counts behind ``visibility``, so
+    a reader can check the percentage (and so a ranking can be explained) from the row alone."""
+    return {
+        "name": name,
+        "url": url,
+        "is_you": is_you,
+        "visibility": _pct(naming, answers),
+        "naming": naming,
+        "answers": answers,
+    }
+
+
 def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list[dict]:
-    """The brand and each tracked competitor by AI visibility over the same answers."""
+    """The brand and each tracked competitor by AI visibility over the same answers.
+
+    The ranking rule is only this: AI visibility, the answers that name the brand over all the
+    tracked answers, highest first. Share of voice never changes the order. Every brand is
+    scored on the same answers, so comparing the counts is comparing the percentages, without
+    the rounding in them. A tie has no favourite (your own brand is not placed first for being
+    yours); tied brands are listed by name.
+    """
     rivals = competitors if competitors is not None else _competitors(run)
-    you = sum(1 for a in answers if a["brand_mentioned"])
+    total = len(answers)
     rows = [
-        {
-            "name": run.brand_name or run.url,
-            "url": run.url,
-            "is_you": True,
-            "visibility": _pct(you, len(answers)),
-        }
+        _board_row(
+            run.brand_name or run.url,
+            run.url,
+            is_you=True,
+            naming=sum(1 for a in answers if a["brand_mentioned"]),
+            answers=total,
+        )
     ]
     rows += [
-        {
-            "name": name,
-            "url": url,
-            "is_you": False,
-            "visibility": _pct(_naming(answers, aliases), len(answers)),
-        }
+        _board_row(name, url, is_you=False, naming=_naming(answers, aliases), answers=total)
         for name, url, aliases in rivals
     ]
-    return sorted(rows, key=lambda r: -(r["visibility"] or 0))
+    return sorted(rows, key=lambda r: (-r["naming"], r["name"].lower()))
 
 
 def _sentiment_score(naming: list[dict], *, measured: bool) -> float | None:
