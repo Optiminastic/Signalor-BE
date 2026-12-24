@@ -11,7 +11,7 @@ These tests pin that, and the plan-limit rule that goes with it: re-measuring
 prompts you already own is never capped; the cap governs NEW prompts only.
 """
 
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from apps.analyzer.models import AnalysisRun, PromptResult, PromptTrack
@@ -141,3 +141,26 @@ class BrandScopeTests(TestCase):
         )
         adopted = _adopt_brand_prompts(new, 10)
         self.assertEqual([t.prompt_text for t in adopted.values()], [PROMPTS[0]])
+
+
+class OneEngineListTests(SimpleTestCase):
+    """Every way of running a prompt asks the same four engines."""
+
+    def test_the_same_four_engines_everywhere(self):
+        from apps.accounts.models import PLAN_LIMITS
+        from apps.analyzer.models.prompts import AI_ENGINES
+        from apps.analyzer.pipeline.prompt_tracker import (
+            _ENGINE_MAP,
+            _providers_and_search_from_plan_engines,
+        )
+        from core.llm.client import TRACKED_ENGINES
+
+        self.assertEqual({_ENGINE_MAP[key] for key in TRACKED_ENGINES}, set(AI_ENGINES))
+        for allowed in (None, *(plan["engines"] for plan in PLAN_LIMITS.values())):
+            providers, google, bing = _providers_and_search_from_plan_engines(allowed)
+            self.assertEqual((set(providers), google, bing), (set(TRACKED_ENGINES), False, False))
+
+    def test_an_untracked_engine_is_never_asked(self):
+        from apps.analyzer.pipeline.prompt_tracker import _providers_and_search_from_plan_engines
+
+        self.assertEqual(_providers_and_search_from_plan_engines(["chatgpt", "grok", "llama"])[0], ["gpt"])

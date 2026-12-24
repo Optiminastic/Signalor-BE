@@ -25,9 +25,11 @@ class KpiCase(TestCase):
         )
         self.track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
 
-    def answer(self, engine="chatgpt", text="x", named=False, sentiment="neutral", days_ago=1, cites=()):
+    def answer(self, engine="chatgpt", text="x", named=False, sentiment="neutral", days_ago=1, cites=(), track=None):
+        """One stored answer, to its own prompt unless a prompt is given."""
+        track = track or PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
         r = PromptResult.objects.create(
-            prompt_track=self.track,
+            prompt_track=track,
             engine=engine,
             response_text=text,
             brand_mentioned=named,
@@ -63,6 +65,22 @@ class FormulaTests(KpiCase):
         self.assertEqual(k["competitive_share_of_voice"]["value"], 33.3)  # 1 / (1 brand + 2 rival)
         self.assertEqual(k["citation_share"]["value"], 25.0)  # 1 cited source on our site / 4 cited sources
         self.assertEqual(k["sentiment"]["value"], 100.0)  # the one naming answer is positive
+
+    def test_a_prompt_run_again_counts_its_latest_answer_per_engine(self):
+        self.answer(text="Brand", named=True, days_ago=5, track=self.track)
+        self.answer(text="nobody", days_ago=1, track=self.track)
+        self.answer(engine="claude", text="Brand", named=True, days_ago=5, track=self.track)
+        self.answer(engine="claude", text="", days_ago=1, track=self.track)  # no answer: keeps the older one
+        k = self.kpis()
+        self.assertEqual((k["answers"]["current"], k["answers"]["naming"]), (2, 1))
+        self.assertEqual(k["ai_visibility"]["value"], 50.0)
+
+    def test_only_the_four_tracked_engines_count(self):
+        self.answer(text="Brand", named=True)
+        for engine in ("llama", "grok", "deepseek", "google", "bing"):
+            self.answer(engine=engine, text="nobody")
+        k = self.kpis()
+        self.assertEqual((k["answers"]["current"], k["ai_visibility"]["value"]), (1, 100.0))
 
     def test_answer_counts_for_the_visibility_card(self):
         self.answer(text="Brand", named=True, cites=[("brand.in", True), ("brand.in", True)])
@@ -134,7 +152,7 @@ class FilterTests(KpiCase):
         self.assertIsNone(v["change"])
 
     def test_deleted_prompts_are_not_counted(self):
-        self.answer(named=True)
+        self.answer(named=True, track=self.track)
         PromptTrack.objects.filter(pk=self.track.pk).update(deleted_at=timezone.now())
         self.assertIsNone(self.kpis()["ai_visibility"]["value"])
 
@@ -297,3 +315,19 @@ class BrandIsNotItsOwnRivalTests(KpiCase):
         self.assertEqual(sorted(names), ["Brand", "Rival"])
         listed = self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/competitors/").json()
         self.assertEqual([c["name"] for c in listed], ["Rival"])
+
+
+class PromptRowTests(KpiCase):
+    def test_a_prompt_row_counts_the_same_answers_as_the_overview(self):
+        """The rows add up to the Overview's count: latest answer per engine, empty ones left out."""
+        from apps.analyzer.serializers import PromptTrackSerializer
+
+        self.answer(text="Brand", named=True, days_ago=5, track=self.track)
+        self.answer(text="nobody", days_ago=1, track=self.track)
+        self.answer(engine="claude", text="Brand", named=True, track=self.track)
+        self.answer(engine="gemini", text="", track=self.track)
+        row = PromptTrackSerializer(self.track).data
+        overview = self.kpis()["answers"]
+        self.assertEqual((row["mentions"], row["total_runs"]), (1, 2))
+        self.assertEqual((overview["naming"], overview["current"]), (1, 2))
+        self.assertEqual(len(row["results"]), 4)  # the history is still sent

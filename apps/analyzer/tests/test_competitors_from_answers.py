@@ -14,7 +14,7 @@ class AnswerCompetitorTests(TestCase):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d printing store india")
         self.results = [
             PromptResult.objects.create(prompt_track=track, engine=e, response_text="x")
-            for e in ("a", "b", "c")
+            for e in ("chatgpt", "claude", "gemini")
         ]
 
     def cite(self, domain, times, is_brand=False, title=""):

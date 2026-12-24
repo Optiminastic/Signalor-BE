@@ -65,23 +65,24 @@ class PromptTrack(models.Model):
         ]
 
 
-# Search engines are not AI answers. Older runs stored Google/Bing search results as
-# PromptResult rows; new runs never do. They are left out of every query by default.
-SEARCH_ENGINES = ("google", "bing")
+# The AI engines every prompt is asked on, whether in a full analysis, a re-run or a new
+# prompt. The same four everywhere, so scores compare like with like. Older rows from other
+# engines (Llama, Grok, DeepSeek) or Google/Bing searches stay stored but are never counted.
+AI_ENGINES = ("chatgpt", "claude", "gemini", "perplexity")
 
 
 class AIAnswerManager(models.Manager):
-    """PromptResult rows from AI engines only (Google/Bing search rows are never counted)."""
+    """PromptResult rows from the tracked AI engines only (see AI_ENGINES)."""
 
     def get_queryset(self):
-        return super().get_queryset().exclude(engine__in=SEARCH_ENGINES)
+        return super().get_queryset().filter(engine__in=AI_ENGINES)
 
 
 class AICitationManager(models.Manager):
-    """Citations from AI answers only (not from older Google/Bing search rows)."""
+    """Citations from the tracked AI engines' answers only (see AI_ENGINES)."""
 
     def get_queryset(self):
-        return super().get_queryset().exclude(prompt_result__engine__in=SEARCH_ENGINES)
+        return super().get_queryset().filter(prompt_result__engine__in=AI_ENGINES)
 
 
 class PromptResult(models.Model):
@@ -111,7 +112,7 @@ class PromptResult(models.Model):
     checked_at = models.DateTimeField(auto_now_add=True)
 
     objects = AIAnswerManager()
-    # Every row, search rows included (data clean-up only).
+    # Every row, untracked engines included (data clean-up only).
     all_objects = models.Manager()
 
     class Meta:

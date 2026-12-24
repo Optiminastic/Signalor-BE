@@ -138,6 +138,13 @@ class PromptTrackSerializer(serializers.ModelSerializer):
         if not hasattr(obj, "_score_cache"):
             from ..pipeline.prompt_tracker import compute_prompt_score
 
+            # The latest answer from each engine, as the Overview counts them: running one
+            # prompt again must not make it weigh more, and an empty answer measured nothing.
+            latest = {
+                r.engine: r
+                for r in sorted(obj.results.all(), key=lambda r: (r.checked_at, r.pk))
+                if r.response_text
+            }
             # Read from the prefetched .results manager rather than .values()
             # — .values() re-queries the DB even when results are prefetched.
             results = [
@@ -148,7 +155,7 @@ class PromptTrackSerializer(serializers.ModelSerializer):
                     "confidence": r.confidence,
                     "engine": r.engine,
                 }
-                for r in obj.results.all()
+                for r in latest.values()
             ]
             obj._score_cache = compute_prompt_score(results)
         return obj._score_cache

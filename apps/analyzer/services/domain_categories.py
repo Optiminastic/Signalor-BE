@@ -1,13 +1,14 @@
 """Domain analysis: which kinds of sites AI answers cite when they name the brand.
 
 Counts come from the run's PromptCitation rows (answers that name the brand).
-Categories: rules first (well-known sites), then one batched model call for the
-rest, cached globally per domain in DomainCategory. A domain the model can't
+Categories: well-known sites first (``domain_types``), then one batched model call for
+the rest, cached globally per domain in DomainCategory. A domain the model can't
 label stays unknown (null) and is retried later; it is never guessed."""
 
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections import Counter
 from urllib.parse import urlparse
@@ -17,124 +18,16 @@ from django.db import close_old_connections
 
 from apps.analyzer.models import DomainCategory, PromptCitation
 
+from .domain_types import known_type
+
 logger = logging.getLogger(__name__)
 
 C = DomainCategory.Category
 CATEGORIES = {c.value for c in C}
 MODEL_BATCH = 40
+MODEL_MAX_TOKENS = 5000  # the model's hidden thinking counts too; 1500 cut replies short
+_LABEL = re.compile(r'"([^"\s]+)"\s*:\s*"([^"]+)"')
 CLASSIFY_LOCK_SECONDS = 600
-
-ENCYCLOPEDIA = {
-    "wikipedia.org",
-    "britannica.com",
-    "wikidata.org",
-    "wikimedia.org",
-    "fandom.com",
-    "investopedia.com",
-}
-FORUMS = {
-    "reddit.com",
-    "quora.com",
-    "stackoverflow.com",
-    "stackexchange.com",
-    "superuser.com",
-    "serverfault.com",
-    "askubuntu.com",
-    "news.ycombinator.com",
-    "discord.com",
-    "discourse.org",
-}
-MARKETPLACES = {
-    "amazon.com",
-    "amazon.in",
-    "amazon.co.uk",
-    "flipkart.com",
-    "ebay.com",
-    "etsy.com",
-    "walmart.com",
-    "alibaba.com",
-    "aliexpress.com",
-    "indiamart.com",
-    "g2.com",
-    "capterra.com",
-    "getapp.com",
-    "softwareadvice.com",
-    "trustradius.com",
-    "trustpilot.com",
-    "yelp.com",
-    "tripadvisor.com",
-    "producthunt.com",
-}
-DOCS = {
-    "github.com",
-    "gitlab.com",
-    "bitbucket.org",
-    "readthedocs.io",
-    "npmjs.com",
-    "pypi.org",
-    "developer.mozilla.org",
-    "docs.python.org",
-    # Search engines and maps: tools that point elsewhere, never a rival or vendor.
-    "google.com",
-    "google.co.in",
-    "google.co.uk",
-    "bing.com",
-    "duckduckgo.com",
-    "yahoo.com",
-}
-SOCIAL = {
-    "x.com",
-    "twitter.com",
-    "youtube.com",
-    "linkedin.com",
-    "facebook.com",
-    "instagram.com",
-    "tiktok.com",
-    "pinterest.com",
-    "threads.net",
-}
-NEWS = {
-    "nytimes.com",
-    "theguardian.com",
-    "bbc.co.uk",
-    "bbc.com",
-    "reuters.com",
-    "bloomberg.com",
-    "forbes.com",
-    "cnbc.com",
-    "techcrunch.com",
-    "theverge.com",
-    "wired.com",
-    "businessinsider.com",
-    "wsj.com",
-    "ft.com",
-    "cnn.com",
-    "economictimes.indiatimes.com",
-    "timesofindia.indiatimes.com",
-    "thehindu.com",
-    "ndtv.com",
-    "venturebeat.com",
-}
-BLOGS = {
-    "medium.com",
-    "substack.com",
-    "dev.to",
-    "blogspot.com",
-    "wordpress.com",
-    "hashnode.dev",
-    "tumblr.com",
-    "ghost.io",
-}
-EDUCATION = {
-    "coursera.org",
-    "edx.org",
-    "khanacademy.org",
-    "udemy.com",
-    "mit.edu",
-    "w3schools.com",
-    "geeksforgeeks.org",
-}
-EDUCATION_SUFFIXES = (".edu", ".ac.uk", ".ac.in", ".edu.au", ".edu.in")
 
 
 def normalize(value: str) -> str:
@@ -150,21 +43,7 @@ def rule_category(domain: str, brand_domain: str = "") -> str | None:
     """The category from rules alone, or None when a model has to decide."""
     if brand_domain and (domain == brand_domain or domain.endswith(f".{brand_domain}")):
         return C.BRAND
-    for known, category in (
-        (ENCYCLOPEDIA, C.ENCYCLOPEDIA),
-        (FORUMS, C.FORUMS),
-        (SOCIAL, C.SOCIAL),
-        (NEWS, C.NEWS),
-        (BLOGS, C.BLOGS),
-        (EDUCATION, C.EDUCATION),
-        (MARKETPLACES, C.MARKETPLACES),
-        (DOCS, C.DOCS),
-    ):
-        if _matches(domain, known):
-            return category
-    if domain.endswith(EDUCATION_SUFFIXES):
-        return C.EDUCATION
-    return None
+    return known_type(domain)
 
 
 def _citations(run, *, naming_only: bool):
@@ -224,22 +103,19 @@ def categorise(
     brand only: neither is stored globally as such."""
     known = _known_categories(domains)
     out: dict[str, str | None] = {}
-    by_rules: dict[str, str] = {}
     pending: list[str] = []
     for d in domains:
         if any(d == b or d.endswith(f".{b}") for b in brand_domains):
             out[d] = C.BRAND
         elif _matches(d, set(rival_domains)):
             out[d] = C.VENDORS
+        elif (rule := rule_category(d)) is not None:
+            out[d] = rule
         elif d in known:
             out[d] = known[d]
-        elif (rule := rule_category(d)) is not None:
-            out[d] = by_rules[d] = rule
         else:
             out[d] = None
             pending.append(d)
-    if by_rules:
-        _save(by_rules, DomainCategory.Source.RULES)
     return out, pending
 
 
@@ -249,15 +125,21 @@ def _model_prompt(domains: list[str]) -> str:
     return (
         "Classify each website domain into exactly one category by what kind of site it is.\n"
         f"Allowed categories: {allowed}.\n"
-        "- news: news outlets and media publications\n- blogs: blogs, personal sites, company blogs, newsletters\n"
-        "- social: social networks and video platforms\n"
-        "- forums: forums, Q&A sites, discussion boards and community threads\n"
-        "- encyclopedia: reference works and wikis\n"
-        "- education: universities, courses, tutorials and learning sites\n"
-        "- marketplaces: online marketplaces and shops, review and comparison sites\n"
-        "- docs: documentation, developer docs, code hosting, search engines and software utilities\n"
-        "- vendors: company, product and service sites (any business selling something)\n"
-        "Every domain gets exactly one of these; a business's own site is vendors.\n"
+        "- reviews: sites whose main purpose is customer, software or employer reviews\n"
+        "- marketplaces: marketplaces where many sellers list products or services, and app stores\n"
+        "- directories: business directories, listings, startup databases, find-alternatives sites\n"
+        "- news: news outlets, magazines and trade publications\n"
+        "- research: analyst firms, market research, statistics and benchmark publishers\n"
+        "- social: social networks\n"
+        "- forums: forums, Q&A sites and online communities\n"
+        "- video: video and streaming platforms\n"
+        "- blogs: independent blogs, personal sites, newsletters, third-party roundups and listicles\n"
+        "- docs: documentation, API references, help centers and developer hubs\n"
+        "- institutional: universities, governments, non-profits and associations, encyclopedias, "
+        "academic journals and other reference works\n"
+        "- vendors: a company's own site: any business selling its own products or services, "
+        "online shops with one seller, and company blogs\n"
+        "Every domain gets exactly one of these.\n"
         "Return ONLY a JSON object mapping each domain to its category.\n\n"
         f"Domains:\n{listing}"
     )
@@ -267,7 +149,6 @@ def classify_with_model(domains: list[str]) -> dict[str, str]:
     """One batched model call; only answers in the allowed set are kept."""
     from apps.analyzer.pipeline.model_routing import model_for
     from core.llm.client import ask_llm
-    from core.llm.structured import extract_json
 
     batch = domains[:MODEL_BATCH]
     if not batch:
@@ -275,11 +156,11 @@ def classify_with_model(domains: list[str]) -> dict[str, str]:
     text = ask_llm(
         _model_prompt(batch),
         preferred_provider=model_for("domain_classification"),
-        max_tokens=1500,
+        max_tokens=MODEL_MAX_TOKENS,
         purpose="Domain Classification",
     )
-    data = extract_json(text or "", expect=dict) or {}
-    labels = {normalize(str(k)): str(v).strip().lower() for k, v in data.items()}
+    # Read pair by pair, so a reply that was cut off still gives the labels it reached.
+    labels = {normalize(d): c.strip().lower() for d, c in _LABEL.findall(text or "")}
     return {d: labels[d] for d in batch if labels.get(d) in CATEGORIES - {C.BRAND}}
 
 

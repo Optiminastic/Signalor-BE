@@ -230,6 +230,10 @@ ANSWER_ENGINES = {
     "llama": _engine("llama", LLAMA_MODEL, "exa"),
 }
 
+# The engines asked when a caller names none: the four Signalor tracks for every prompt
+# (analyzer AI_ENGINES). The others stay configured but are not used by default.
+TRACKED_ENGINES = ("gpt", "claude", "gemini", "perplexity")
+
 # Default rotation order
 MODEL_ORDER = ["gemini", "gpt", "claude"]
 
@@ -1263,7 +1267,7 @@ def ask_answer_engines(
         logger.warning("Answer-engine probe skipped: OpenRouter key required for web search")
         return {}
 
-    selected = [e for e in (engines or list(ANSWER_ENGINES)) if e in ANSWER_ENGINES]
+    selected = [e for e in (engines or TRACKED_ENGINES) if e in ANSWER_ENGINES]
     if not selected:
         return {}
 

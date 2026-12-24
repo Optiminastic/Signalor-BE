@@ -14,7 +14,8 @@ from django.db import models
 # is handled by the Contact Sales form and never gets a plan key / Dodo checkout.
 # Both Individual plans get the full engine set — prompts + human support are the
 # differentiators, not engine access.
-_ALL_ENGINES = ["chatgpt", "gemini", "perplexity", "claude", "deepseek", "grok", "llama", "google", "bing"]
+# The same engines as analyzer AI_ENGINES: every plan tracks these four.
+_ALL_ENGINES = ["chatgpt", "gemini", "perplexity", "claude"]
 
 # Ceiling for accounts that are exempt from per-plan agency caps: internal
 # emails and grandfathered "business" subscribers. Effectively "unlimited".

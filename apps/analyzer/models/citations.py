@@ -44,19 +44,23 @@ class DomainCategory(models.Model):
     """What kind of site a domain is (Domain analysis on the Overview).
 
     Shared by every brand: a domain's type is a public fact, so no tenant data is
-    stored here. Filled by rules first, then by a batched model call."""
+    stored here. Holds the model's labels; well-known sites come from
+    ``services/domain_types.py`` and are not stored."""
 
     class Category(models.TextChoices):
-        BRAND = "brand", "Brand"
-        BLOGS = "blogs", "Blogs & personal sites"
-        NEWS = "news", "News / media"
-        SOCIAL = "social", "Social media"
-        ENCYCLOPEDIA = "encyclopedia", "Encyclopedia"
-        EDUCATION = "education", "Education"
-        FORUMS = "forums", "Forums & Q&A"
-        VENDORS = "vendors", "Competitors & vendors"
-        MARKETPLACES = "marketplaces", "Marketplaces & reviews"
-        DOCS = "docs", "Documentation & tools"
+        BRAND = "brand", "Brand (Owned)"
+        REVIEWS = "reviews", "Review Platforms"
+        MARKETPLACES = "marketplaces", "Marketplaces & App Stores"
+        DIRECTORIES = "directories", "Directories & Listings"
+        NEWS = "news", "Editorial, News & Trade Media"
+        RESEARCH = "research", "Analyst, Research & Benchmark Sites"
+        SOCIAL = "social", "Social Media"
+        FORUMS = "forums", "Community & Q&A Forums"
+        VIDEO = "video", "Video & Streaming Platforms"
+        BLOGS = "blogs", "Independent Blogs & Listicles"
+        DOCS = "docs", "Documentation, APIs & Dev Hubs"
+        INSTITUTIONAL = "institutional", "Institutional, Edu, Gov & Reference"
+        VENDORS = "vendors", "Competitors & Vendors"
 
     class Source(models.TextChoices):
         RULES = "rules", "Rules"

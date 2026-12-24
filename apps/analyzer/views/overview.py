@@ -7,12 +7,12 @@ from rest_framework.views import APIView
 
 from core.permissions.throttling import PollingThrottle
 
-from ..models import PromptResult
+from ..models.prompts import AI_ENGINES
 from ..services.prompt_kpis import DEFAULT_DAYS, MAX_DAYS, prompt_kpis, window_for_days
 from ..services.run_scoring import score_payload
 from ._shared import _scoped_run
 
-ENGINES = {value for value, _label in PromptResult.Engine.choices}
+ENGINES = set(AI_ENGINES)
 
 
 def _filters(params) -> tuple[int, list[str] | None, str | None]:

@@ -23,12 +23,12 @@ class EntityResolutionRequestSerializer(serializers.Serializer):
     )
 
     def validate_engines(self, value):
-        from core.llm.client import ANSWER_ENGINES
+        from core.llm.client import TRACKED_ENGINES
 
-        unknown = [e for e in value if e not in ANSWER_ENGINES]
+        unknown = [e for e in value if e not in TRACKED_ENGINES]
         if unknown:
             raise serializers.ValidationError(
-                f"Unknown engines: {sorted(unknown)}. Choose from {sorted(ANSWER_ENGINES)}."
+                f"Unknown engines: {sorted(unknown)}. Choose from {sorted(TRACKED_ENGINES)}."
             )
         return value
 

@@ -26,12 +26,13 @@ MIN_CITATIONS = 2  # cited in at least two answers, so one-off links don't quali
 MAX_CANDIDATES = 25
 TITLES_PER_DOMAIN = 2
 ABOUT_CHARS = 300
-NOT_COMPANY = {"social", "forums", "news", "blogs", "encyclopedia", "education", "marketplaces", "docs"}
+NOT_COMPANY = set(DomainCategory.Category.values) - {"brand", "vendors"}
+COMMUNITIES = {"social", "forums", "video"}
 
 
 def _family(category: str | None) -> str | None:
-    """Forums and social networks are one family here: a social network's rivals include forums."""
-    return "social" if category == "forums" else category
+    """Social networks, forums and video platforms are one family: they are each other's rivals."""
+    return "social" if category in COMMUNITIES else category
 
 
 MARKETPLACE_HOSTS = (
@@ -66,8 +67,8 @@ def _excluded(domain: str, brand_domain: str, existing: set[str], known: dict[st
         return True
     if any(h in domain for h in MARKETPLACE_HOSTS):
         return True
-    category = known.get(domain) or rule_category(domain)
-    brand_category = known.get(brand_domain) or rule_category(brand_domain)
+    category = rule_category(domain) or known.get(domain)
+    brand_category = rule_category(brand_domain) or known.get(brand_domain)
     if brand_category in NOT_COMPANY and _family(category) == _family(brand_category):
         return False
     if any(h in domain for h in NON_COMPETITOR_HOST_HINTS):

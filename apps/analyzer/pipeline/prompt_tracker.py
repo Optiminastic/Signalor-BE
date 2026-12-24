@@ -17,6 +17,8 @@ import os
 
 from django.core.cache import cache
 
+from ..models.prompts import AI_ENGINES
+
 logger = logging.getLogger("apps")
 
 # Maps internal provider keys → PromptResult.Engine choices
@@ -252,26 +254,11 @@ def _providers_and_search_from_plan_engines(
     Google (Serper) and/or Bing searches.
 
     Returns: (provider_keys, include_google, include_bing)
-    If allowed_engines is None, use full stack.
+    Only the tracked engines (AI_ENGINES) are ever asked, so a re-run or a new prompt uses
+    the same four as a full analysis. If allowed_engines is None, all four are used.
     """
-    if allowed_engines is None:
-        return (["gpt", "claude", "gemini", "perplexity", "deepseek", "grok", "llama"], False, False)
-    s = {e.strip().lower() for e in allowed_engines if e}
-    provs: list[str] = []
-    if "chatgpt" in s:
-        provs.append("gpt")
-    if "gemini" in s:
-        provs.append("gemini")
-    if "claude" in s:
-        provs.append("claude")
-    if "perplexity" in s:
-        provs.append("perplexity")
-    if "deepseek" in s:
-        provs.append("deepseek")
-    if "grok" in s:
-        provs.append("grok")
-    if "llama" in s:
-        provs.append("llama")
+    allowed = AI_ENGINES if allowed_engines is None else {e.strip().lower() for e in allowed_engines if e}
+    provs = [key for key, engine in _ENGINE_MAP.items() if engine in AI_ENGINES and engine in allowed]
     # Google and Bing search results are not AI answers: they are never run for prompts,
     # so prompt scores and every visibility number come from AI engines only.
     if not provs:
@@ -697,7 +684,7 @@ def fire_prompt_across_engines(
     this measures what a real user is shown today rather than what the model
     memorised before its training cutoff.
 
-    allowed_engines: PLAN_LIMITS["engines"] list; None = all configured.
+    allowed_engines: PLAN_LIMITS["engines"] list; None = every tracked engine.
 
     ``cache_ttl`` (seconds, 0 = off) reuses a stored set of engine answers for an
     identical question. Sound because the engines are asked the buyer question
@@ -847,9 +834,8 @@ def compute_prompt_score(results: list[dict]) -> dict:
 
     Final: score = authority×0.40 + content_quality×0.35 + structural×0.25
     """
-    _SEARCH_ENGINES = {"google", "bing"}
-    # Older runs stored Google/Bing search rows; they are not AI answers, so they never count.
-    results = [r for r in results if r.get("engine") not in _SEARCH_ENGINES]
+    # Older rows from engines we no longer track, or Google/Bing searches, never count.
+    results = [r for r in results if r.get("engine") in (None, *AI_ENGINES)]
 
     if not results:
         return {

@@ -13,18 +13,39 @@ OWNER = "o@acme.com"
 
 class RuleTests(SimpleTestCase):
     def test_well_known_sites_and_subdomains(self):
-        self.assertEqual(svc.rule_category("en.wikipedia.org"), "encyclopedia")
-        self.assertEqual(svc.rule_category("old.reddit.com"), "forums")
-        self.assertEqual(svc.rule_category("www.quora.com"), "forums")
-        self.assertEqual(svc.rule_category("youtube.com"), "social")
-        self.assertEqual(svc.rule_category("g2.com"), "marketplaces")
-        self.assertEqual(svc.rule_category("github.com"), "docs")
-        self.assertEqual(svc.rule_category("maps.google.com"), "docs")
-        self.assertEqual(svc.rule_category("techcrunch.com"), "news")
-        self.assertEqual(svc.rule_category("someone.substack.com"), "blogs")
-        self.assertEqual(svc.rule_category("cs.stanford.edu"), "education")
-        self.assertEqual(svc.rule_category("ox.ac.uk"), "education")
-        self.assertIsNone(svc.rule_category("vercel.com"))
+        for domain, expected in {
+            "g2.com": "reviews",
+            "clutch.co": "reviews",
+            "us.amazon.com": "marketplaces",
+            "aws.amazon.com": "marketplaces",
+            "apps.shopify.com": "marketplaces",
+            "dir.indiamart.com": "directories",
+            "crunchbase.com": "directories",
+            "techcrunch.com": "news",
+            "economictimes.indiatimes.com": "news",
+            "gartner.com": "research",
+            "www.linkedin.com": "social",
+            "old.reddit.com": "forums",
+            "m.youtube.com": "video",
+            "someone.substack.com": "blogs",
+            "github.com": "docs",
+            "en.wikipedia.org": "institutional",
+            "cs.stanford.edu": "institutional",
+            "ox.ac.uk": "institutional",
+            "pubmed.ncbi.nlm.nih.gov": "institutional",
+            "india.gov.in": "institutional",
+        }.items():
+            with self.subTest(domain):
+                self.assertEqual(svc.rule_category(domain), expected)
+
+    def test_the_most_specific_entry_wins(self):
+        self.assertEqual(svc.rule_category("maps.google.com"), "directories")
+        self.assertEqual(svc.rule_category("play.google.com"), "marketplaces")
+        self.assertEqual(svc.rule_category("docs.aws.amazon.com"), "docs")
+
+    def test_ordinary_sites_are_left_for_the_model(self):
+        for domain in ("vercel.com", "notg2.com", "startup.ac", "shopify.com"):
+            self.assertIsNone(svc.rule_category(domain))
 
     def test_normalize(self):
         self.assertEqual(svc.normalize("https://www.Example.com/a?b=1"), "example.com")
@@ -52,7 +73,7 @@ class AnalysisTests(_Base):
         self.cite("https://news.example.com/a", deleted=True)  # deleted prompt
         out = svc.domain_analysis(self.run, background=False)
         self.assertEqual(
-            out["domains"], [{"domain": "en.wikipedia.org", "citations": 2, "category": "encyclopedia"}]
+            out["domains"], [{"domain": "en.wikipedia.org", "citations": 2, "category": "institutional"}]
         )
         self.assertEqual(out["pending"], 0)
 
@@ -71,10 +92,11 @@ class AnalysisTests(_Base):
         out = svc.domain_analysis(self.run, background=False)
         self.assertEqual((out["domains"][0]["category"], out["pending"]), ("vendors", 0))
 
-    def test_rule_hits_are_cached_for_every_brand(self):
+    def test_a_well_known_site_wins_over_an_old_stored_label(self):
+        DomainCategory.objects.create(domain="medium.com", category="vendors", source="model")
         self.cite("https://medium.com/@a/post")
-        svc.domain_analysis(self.run, background=False)
-        self.assertEqual(DomainCategory.objects.get(domain="medium.com").source, "rules")
+        out = svc.domain_analysis(self.run, background=False)
+        self.assertEqual(out["domains"][0]["category"], "blogs")
 
 
 class ModelTests(SimpleTestCase):
@@ -88,6 +110,12 @@ class ModelTests(SimpleTestCase):
         self.assertEqual(
             labels, {"vercel.com": "vendors", "smallblog.io": "blogs"}
         )  # no brand, no extras, and Unclassified is gone (old.io stays pending)
+
+    def test_a_reply_that_was_cut_off_keeps_the_labels_it_reached(self):
+        reply = '```json\n{"vercel.com": "vendors",\n "clutchy.io": "reviews",\n "smallb'
+        with mock.patch("core.llm.client.ask_llm", return_value=reply):
+            labels = svc.classify_with_model(["vercel.com", "clutchy.io", "smallblog.io"])
+        self.assertEqual(labels, {"vercel.com": "vendors", "clutchy.io": "reviews"})
 
     def test_model_failure_returns_nothing(self):
         with mock.patch("core.llm.client.ask_llm", return_value="not json"):

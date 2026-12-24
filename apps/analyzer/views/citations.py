@@ -21,6 +21,7 @@ from ..models import (
     PromptCitation,
     PromptResult,
 )
+from ..models.prompts import AI_ENGINES
 from ..serializers import (
     AiRecommendationSummarySerializer,
     CitationTrendPointSerializer,
@@ -70,11 +71,11 @@ class ShareOfVoiceView(APIView):
 
         def _compute():
             em = (run.email or "").strip()
-            valid_engine_keys = {e[0] for e in PromptResult.Engine.choices}
+            valid_engine_keys = set(AI_ENGINES)
             if is_plan_limits_enforcement_enabled() and em:
                 engines = [e for e in get_plan_limits(em)["engines"] if e in valid_engine_keys]
             else:
-                engines = [e[0] for e in PromptResult.Engine.choices]
+                engines = list(AI_ENGINES)
             # One aggregation query per engine -> engines * 2 round trips. Cached
             # for 10 min so the dashboard's first paint amortizes the work.
             data = []
@@ -113,7 +114,7 @@ class CitationTrendView(APIView):
 
         def _compute():
             em = (run.email or "").strip()
-            valid_engine_keys = {e[0] for e in PromptResult.Engine.choices}
+            valid_engine_keys = set(AI_ENGINES)
             if is_plan_limits_enforcement_enabled() and em:
                 allowed = [e for e in get_plan_limits(em)["engines"] if e in valid_engine_keys]
             else:
@@ -189,7 +190,7 @@ class AiRecommendationSummaryView(APIView):
 
         def _compute():
             em = (run.email or "").strip()
-            valid_engine_keys = {e[0] for e in PromptResult.Engine.choices}
+            valid_engine_keys = set(AI_ENGINES)
             if is_plan_limits_enforcement_enabled() and em:
                 allowed = [e for e in get_plan_limits(em)["engines"] if e in valid_engine_keys]
             else:

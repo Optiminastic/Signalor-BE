@@ -7,8 +7,8 @@ the previous period of equal length (e.g. last 30 days vs the 30 days before).
 Every tab that shows visibility, share of voice, citation share or the leaderboard
 reads it from here, so the same brand never sees two different numbers.
 
-Formulas (each AI answer = one tracked prompt run on one AI engine that answered;
-Google search rows are not AI answers, and an engine that returned nothing is skipped):
+Formulas (each AI answer = one tracked prompt on one of the four AI engines; an engine that
+returned nothing is skipped, and a prompt run again counts once per engine, its latest answer):
 - AI visibility = answers that mention the brand / answers run x 100
 - Leaderboard = the same visibility for the brand and for each tracked competitor
 - Share of voice = answers mentioning the brand / (answers mentioning the brand +
@@ -66,14 +66,19 @@ def _pct(part: float, whole: float) -> float | None:
     return _round(part / whole * 100) if whole else None
 
 
-def _answers(track_ids: list[int], window: Window, engines: list[str] | None):
+def _answers(track_ids: list[int], window: Window, engines: list[str] | None) -> list[dict]:
+    """The latest answer from each engine to each prompt in the window. Running one prompt
+    again replaces its answers, so it never weighs more than the other prompts."""
     qs = PromptResult.objects.filter(
         prompt_track_id__in=track_ids, checked_at__gte=window.start, checked_at__lt=window.end
     )
     qs = qs.exclude(response_text="").exclude(engine__in=NON_AI_ENGINES)
     if engines:
         qs = qs.filter(engine__in=engines)
-    return list(qs.values("id", "brand_mentioned", "sentiment", "response_text"))
+    rows = qs.order_by("checked_at", "id").values(
+        "id", "prompt_track_id", "engine", "brand_mentioned", "sentiment", "response_text"
+    )
+    return list({(r["prompt_track_id"], r["engine"]): r for r in rows}.values())
 
 
 def _competitors(run: AnalysisRun) -> list[tuple[str, str, list[str]]]:
