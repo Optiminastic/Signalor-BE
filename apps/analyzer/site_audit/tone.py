@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from ..models import AnalysisRun
 from ..pipeline.ai_visibility import _analyze_mention_quality, _build_brand_aliases
 from ..pipeline.answer_sentiment import sentiment_for
-from ..services.prompt_kpis import SENTIMENT_POINTS
+from ..services.prompt_kpis import NOT_IDENTIFIED_POINTS, SENTIMENT_POINTS
 
 WORKERS = 8
 
@@ -43,8 +43,8 @@ def answer_tones(run: AnalysisRun, brand: str, prompts: list[dict]) -> Tones:
 
 
 def with_sentiment(overview: dict, tones: Tones) -> dict:
-    """The overview with its sentiment KPI (0-100) filled in, so the score counts it."""
+    """The overview with its sentiment KPI (-100 to 100) filled in, so the score counts it."""
     if not tones:
         return overview
-    score = round(sum(SENTIMENT_POINTS[t] for t in tones.values()) / len(tones), 1)
+    score = round(sum(SENTIMENT_POINTS.get(t, NOT_IDENTIFIED_POINTS) for t in tones.values()) / len(tones), 1)
     return {**overview, "kpis": {**(overview.get("kpis") or {}), "sentiment": score}}

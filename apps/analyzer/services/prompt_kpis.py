@@ -14,8 +14,8 @@ returned nothing is skipped, and a prompt run again counts once per engine, its 
 - Share of voice = answers mentioning the brand / (answers mentioning the brand +
   answers mentioning each tracked competitor, summed) x 100
 - Citation share = cited sources on the brand's site / all cited sources x 100
-- Sentiment = mean polarity of the answers that mention the brand
-  (positive 100, neutral 50, negative 0)
+- Sentiment = mean polarity of the answers that mention the brand, -100 to 100
+  (positive 100, neutral 50, not identified 0, negative -100)
 - AI traffic = GA4 referral sessions from the AI answer engines; "connect" when
   Google Analytics is not linked (never 0)
 A KPI with nothing to measure is null, never 0.
@@ -36,7 +36,9 @@ from .own_brand import is_own_brand
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
-SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": 0.0}
+SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": -100.0}
+# An answer whose tone was not identified (no label) counts as 0.
+NOT_IDENTIFIED_POINTS = 0.0
 # PromptResult engines that are not AI answers: the Site Audit stores a Google search
 # row per prompt (brand in the top 10), which would otherwise inflate visibility.
 NON_AI_ENGINES = ("google", "bing")
@@ -167,14 +169,16 @@ def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list
 
 
 def _sentiment_score(naming: list[dict], *, measured: bool) -> float | None:
-    """Mean tone of the answers that name the brand, 0-100 (50 is neutral).
+    """Mean tone of the answers that name the brand, -100 to 100 (50 is neutral).
 
     Answers were measured but none names the brand: a neutral 0, there being nothing said
     about it to score. With no answers at all there is nothing measured, so None. The score
     leaves a 0 like this out anyway (it needs MIN_SENTIMENT_MENTIONS naming answers).
     """
     if naming:
-        return _round(sum(SENTIMENT_POINTS.get(a["sentiment"], 50.0) for a in naming) / len(naming))
+        return _round(
+            sum(SENTIMENT_POINTS.get(a["sentiment"], NOT_IDENTIFIED_POINTS) for a in naming) / len(naming)
+        )
     return 0.0 if measured else None
 
 
@@ -232,7 +236,7 @@ def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = No
             now["competitive_share_of_voice"], before["competitive_share_of_voice"], "%"
         ),
         "citation_share": _kpi(now["citation_share"], before["citation_share"], "%"),
-        "sentiment": _kpi(now["sentiment"], before["sentiment"], "0-100"),
+        "sentiment": _kpi(now["sentiment"], before["sentiment"], "-100 to 100"),
         "ai_traffic": ai_traffic(run),
         "leaderboard": leaderboard(run, answers, rivals),
     }

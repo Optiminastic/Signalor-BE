@@ -133,7 +133,7 @@ class RunnerTests(TestCase):
         self._run(FakeClient())
         self.classify.return_value = "negative"
         self._run(FakeClient())
-        self.assertEqual(self.run.site_audit["kpis"]["sentiment"], 0.0)
+        self.assertEqual(self.run.site_audit["kpis"]["sentiment"], -100.0)
 
     def test_codoseo_crawl_is_stored_and_served_apart_from_the_overview(self):
         self._run(FakeClient())
