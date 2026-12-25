@@ -165,6 +165,25 @@ class AskToolTests(ChatTestCase):
         self.assertNotIn("shortcut", seen_by_model)
 
 
+class AppLogoTests(ChatTestCase):
+    def test_a_step_names_the_app_it_used(self):
+        calls = [
+            tool_call("find_app_actions", {"app": "Notion", "query": "pages"}),
+            tool_call("read_from_app", {"action": "NOTION_FETCH_PAGE", "arguments": {}}),
+            tool_call("get_plan", {}),
+            final("Done."),
+        ]
+        with mock.patch(LLM, side_effect=calls):
+            _, trace = agent.run_loop(self.program, [dict(SNAPSHOT)])
+        self.assertEqual([entry.get("app") for entry in trace], ["notion", "notion", None])
+
+    def test_an_odd_app_name_is_left_out(self):
+        calls = [tool_call("find_app_actions", {"app": "../etc"}), final("Done.")]
+        with mock.patch(LLM, side_effect=calls):
+            _, trace = agent.run_loop(self.program, [dict(SNAPSHOT)])
+        self.assertNotIn("app", trace[0])
+
+
 class ConnectPromptTests(ConnectorsTestCase):
     def test_an_app_that_is_not_connected_comes_with_a_connect_button(self):
         result = app_tools.find_app_actions(self.program, {"app": "notion", "query": "pages"})

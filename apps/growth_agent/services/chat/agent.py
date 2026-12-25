@@ -136,11 +136,28 @@ def _config(options: TurnOptions) -> LoopConfig:
     )
 
 
+_APP_KEY = re.compile(r"^[a-z][a-z0-9]{1,30}$")
+
+
+def _app_used(step: StepRecord) -> str:
+    """The connected app a step worked with ("notion"), so the chat can show its logo.
+    Taken from the call's own arguments: the app key, or the start of the action name."""
+    if step.kind != "app":
+        return ""
+    named = str(step.arguments.get("app") or "").strip().lower()
+    action = str(step.arguments.get("action") or "").split("_")[0].lower()
+    key = named or action
+    return key if _APP_KEY.match(key) else ""
+
+
 def _trace_entry(step: StepRecord) -> dict:
     # "ok" is False when the tool refused or failed, so the owner sees it didn't work.
     entry = {"tool": step.tool, "write": step.tool in tools.WRITE_TOOLS, "ok": step.ran and step.result.ok}
     if step.result.stat:
         entry["stat"] = step.result.stat
+    app = _app_used(step)
+    if app:
+        entry["app"] = app
     if step.result.card:
         entry["card"] = step.result.card  # a dashboard card shown under the reply
     if step.result.prompt:
