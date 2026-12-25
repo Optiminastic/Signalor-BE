@@ -20,6 +20,7 @@ from .views import (
     TrackingView,
 )
 from .views_batches import BatchDecideView, BatchDetailView, BatchListView
+from .views_brain import BrainView
 from .views_business_profile import (
     BusinessProfileCheckView,
     BusinessProfileDraftView,
@@ -62,7 +63,7 @@ from .views_indexing import (
 )
 from .views_keyword_tools import KeywordToolConnectView, KeywordToolDisconnectView, KeywordToolListView
 from .views_keywords import KeywordsRefreshView, KeywordsView
-from .views_memory import MemoryDetailView, MemoryListView
+from .views_memory import MemoryAcceptView, MemoryDetailView, MemoryListView
 from .views_prompt_presence import PromptPresenceCheckView, PromptPresenceView
 from .views_runs import AgentStatusView, RoutineDetailView, RoutineListView, RunDetailView, RunListView
 from .views_safety import SafetyChallengeView, SafetyChangeListView, SafetyConfirmView
@@ -212,8 +213,14 @@ urlpatterns = [
     path("programs/<str:org_slug>/runs/", RunListView.as_view(), name="runs"),
     path("programs/<str:org_slug>/agent-status/", AgentStatusView.as_view(), name="agent-status"),
     path("programs/<str:org_slug>/runs/<int:run_id>/", RunDetailView.as_view(), name="run"),
+    path("programs/<str:org_slug>/brain/", BrainView.as_view(), name="brain"),
     path("programs/<str:org_slug>/memories/", MemoryListView.as_view(), name="memories"),
     path("programs/<str:org_slug>/memories/<int:memory_id>/", MemoryDetailView.as_view(), name="memory"),
+    path(
+        "programs/<str:org_slug>/memories/<int:memory_id>/accept/",
+        MemoryAcceptView.as_view(),
+        name="memory-accept",
+    ),
     path("programs/<str:org_slug>/routines/", RoutineListView.as_view(), name="routines"),
     path("programs/<str:org_slug>/routines/<str:key>/", RoutineDetailView.as_view(), name="routine"),
     path(

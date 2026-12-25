@@ -45,6 +45,19 @@ def build_context(run_or_org, *, max_chars: int = _DEFAULT_MAX_CHARS) -> str:
     return ""
 
 
+def approved_sections(org) -> list[tuple[str, str]]:
+    """``(title, body)`` for each section of the org's APPROVED profile, in card order.
+
+    Empty without an approved profile. A section with nothing in it is left out, so a
+    caller can tell which parts of the brand are still unknown.
+    """
+    sections = []
+    for block in _approved_blocks_cached(org):
+        title, _, body = block.partition("\n")
+        sections.append((title.removeprefix("## ").strip(), body.strip()))
+    return sections
+
+
 def _approved_blocks_cached(org) -> list[str]:
     """Rendered blocks of the org's APPROVED profile, cached per org (Epic 7).
 

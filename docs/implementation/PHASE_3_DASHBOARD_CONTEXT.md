@@ -175,3 +175,39 @@ The Agent accepted only the owner's email, so everyone else saw "Brand not found
 
 - Run the live eval once credits are available, and tune the prompt on what fails.
 - Per-page "ask the Agent" buttons.
+
+## Brain: what the agent knows about the brand, and how it learns
+
+`GET /api/growth/programs/<slug>/brain/` returns one map for the owner (`services/brain/`).
+It is built from the same tables the agent runs on, so it cannot describe an agent that does not exist.
+
+- Jobs: the chat and each routine, with its goal, day, budget and last review.
+- Skills: one item per `ToolKind`, listing its tools.
+- The brand: one item per section of the approved brand profile (identity, verified facts, positioning, audience, voice, competitors).
+- Always told: the owner's preferences and the dashboard snapshot.
+- Knowledge: every dashboard area and the website knowledge base.
+- Connected tools: Gmail, contact finders, Buffer, Search Console, publishing and connected apps.
+
+Each item has a status.
+`empty` means the agent has not learned it, `review` means a suggested note waits for the owner, `stale` means the data is over 30 days old.
+
+### Learning
+
+Memory notes (`AgentMemory`) now carry a `topic`, so a note is filed under the part of the brand it is about.
+The `remember` tool takes an optional `topic`.
+
+A note has a `status`.
+
+- `accepted`: the agent follows it in every chat and run.
+- `suggested`: proposed, and invisible to the agent until the owner accepts it.
+
+When the owner rejects a draft and gives a reason, `services/memory/learning.py` proposes that reason as a suggested note.
+Only the owner's own words are used, never a draft, a web page or model output.
+A failure while proposing never fails the rejection.
+
+- `POST programs/<slug>/memories/<id>/accept/` keeps a suggestion.
+- `DELETE programs/<slug>/memories/<id>/` dismisses it.
+- Limits: 30 kept notes and 10 waiting suggestions per brand, 300 characters each.
+
+Migration `0037_memory_topics_and_suggestions` is additive.
+Existing notes become accepted notes under `preferences`.

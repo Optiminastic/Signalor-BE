@@ -29,9 +29,11 @@ from ..models import (
     GrowthTask,
     ImmutableRecordError,
 )
+from ..models_memory import AgentMemory
 from ..services.control import actions, approvals, dispatch
 from ..services.execution import executor, guardrails
 from ..services.execution.channel_base import ChannelOutcome
+from ..services.memory import store as memory_store
 from .db_helpers import append_only_bypass
 from .test_api import OTHER_EMAIL, PRO_EMAIL
 from .test_execution_flow import REGISTRY, ExecutionTestCase, FakeChannel
@@ -172,6 +174,18 @@ class DecisionTests(ApprovalFlowTestCase):
         self.assertEqual(self.action.state, GrowthAction.State.REJECTED)
         self.assertEqual(self.task.status, GrowthTask.Status.SKIPPED)
         self.assertIn("Rejected", self.task.result_payload["skipped"])
+
+    def test_a_rejection_reason_is_proposed_as_a_note_for_the_owner_to_accept(self):
+        self.reject(reason="Not our tone, drop the exclamation marks")
+        suggestion = AgentMemory.objects.get(program=self.program)
+        self.assertEqual(suggestion.status, AgentMemory.Status.SUGGESTED)
+        self.assertEqual(suggestion.text, "Not our tone, drop the exclamation marks")
+        self.assertIn(self.task.title[:40], suggestion.evidence)
+        self.assertEqual(memory_store.list_for(self.program), [])
+
+    def test_a_rejection_without_a_reason_proposes_nothing(self):
+        self.reject()
+        self.assertFalse(AgentMemory.objects.filter(program=self.program).exists())
 
     def test_an_approval_can_be_withdrawn_by_rejecting_before_it_is_sent(self):
         self.approve()

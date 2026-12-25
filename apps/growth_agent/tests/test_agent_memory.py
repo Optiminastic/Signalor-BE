@@ -12,7 +12,7 @@ from ..models import AgentConversation, AgentMessage, GrowthProgram
 from ..models_memory import MEMORY_TEXT_CHARS, AgentMemory
 from ..services.agent import policy, registry
 from ..services.chat import agent, conversation, history, tools
-from ..services.memory import store
+from ..services.memory import learning, store
 from ..services.runs import context as run_context
 from ..services.runs.routines import CATALOGUE, WEEKLY_CONTENT_REVIEW
 from .test_api import OTHER_EMAIL, PRO_EMAIL
@@ -70,7 +70,68 @@ class StoreTests(MemoryBase):
         self.assertNotIn("France", store.block(self.program))
 
 
+class SuggestionTests(MemoryBase):
+    REASON = "Too salesy, we never use exclamation marks."
+
+    def test_a_suggestion_never_reaches_the_agent_until_it_is_accepted(self):
+        suggestion = store.suggest(self.program, self.REASON, "You rejected a draft.")
+        self.assertEqual(suggestion.status, AgentMemory.Status.SUGGESTED)
+        self.assertEqual(store.list_for(self.program), [])
+        self.assertEqual(store.block(self.program), store.NO_MEMORIES)
+        kept = store.accept(self.program, suggestion.id)
+        self.assertEqual(kept.status, AgentMemory.Status.ACCEPTED)
+        self.assertIn(self.REASON, store.block(self.program))
+        self.assertEqual(store.suggestions(self.program), [])
+
+    def test_nothing_is_proposed_twice_or_when_too_short(self):
+        self.assertIsNotNone(store.suggest(self.program, self.REASON, "evidence"))
+        self.assertIsNone(store.suggest(self.program, self.REASON.upper(), "evidence"))
+        self.assertIsNone(store.suggest(self.program, "no", "evidence"))
+        store.add(self.program, NOTE)
+        self.assertIsNone(store.suggest(self.program, NOTE, "evidence"))
+
+    def test_suggestions_have_a_hard_limit_and_are_clipped(self):
+        for index in range(store.MAX_SUGGESTIONS):
+            store.suggest(self.program, f"Feedback number {index} from the owner", "evidence")
+        self.assertIsNone(store.suggest(self.program, "One piece of feedback too many", "evidence"))
+        store.remove(self.program, store.suggestions(self.program)[0].id)
+        long = store.suggest(self.program, "x" * (MEMORY_TEXT_CHARS + 50), "e" * 999)
+        self.assertEqual((len(long.text), len(long.evidence)), (MEMORY_TEXT_CHARS, MEMORY_TEXT_CHARS))
+
+    def test_accepting_is_refused_when_memory_is_full_and_scoped_to_the_brand(self):
+        suggestion = store.suggest(self.program, self.REASON, "evidence")
+        self.assertIsNone(store.accept(self.other_program, suggestion.id))
+        for index in range(store.MAX_MEMORIES):
+            store.add(self.program, f"Standing preference number {index}")
+        with self.assertRaises(store.MemoryRejected):
+            store.accept(self.program, suggestion.id)
+
+    def test_the_owner_saying_the_same_thing_keeps_the_suggestion(self):
+        suggestion = store.suggest(self.program, self.REASON, "evidence")
+        kept = store.add(self.program, self.REASON, AgentMemory.Source.OWNER)
+        self.assertEqual((kept.id, kept.status), (suggestion.id, AgentMemory.Status.ACCEPTED))
+
+    def test_a_rejection_reason_is_proposed_with_where_it_came_from(self):
+        action = mock.Mock(task_id=7, task=mock.Mock(title="Pitch to Example Weekly"))
+        suggestion = learning.from_rejection(self.program, action, f"  {self.REASON}  ")
+        self.assertEqual(suggestion.text, self.REASON)
+        self.assertEqual(suggestion.source, AgentMemory.Source.FEEDBACK)
+        self.assertIn("Pitch to Example Weekly", suggestion.evidence)
+        self.assertIsNone(learning.from_rejection(self.program, action, "   "))
+
+    def test_a_failure_while_learning_never_fails_the_rejection(self):
+        action = mock.Mock(task_id=None)
+        with mock.patch.object(learning.store, "suggest", side_effect=RuntimeError("down")):
+            self.assertIsNone(learning.from_rejection(self.program, action, self.REASON))
+
+
 class ToolTests(MemoryBase):
+    def test_remember_files_the_note_under_its_topic(self):
+        saved = self.call("remember", note="Our readers are agency owners.", topic="audience")
+        self.assertEqual(saved["topic"], "audience")
+        made_up = self.call("remember", note="We ship from Leeds only.", topic="nonsense")
+        self.assertEqual(made_up["topic"], AgentMemory.Topic.PREFERENCES)
+
     def test_remember_saves_and_forget_deletes(self):
         saved = self.call("remember", note=NOTE)
         self.assertTrue(saved["saved"])
@@ -114,6 +175,33 @@ class ApiTests(MemoryBase):
         self.assertEqual(self.signed("GET", self.base, PRO_EMAIL).data["limit"], store.MAX_MEMORIES)
         self.assertEqual(self.signed("DELETE", f"{self.base}{row['id']}/", PRO_EMAIL).status_code, 204)
         self.assertEqual(self.signed("GET", self.base, PRO_EMAIL).data["memories"], [])
+
+    def test_the_owner_accepts_or_dismisses_a_suggestion(self):
+        first = store.suggest(
+            self.program, "Too salesy, drop the exclamation marks.", "You rejected a draft."
+        )
+        second = store.suggest(self.program, "Never pitch on a Friday afternoon.", "You rejected a draft.")
+        listed = self.signed("GET", self.base, PRO_EMAIL).data
+        self.assertEqual([row["id"] for row in listed["suggestions"]], [second.id, first.id])
+        self.assertEqual(listed["suggestions"][0]["evidence"], "You rejected a draft.")
+        self.assertEqual(listed["memories"], [])
+        accepted = self.signed("POST", f"{self.base}{first.id}/accept/", PRO_EMAIL)
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual([row["id"] for row in accepted.data["memories"]], [first.id])
+        self.assertEqual(self.signed("DELETE", f"{self.base}{second.id}/", PRO_EMAIL).status_code, 204)
+        self.assertEqual(self.signed("GET", self.base, PRO_EMAIL).data["suggestions"], [])
+
+    def test_another_owner_cannot_accept(self):
+        suggestion = store.suggest(self.program, "Too salesy, drop the exclamation marks.", "evidence")
+        self.assertEqual(
+            self.signed("POST", f"{self.base}{suggestion.id}/accept/", OTHER_EMAIL).status_code, 404
+        )
+        self.assertEqual(store.list_for(self.program), [])
+
+    def test_a_note_can_be_added_under_a_topic(self):
+        self._body = {"text": NOTE, "topic": "voice"}
+        created = self.signed("POST", self.base, PRO_EMAIL)
+        self.assertEqual(created.data["memories"][0]["topic"], "voice")
 
     def test_a_bad_note_is_a_400_with_the_reason(self):
         self._body = {"text": "hi"}

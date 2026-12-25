@@ -54,23 +54,27 @@ def _line(area: Area, value: dict | str) -> str:
     return f"- {area.key} | {area.where} | {figures[:MAX_AREA_CHARS]}"
 
 
-def _render(scope: BrandScope) -> str:
+def _render(scope: BrandScope, values: dict[str, dict | str] | None = None) -> str:
     analysis = (
         ANALYSIS_NOTE.format(date=scope.run.created_at.date().isoformat())
         if scope.run is not None
         else NO_ANALYSIS_NOTE
     )
     header = HEADER.format(now=timezone.now().strftime("%Y-%m-%d %H:%M"), analysis=analysis)
-    values = summaries(scope)
+    values = summaries(scope) if values is None else values
     return "\n".join([header, *(_line(area, values[area.key]) for area in AREAS)])
 
 
-def text(program: GrowthProgram) -> str:
-    """The snapshot as prompt text, at most ``CACHE_SECONDS`` old."""
+def text(program: GrowthProgram, values: dict[str, dict | str] | None = None) -> str:
+    """The snapshot as prompt text, at most ``CACHE_SECONDS`` old.
+
+    ``values`` are area summaries the caller already has (from ``summaries``); they are
+    used only when the text has to be built, so the areas are not read twice.
+    """
     key = _cache_key(program)
     cached = cache.get(key)
     if isinstance(cached, str):
         return cached
-    rendered = _render(scope_for(program))
+    rendered = _render(scope_for(program), values)
     cache.set(key, rendered, CACHE_SECONDS)
     return rendered

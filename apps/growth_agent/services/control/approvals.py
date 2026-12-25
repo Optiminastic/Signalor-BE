@@ -22,6 +22,7 @@ from django.utils import timezone
 
 from ...models import AgentActionLog, ApprovalDecision, GrowthAction, GrowthProgram, GrowthTask
 from ..execution import audit
+from ..memory import learning
 from . import actions, safety, trail
 
 ROLE_OWNER = "owner"
@@ -162,6 +163,8 @@ def decide(program: GrowthProgram, public_id: str, request: DecisionRequest) -> 
             {"action": action.public_id, "version": request.version_number},
             actor_email=request.actor_email,
         )
+        if request.decision == ApprovalDecision.Decision.REJECTED:
+            learning.from_rejection(program, action, request.reason)
     return action
 
 

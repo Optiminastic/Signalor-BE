@@ -14,6 +14,7 @@ from ..context import snapshot
 from ..execution.brand import brand_block, display_name
 from ..memory import store as memory_store
 from ..planning.plan import active_cycle
+from . import recap
 from .routines import RoutineSpec
 
 SYSTEM_PROMPT = """You are the Signalor Growth Agent working on your own for {brand} ({url}). Today is {today}.
@@ -22,6 +23,8 @@ SYSTEM_PROMPT = """You are the Signalor Growth Agent working on your own for {br
 {brand_context}
 
 {memory}
+
+{previous_run}
 
 {dashboard}
 For more than the snapshot shows, call read_dashboard with that area's key.
@@ -51,5 +54,6 @@ def messages_for(program: GrowthProgram, spec: RoutineSpec, today: date) -> list
         brand_context=brand_block(program.organization),
         dashboard=snapshot.text(program),
         memory=memory_store.block(program),
+        previous_run=recap.block(program, spec.key),
     )
     return [{"role": "system", "content": system}, {"role": "user", "content": spec.goal}]

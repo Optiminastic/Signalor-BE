@@ -94,8 +94,25 @@ Writes return the ids they changed, which the verification step re-reads.
 
 - `routines.py`: the built-in routine catalogue (first: `weekly_content_review`) with its goal, policy, budget and default weekday; `ensure_routines(program)`.
 - `scheduler.py`: `enqueue_due(program, today)` creates one queued run per routine per day (unique `idempotency_key` `routine:<id>:<date>`), called from the brand tick.
+- `recap.py`: what a run is told about the routine's last run. See 3.5a.
 - `runner.py`: claims a run (`select_for_update(skip_locked)`), builds the context, drives the loop, records steps, verifies changes, and finalizes the status and Activity line.
 - `recovery.py`: a run left `running` past its time budget plus a margin (a worker died) is marked `failed` with reason `stale`.
+
+### 3.5a Run recap (2026-12-24)
+
+Every run used to start cold: the prompt held the brand, memory and dashboard, and nothing about earlier runs.
+`recap.block(program, routine_key)` now adds one section to the run's system prompt (`context.py`, `{previous_run}`).
+
+- Which run: the newest run of the same routine and brand that is `succeeded`, `stopped` or `needs_review`. A `failed` run judged nothing and is skipped. The run being started is `running`, so it never recaps itself.
+- What it says: the date, the status, the run's own summary, and one line per task it added (`changed_task_ids`, at most 10).
+- Owner feedback per task, from stored rows only: the task's status (done, waiting for approval, still planned, failed), the skip note in `result_payload["skipped"]`, the owner's latest stated reason on a rejected draft (`ApprovalDecision.reason`), or "removed from the plan" when the task is gone.
+- Guidance to the model: do not repeat the work; skipped, rejected or removed work is feedback; done or approved work shows what the owner wants more of.
+- Tenant isolation: tasks and decisions are read scoped to the brand, so an id from another brand reads as removed and never shows its title or reason.
+- Untrusted text: the summary, titles and reasons are stored text that a model or a person wrote. Each is cut to one line and a fixed length (600, 120 and 200 characters), and the section is labelled a record, not instructions. It guides choices only: policy, caps and approvals stay in code.
+- Cost: three queries per run start (the run, its tasks, the rejections), no model call, no migration, no API change.
+- Tests: `test_run_recap.py` (17).
+
+Not done: the chat does not show the recap, and the recap covers one earlier run, not a history.
 
 ### 3.6 New planning tool: `add_calendar_task`
 
