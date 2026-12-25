@@ -15,7 +15,7 @@ from django.conf import settings
 from ...models import GrowthProgram
 from ...models_runs import AgentRoutine, AgentRun
 from ..planning.plan import active_cycle
-from .routines import RoutineSpec, ensure_routines, spec_for
+from .routines import RoutineSpec, ensure_routines, spec_of
 
 ACTIVE_STATUSES = (AgentRun.Status.QUEUED, AgentRun.Status.RUNNING)
 
@@ -65,7 +65,7 @@ def enqueue_due(program: GrowthProgram, today: date) -> list[AgentRun]:
         return []
     created_runs = []
     for routine in ensure_routines(program):
-        spec = spec_for(routine.key)
+        spec = spec_of(routine)
         if spec is None or not _due(routine, today):
             continue
         if spec.needs_open_plan and active_cycle(program) is None:
@@ -86,8 +86,9 @@ def enqueue_due(program: GrowthProgram, today: date) -> list[AgentRun]:
 
 def start_manual(program: GrowthProgram, key: str, email: str, now: datetime) -> AgentRun:
     """The owner starts a routine now. One active run per brand at a time."""
-    spec = spec_for(key)
-    if spec is None:
+    routine = next((r for r in ensure_routines(program) if r.key == key), None)
+    spec = None if routine is None else spec_of(routine)
+    if routine is None or spec is None:
         raise RunError("That routine does not exist.")
     if program.status != GrowthProgram.Status.ACTIVE:
         raise RunError("The program is not running, so the agent can't work on it now.")
@@ -95,7 +96,6 @@ def start_manual(program: GrowthProgram, key: str, email: str, now: datetime) ->
         raise RunError("There is no open month plan to work on yet.")
     if AgentRun.objects.filter(program=program, status__in=ACTIVE_STATUSES).exists():
         raise RunError("The agent is already working on this brand. Try again when that run finishes.")
-    routine = next(r for r in ensure_routines(program) if r.key == key)
     run_key = f"manual:{program.id}:{key}:{now:%Y%m%d%H%M}"
     run, created = _create(program, routine, spec, key=run_key, trigger=AgentRun.Trigger.MANUAL, email=email)
     if created:

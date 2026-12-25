@@ -218,3 +218,24 @@ Remaining:
 - Multi-agent orchestration (roadmap Phase 6).
 - Browser automation.
 - Any change to approval defaults or to how channels send.
+
+## 3.6 Routines the owner makes
+
+The owner can write a routine of their own: a name, what to check in their own words, and a weekday.
+The idea comes from the ads agent's chat routines; the code is Signalor's own.
+
+- Stored on `AgentRoutine` (`title`, `instruction`, `can_plan`), with a key of the form `custom-<id>`.
+- `POST programs/<slug>/routines/` creates one, `DELETE programs/<slug>/routines/<key>/` deletes it.
+- Built-in routines can be switched off, never deleted.
+
+What a custom routine may do never comes from its text.
+
+- Read only (`policy.BRIEF`) by default.
+- Read and add up to five tasks (`policy.ROUTINE`) when the owner turns on "may add tasks".
+- A fixed budget: 12 steps, $0.40 and 10 minutes a run.
+- At most 10 custom routines per brand, 600 characters of instruction each.
+
+The instruction is quoted in the run's goal as the owner's words, with a line that it cannot grant more permissions.
+Connected apps (`ToolKind.APP`) stay chat only, so a routine cannot read them.
+
+Migration `0038_custom_routines` is additive.

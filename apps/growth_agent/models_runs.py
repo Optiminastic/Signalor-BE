@@ -22,7 +22,14 @@ class AgentRoutine(models.Model):
     program = models.ForeignKey(
         "growth_agent.GrowthProgram", on_delete=models.CASCADE, related_name="routines"
     )
-    key = models.CharField(max_length=40)  # a key of ``services.runs.routines.CATALOGUE``
+    # A key of ``services.runs.routines.CATALOGUE``, or ``custom-<id>`` for one the owner made.
+    key = models.CharField(max_length=40)
+    # Only for a routine the owner made: its name, what they asked for in their own words,
+    # and whether it may add tasks to the plan. Built-in routines keep these empty.
+    title = models.CharField(max_length=80, blank=True, default="")
+    instruction = models.TextField(blank=True, default="")
+    can_plan = models.BooleanField(default=False)
+    created_by_email = models.EmailField(blank=True, default="")
     enabled = models.BooleanField(default=True)
     weekday = models.PositiveSmallIntegerField(default=0)  # Monday = 0
     last_run_on = models.DateField(null=True, blank=True)

@@ -31,7 +31,7 @@ from ..context.scope import BrandScope
 from ..execution.brand import BRAND_BLOCK_CHARS, NO_BRAND_CONTEXT, brand_block
 from ..memory import store as memory_store
 from ..runs import recap
-from ..runs.routines import RoutineSpec, ensure_routines, spec_for
+from ..runs.routines import RoutineSpec, ensure_routines, spec_of
 
 OK = "ok"
 EMPTY = "empty"
@@ -151,7 +151,7 @@ def jobs(program: GrowthProgram) -> list[dict]:
     )
     routines = []
     for row in ensure_routines(program):
-        spec = spec_for(row.key)
+        spec = spec_of(row)
         if spec is not None:
             routines.append(_routine_node(program, spec, row.enabled, row.weekday))
     return [chat, *routines]
@@ -161,7 +161,7 @@ def job_policies(program: GrowthProgram) -> dict[str, policy.Policy]:
     """Which kinds of tool each job may use: the chat with Search on, each routine by its spec."""
     policies = {CHAT_JOB: policy.CHAT_WITH_SEARCH}
     for row in program.routines.all():
-        spec = spec_for(row.key)
+        spec = spec_of(row)
         if spec is not None:
             policies[job_id(spec.key)] = spec.policy
     return policies

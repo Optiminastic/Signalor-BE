@@ -14,6 +14,7 @@ from ..models import GrowthProgram
 from ..services.agent import app_tools, policy
 from ..services.connectors import service
 from ..services.connectors.provider import (
+    KEY_PROBLEM,
     ActionInfo,
     ComposioProvider,
     Connection,
@@ -90,10 +91,19 @@ class ProviderTests(SimpleTestCase):
         self.assertEqual(found[0].toolkit, "webflow")
 
     def test_the_key_goes_in_a_header_and_errors_are_worded_for_people(self):
-        provider, session = self.provider(reply(status=403, body={"error": {"message": "No access"}}))
+        provider, session = self.provider(reply(status=422, body={"error": {"message": "No access"}}))
         with self.assertRaisesMessage(ConnectorError, "No access"):
             provider.connections("signalor-org-1")
         self.assertEqual(session.request.call_args.kwargs["headers"], {"x-api-key": "key"})
+
+    def test_a_refused_key_never_shows_the_providers_words(self):
+        for refused in (401, 403):
+            body = {"error": {"message": "Invalid API key: ck_**abcd"}}
+            provider, _ = self.provider(reply(status=refused, body=body))
+            with self.assertRaises(ConnectorError) as raised:
+                provider.connections("signalor-org-1")
+            self.assertEqual(str(raised.exception), KEY_PROBLEM)
+            self.assertNotIn("ck_", str(raised.exception))
 
     def test_an_unreachable_service_is_one_clear_error(self):
         import requests

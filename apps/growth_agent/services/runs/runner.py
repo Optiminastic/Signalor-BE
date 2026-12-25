@@ -32,7 +32,7 @@ from ..agent.model import ModelClient, OpenRouterModel
 from ..agent.plan_tools import tasks_exist
 from ..agent.results import render
 from . import context
-from .routines import spec_for
+from .routines import spec_for_program
 
 logger = logging.getLogger("apps")
 
@@ -137,7 +137,7 @@ def _log(run: AgentRun) -> None:
 
 
 def _drive(run: AgentRun, model: ModelClient, today: date, clock: Callable[[], float]) -> LoopOutcome:
-    spec = spec_for(run.routine_key)
+    spec = spec_for_program(run.program, run.routine_key)
     if spec is None:
         raise LookupError(f"unknown routine {run.routine_key}")
     budget = Budget(run.max_steps, float(run.max_cost_usd), float(run.max_seconds))

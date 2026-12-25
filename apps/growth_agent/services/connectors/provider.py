@@ -32,6 +32,12 @@ MAX_ERROR = 300
 PAGE_SIZE = 100
 TOOLS_PAGE_SIZE = 40
 UNREACHABLE = "The integration service could not be reached."
+# Statuses that mean the provider did not accept this server's own API key.
+KEY_REFUSED = frozenset({401, 403})
+KEY_PROBLEM = (
+    "More apps are not available right now: this site's link to the integration service needs "
+    "attention. Nothing is wrong with your account."
+)
 REFUSED = "The integration service refused that."
 
 
@@ -117,6 +123,11 @@ class ComposioProvider:
             )
         except requests.RequestException as exc:
             raise ConnectorError(UNREACHABLE) from exc
+        if response.status_code in KEY_REFUSED:
+            # Our own key was refused: an operator problem. The provider's words name the key
+            # (masked), so they are never passed on; the owner gets a fixed message.
+            logger.error("composio refused the API key: %s %s -> %s", method, path, response.status_code)
+            raise ConnectorError(KEY_PROBLEM)
         if response.status_code >= 400:
             # The body can echo arguments back, so only the status is logged.
             logger.warning("composio %s %s -> %s", method, path, response.status_code)

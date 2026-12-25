@@ -15,7 +15,16 @@ from dataclasses import dataclass, replace
 
 from ...models import CHANNELS, GrowthProgram
 from ..chat import article_tools, insight_tools, read_tools, status_tools, write_tools
-from . import app_tools, dashboard_tools, memory_tools, outreach_tools, plan_tools, stats, web_tools
+from . import (
+    app_tools,
+    dashboard_tools,
+    memory_tools,
+    outreach_tools,
+    plan_tools,
+    routine_tools,
+    stats,
+    web_tools,
+)
 from .results import Failure, ToolKind, ToolResult, nearest
 
 logger = logging.getLogger("apps")
@@ -404,6 +413,27 @@ TOOLS: tuple[Tool, ...] = (
         description=memory_tools.FORGET_DESCRIPTION,
         parameters=memory_tools.FORGET_PARAMETERS,
         handler=memory_tools.forget,
+    ),
+    Tool(
+        name="list_routines",
+        kind=ToolKind.READ,
+        description=routine_tools.LIST_DESCRIPTION,
+        parameters=_NO_ARGS,
+        handler=routine_tools.list_routines,
+    ),
+    Tool(
+        name="create_routine",
+        kind=ToolKind.CONTROL,
+        description=routine_tools.CREATE_DESCRIPTION,
+        parameters=routine_tools.CREATE_PARAMETERS,
+        handler=routine_tools.create_routine,
+    ),
+    Tool(
+        name="delete_routine",
+        kind=ToolKind.CONTROL,
+        description=routine_tools.DELETE_DESCRIPTION,
+        parameters=routine_tools.DELETE_PARAMETERS,
+        handler=routine_tools.delete_routine,
     ),
 )
 
