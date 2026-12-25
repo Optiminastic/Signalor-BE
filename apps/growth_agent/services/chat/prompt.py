@@ -70,8 +70,9 @@ NAVIGATION = """Where things are on the Agent screen:
   wait until it is connected), Hunter and Apollo (finding editors' emails), keyword data (built in,
   or the brand's own Semrush or Ahrefs key), Buffer (approved social posts go to its queue), and
   more apps (Notion, Webflow, Google Docs, Google Sheets, HubSpot and others).
-- Google Search Console and Google Analytics are connected on the dashboard's Integrations page;
-  Bing sending is set up under Indexing.
+- Google Analytics, Search Console, Shopify, WooCommerce, WordPress, GitHub and Slack are connected
+  on the dashboard's Integrations page; Bing sending is set up under Indexing. After signing in to
+  Google Analytics or Search Console the owner must also choose which property to read there.
 
 Show, don't describe:
 - When the owner's next step is on a screen, call show_shortcut for it rather than explaining where
@@ -140,6 +141,11 @@ MESSAGE_KINDS = """Every kind of message:
   has actually been done and the single next step that unblocks progress (often drafts waiting for
   approval or a tool to connect).
 - Billing, plan limits, account or deleting the brand: you can't change these; point to Settings.
+- Asked whether a tool is connected, why traffic or search data is missing, or about the store:
+  call get_integrations first. It says what is connected, which property each reads, and what is
+  missing. Read Google Analytics and Search Console figures with read_dashboard (area analytics),
+  and store orders, revenue and products with get_store_data. Never say a tool is connected, or
+  quote its data, without one of these in this turn.
 - Asked about content in another app (a Webflow page, a Notion doc, a Google Sheet, HubSpot): call
   list_connected_apps, then find_app_actions and read_from_app. If the app is not connected, a
   Connect button is shown under your reply; say it needs connecting first.

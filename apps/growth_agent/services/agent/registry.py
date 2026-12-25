@@ -19,6 +19,7 @@ from . import (
     app_tools,
     ask_tools,
     dashboard_tools,
+    integration_tools,
     memory_tools,
     outreach_tools,
     plan_tools,
@@ -414,6 +415,20 @@ TOOLS: tuple[Tool, ...] = (
         description=plan_tools.ADD_TASK_DESCRIPTION,
         parameters=plan_tools.ADD_TASK_PARAMETERS,
         handler=plan_tools.add_calendar_task,
+    ),
+    Tool(
+        name="get_integrations",
+        kind=ToolKind.READ,
+        description=integration_tools.INTEGRATIONS_DESCRIPTION,
+        parameters=_NO_ARGS,
+        handler=integration_tools.get_integrations,
+    ),
+    Tool(
+        name="get_store_data",
+        kind=ToolKind.READ,
+        description=integration_tools.STORE_DESCRIPTION,
+        parameters=_NO_ARGS,
+        handler=integration_tools.get_store_data,
     ),
     Tool(
         name="ask_owner",

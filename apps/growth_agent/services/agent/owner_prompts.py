@@ -30,6 +30,9 @@ CORE_TOOLS: dict[str, tuple[str, str, str]] = {
     ),
     "search_console": ("Google Search Console", "dashboard", "Google clicks, index status and queries."),
     "google_analytics": ("Google Analytics", "dashboard", "Sessions, top pages and traffic sources."),
+    "shopify": ("Shopify", "dashboard", "Orders, revenue and top products from your store."),
+    "woocommerce": ("WooCommerce", "dashboard", "Orders, revenue and top products from your store."),
+    "wordpress": ("WordPress", "dashboard", "Posts and pages on your site."),
 }
 APPS: dict[str, str] = dict(FEATURED)
 APP_UNLOCKS = "The Agent can read it, and change it only after you approve."
@@ -50,6 +53,7 @@ PLACES: dict[str, tuple[str, str, str]] = {
     "memory": ("Memory", "tab", "memory"),
     "weekly_report": ("Weekly report", "tab", "report"),
     "dashboard_overview": ("Overview", "page", ""),
+    "dashboard_integrations": ("Integrations", "page", "integrations"),
     "prompt_tracker": ("Prompt Tracker", "page", "prompt-tracker"),
     "competitors": ("Competitors", "page", "competitors"),
     "site_actions": ("Actions", "page", "actions"),
@@ -69,7 +73,8 @@ def clip(text: object, limit: int = MAX_TEXT_CHARS) -> str:
 
 
 def tool_keys() -> list[str]:
-    return [*CORE_TOOLS, *APPS]
+    """Every tool a connect button can be for. A name in both tables is our own tool."""
+    return [*CORE_TOOLS, *(key for key in APPS if key not in CORE_TOOLS)]
 
 
 def connect(tool: str, reason: str = "") -> dict | None:

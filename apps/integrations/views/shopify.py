@@ -30,7 +30,7 @@ from ..serializers import (
 from ._shared import (
     _append_query_params,
     _deactivate_other_store_integration,
-    _get_org_or_400,
+    _org_id_param,
     _resolve_org,
     _resolve_shopify_redirect_uri,
     _sign_state,
@@ -49,7 +49,9 @@ class ShopifyConnectView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        org, err = _get_org_or_400(data["email"])
+        # The brand on screen, not the account's first one: a store connected from
+        # brand B must not land on brand A.
+        org, err = _resolve_org(data["email"], _org_id_param(request))
         if err:
             return err
 

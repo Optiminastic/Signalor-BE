@@ -21,7 +21,6 @@ from ..serializers import (
 )
 from ._shared import (
     GSC_SCOPES,
-    _get_org_or_400,
     _gsc_redirect,
     _org_id_param,
     _requested_days,
@@ -189,7 +188,7 @@ class GSCSitesListView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -226,7 +225,7 @@ class GSCSelectSiteView(APIView):
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
 
-        org, err = _get_org_or_400(data["email"])
+        org, err = _resolve_org(data["email"], _org_id_param(request))
         if err:
             return err
 
@@ -269,7 +268,7 @@ class GSCSyncView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -314,7 +313,7 @@ class GSCDataView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -407,7 +406,7 @@ class GSCUrlInspectView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -461,7 +460,7 @@ class GSCCoverageView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -585,7 +584,7 @@ class GSCSitemapsView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 

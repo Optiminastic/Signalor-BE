@@ -9,9 +9,26 @@ from .models import (
     WordPressDataSnapshot,
 )
 
+# Metadata keys that hold something secret (a store's HMAC secret, its storefront
+# password). They stay server-side and are never returned by the API.
+_SECRET_MARKERS = ("secret", "password", "token", "hmac")
+
+
+def public_metadata(metadata: dict | None) -> dict:
+    """``metadata`` as the API may return it: secret values are left out."""
+    return {
+        key: value
+        for key, value in (metadata or {}).items()
+        if not any(marker in str(key).lower() for marker in _SECRET_MARKERS)
+    }
+
 
 class IntegrationSerializer(serializers.ModelSerializer):
     provider_display = serializers.CharField(source="get_provider_display", read_only=True)
+    metadata = serializers.SerializerMethodField()
+
+    def get_metadata(self, obj) -> dict:
+        return public_metadata(obj.metadata)
 
     class Meta:
         model = Integration

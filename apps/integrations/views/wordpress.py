@@ -26,6 +26,8 @@ from ..serializers import (
 from ._shared import (
     _deactivate_other_store_integration,
     _get_org_or_400,
+    _org_id_param,
+    _resolve_org,
     _sign_state,
     _verify_state,
     logger,
@@ -47,7 +49,7 @@ class WordPressConnectView(APIView):
         if not email or not site_url:
             return Response({"error": "email and site_url are required."}, status=status.HTTP_400_BAD_REQUEST)
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -327,7 +329,7 @@ class WordPressDisconnectView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -361,7 +363,7 @@ class WordPressSyncView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
@@ -399,7 +401,7 @@ class WordPressDataView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        org, err = _get_org_or_400(email)
+        org, err = _resolve_org(email, _org_id_param(request))
         if err:
             return err
 
