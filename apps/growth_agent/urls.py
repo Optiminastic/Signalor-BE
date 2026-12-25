@@ -30,7 +30,13 @@ from .views_business_profile import (
     BusinessProfileView,
 )
 from .views_community import CommunityRepliesView, CommunityReplyView, CommunityTopicView, CommunityView
-from .views_connectors import ConnectorConnectView, ConnectorDisconnectView, ConnectorListView
+from .views_connectors import (
+    AppWriteDecisionView,
+    AppWriteListView,
+    ConnectorConnectView,
+    ConnectorDisconnectView,
+    ConnectorListView,
+)
 from .views_control import (
     APPROVE,
     REJECT,
@@ -209,6 +215,19 @@ urlpatterns = [
         "programs/<str:org_slug>/connectors/<str:app>/disconnect/",
         ConnectorDisconnectView.as_view(),
         name="connector-disconnect",
+    ),
+    path("programs/<str:org_slug>/app-writes/", AppWriteListView.as_view(), name="app-writes"),
+    path(
+        "programs/<str:org_slug>/app-writes/<int:write_id>/approve/",
+        AppWriteDecisionView.as_view(),
+        {"decision": "approve"},
+        name="app-write-approve",
+    ),
+    path(
+        "programs/<str:org_slug>/app-writes/<int:write_id>/reject/",
+        AppWriteDecisionView.as_view(),
+        {"decision": "reject"},
+        name="app-write-reject",
     ),
     path("programs/<str:org_slug>/runs/", RunListView.as_view(), name="runs"),
     path("programs/<str:org_slug>/agent-status/", AgentStatusView.as_view(), name="agent-status"),

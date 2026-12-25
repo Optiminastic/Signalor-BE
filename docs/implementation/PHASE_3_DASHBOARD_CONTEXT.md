@@ -211,3 +211,24 @@ A failure while proposing never fails the rejection.
 
 Migration `0037_memory_topics_and_suggestions` is additive.
 Existing notes become accepted notes under `preferences`.
+
+## Writing to connected apps, with the owner's approval
+
+The agent can propose a change in a connected app (create a Notion page, add a sheet row).
+It can never write by itself.
+
+- Chat tool `propose_app_write(action, arguments, summary)` records an `AppWrite` row with status `pending`.
+- `find_app_actions` takes `changes=true` to list actions that change data.
+- Both are `ToolKind.APP`, so they exist in chat only and never in a routine.
+
+Approval (`services/connectors/writes.py`):
+
+- Owner only: `POST programs/<slug>/app-writes/<id>/approve/` or `/reject/`. Agency admins can read, not decide.
+- The approval is tied to a hash of the action and its arguments. A row changed after it was shown is refused.
+- The row is claimed (`pending` to `running`) under a lock before the provider call, so it runs once.
+- The app is checked again at approval time: a disconnected app fails without a call.
+- If the provider cannot be reached mid-call, the row becomes `unknown` and is never retried.
+
+Limits: 10 pending changes per brand, 20,000 characters of arguments per change.
+
+Migration `0039_app_writes` is additive.

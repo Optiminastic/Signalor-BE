@@ -1086,6 +1086,7 @@ class ReplyGeneration(models.Model):
 
 
 # Agent runs live in their own module (this one is already large); importing it registers the models.
+from .models_apps import AppWrite  # noqa: E402, F401
 from .models_memory import AgentMemory  # noqa: E402, F401
 from .models_runs import AgentRoutine, AgentRun, AgentRunStep  # noqa: E402, F401
 
