@@ -1,8 +1,9 @@
 """Cited URLs: every page the brand's tracked AI answers cite, and how that changed.
 
 Uses the same answers as the Overview KPIs (services/prompt_kpis.py): the brand's
-live prompts, AI engines only (no Google search rows), non-empty answers, inside the
-period. Each page is compared with the previous period of the same length.
+live prompts, AI engines only (no Google search rows), the latest non-empty answer per
+prompt and engine in the period. So "Your site" here is the Overview's citation share.
+Each page is compared with the previous period of the same length.
 """
 
 from __future__ import annotations
@@ -11,9 +12,9 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from ..models import AnalysisRun, PromptCitation, PromptResult
+from ..models import AnalysisRun, PromptCitation
 from .answer_metrics import norm_domain
-from .prompt_kpis import NON_AI_ENGINES, Window
+from .prompt_kpis import Window, latest_answer_ids
 
 MAX_ROWS = 500
 SAMPLE_PROMPTS = 3
@@ -72,19 +73,6 @@ def _status(now: int, before: int, compared: bool) -> str | None:
     return "increased" if now > before else "decreased"
 
 
-def _answers(run: AnalysisRun, start, end):
-    return (
-        PromptResult.objects.filter(
-            prompt_track__analysis_run=run,
-            prompt_track__deleted_at__isnull=True,
-            checked_at__gte=start,
-            checked_at__lt=end,
-        )
-        .exclude(response_text="")
-        .exclude(engine__in=NON_AI_ENGINES)
-    )
-
-
 def _add(page: _Page, row: dict, in_window: bool) -> None:
     page.title = page.title or row["title"]
     page.owned = page.owned or row["is_brand"]
@@ -104,10 +92,11 @@ def _add(page: _Page, row: dict, in_window: bool) -> None:
         prompts.append(prompt)
 
 
-def _pages(run: AnalysisRun, window: Window) -> dict[str, _Page]:
-    previous = window.previous()
+def _pages(now: list[int], before: list[int]) -> dict[str, _Page]:
+    """Every page cited by the period's answers (``now``) or the previous period's."""
+    in_window = set(now)
     rows = (
-        PromptCitation.objects.filter(prompt_result__in=_answers(run, previous.start, window.end))
+        PromptCitation.objects.filter(prompt_result_id__in=[*now, *before])
         .exclude(domain="")
         .values(
             "url",
@@ -117,7 +106,6 @@ def _pages(run: AnalysisRun, window: Window) -> dict[str, _Page]:
             "is_competitor",
             "prompt_result_id",
             "prompt_result__engine",
-            "prompt_result__checked_at",
             "prompt_result__prompt_track__prompt_text",
         )
         .order_by("prompt_result__checked_at", "id")
@@ -126,7 +114,7 @@ def _pages(run: AnalysisRun, window: Window) -> dict[str, _Page]:
     for row in rows:
         key = page_key(row["url"])
         page = pages.setdefault(key, _Page(url=display_url(row["url"]), domain=norm_domain(row["domain"])))
-        _add(page, row, row["prompt_result__checked_at"] >= window.start)
+        _add(page, row, row["prompt_result_id"] in in_window)
     return pages
 
 
@@ -165,9 +153,10 @@ def _summary(current: list[_Page]) -> dict:
 
 def cited_urls(run: AnalysisRun, window: Window) -> dict:
     """Pages cited in the period, most cited first, then pages that stopped being cited."""
-    previous = window.previous()
-    compared = _answers(run, previous.start, previous.end).exists()
-    pages = list(_pages(run, window).values())
+    now = latest_answer_ids(run, window)
+    before = latest_answer_ids(run, window.previous())
+    compared = bool(before)
+    pages = list(_pages(now, before).values())
     current = [p for p in pages if p.now]
     ordered = sorted(pages, key=lambda p: (p.now == 0, -p.now, -p.before, p.url))
     return {

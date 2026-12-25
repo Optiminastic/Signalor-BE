@@ -90,7 +90,7 @@ class AnalysisTests(_Base):
         self.assertEqual((out["domains"][0]["category"], out["pending"]), (None, 1))
         DomainCategory.objects.create(domain="vercel.com", category="vendors", source="model")
         out = svc.domain_analysis(self.run, background=False)
-        self.assertEqual((out["domains"][0]["category"], out["pending"]), ("vendors", 0))
+        self.assertEqual((out["domains"][0]["category"], out["pending"]), ("brand", 0))
 
     def test_a_well_known_site_wins_over_an_old_stored_label(self):
         DomainCategory.objects.create(domain="medium.com", category="vendors", source="model")
@@ -152,7 +152,7 @@ class CompetitorTests(_Base):
         Competitor.objects.create(analysis_run=self.run, name="Self", url="https://acme.com")
         self.cite("https://blog.rival.io/post")
         out = svc.domain_analysis(self.run, background=False)
-        self.assertEqual(out["domains"][0]["category"], "vendors")
+        self.assertEqual(out["domains"][0]["category"], "competitors")
         self.assertFalse(DomainCategory.objects.filter(domain="blog.rival.io").exists())  # not global
 
 

@@ -300,29 +300,26 @@ class CitationSourcesView(APIView):
     def get(self, request, slug):
         from collections import defaultdict
 
-        from django.db.models import Count
+        from django.db.models import Count, Q
         from django.shortcuts import get_object_or_404
 
         from core.cache.keys import cached_or_compute
 
-        from ..models import PromptCitation, PromptResult
+        from ..services.analysis_answers import analysis_answers
 
         run = get_object_or_404(AnalysisRun, slug=slug)
 
         def _compute():
-            # Coverage denominator: the run's live AI answers (search rows are never answers).
-            answers = PromptResult.objects.filter(
-                prompt_track__analysis_run=run, prompt_track__deleted_at__isnull=True
-            ).count()
-            qs = PromptCitation.objects.filter(
-                prompt_result__prompt_track__analysis_run=run,
-                prompt_result__prompt_track__deleted_at__isnull=True,
-            ).exclude(domain="")
-
-            # One aggregate for the three count totals (shared with the Overview KPIs).
-            from ..services.answer_metrics import citation_totals
-
-            counts = citation_totals(run)
+            # The latest answer per prompt and engine, as the Overview KPIs count them, and
+            # the same for the analysis before (what "Citation changes" compares with).
+            batches = analysis_answers(run)
+            answers = len(batches.current)
+            qs = PromptCitation.objects.filter(prompt_result_id__in=batches.current).exclude(domain="")
+            counts = qs.aggregate(
+                total=Count("id"),
+                brand=Count("id", filter=Q(is_brand=True)),
+                rival=Count("id", filter=Q(is_competitor=True)),
+            )
 
             # Domain roll-up
             domain_rows = list(
@@ -400,10 +397,27 @@ class CitationSourcesView(APIView):
                 "domains": domains,
                 "your_pages": your_pages,
                 "rival_pages": rival_pages,
+                # Null when there is no analysis before this one.
+                "previous": _site_counts(batches.previous) if batches.previous else None,
             }
 
-        # v2: per-site coverage; search rows left out.
-        return Response(cached_or_compute(f"cite:v2:{slug}", 600, _compute))
+        # v3: latest answers only, with the analysis before.
+        return Response(cached_or_compute(f"cite:v3:{slug}", 600, _compute))
+
+
+def _site_counts(answer_ids: list[int]) -> dict:
+    """Citations per site in these answers: every site, so none reads as new by mistake."""
+    from django.db.models import Count
+
+    rows = (
+        PromptCitation.objects.filter(prompt_result_id__in=answer_ids)
+        .exclude(domain="")
+        .order_by()
+        .values("domain")
+        .annotate(total=Count("id"))
+    )
+    domains = [{"domain": r["domain"], "total": r["total"]} for r in rows]
+    return {"total_citations": sum(d["total"] for d in domains), "domains": domains}
 
 
 class VisibilitySeriesView(APIView):

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 
-from django.db.models import Avg, Case, Count, FloatField, Q, Value, When
+from django.db.models import Avg, Case, FloatField, Value, When
 
 from ..models import AnalysisRun, PromptCitation, PromptResult
 
@@ -99,23 +99,6 @@ def visibility_matrix(run: AnalysisRun) -> dict:
             }
         )
     return {"engines": engines, "rows": rows}
-
-
-def citation_totals(run: AnalysisRun) -> dict[str, int]:
-    """Citations in the run's answers: total, pointing at the brand, at competitors."""
-    counts = (
-        PromptCitation.objects.filter(
-            prompt_result__prompt_track__analysis_run=run,
-            prompt_result__prompt_track__deleted_at__isnull=True,
-        )
-        .exclude(domain="")
-        .aggregate(
-            total=Count("id"),
-            brand=Count("id", filter=Q(is_brand=True)),
-            rival=Count("id", filter=Q(is_competitor=True)),
-        )
-    )
-    return {k: counts[k] or 0 for k in ("total", "brand", "rival")}
 
 
 def brand_sentiment(run: AnalysisRun) -> int | None:

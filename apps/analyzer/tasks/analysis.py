@@ -64,8 +64,31 @@ def _brand_runs(run: AnalysisRun):
     return others.filter(email__iexact=email, url=run.url)
 
 
-def _adopt_brand_prompts(run: AnalysisRun, limit: int) -> dict[str, "PromptTrack"]:
-    """Move this brand's tracked prompts onto ``run``, keeping their identity.
+def _brand_prompts(run: AnalysisRun, limit: int) -> dict[str, "PromptTrack"]:
+    """The brand's tracked prompts on its earlier runs: {normalized prompt text: PromptTrack}."""
+    from ..models import PromptTrack
+
+    previous = _brand_runs(run)
+    if previous is None:
+        return {}
+
+    found: dict[str, PromptTrack] = {}
+    for track in (
+        PromptTrack.objects.filter(analysis_run__in=previous, deleted_at__isnull=True)
+        .order_by("-created_at")
+        .iterator()
+    ):
+        key = (track.prompt_text or "").strip().lower()
+        # Newest-first, so a duplicate seen later is the older copy left behind
+        # by the pre-fix behaviour. Skip it; only one row per question survives.
+        if not key or key in found or len(found) >= limit:
+            continue
+        found[key] = track
+    return found
+
+
+def _move_prompts(run: AnalysisRun, tracks: list["PromptTrack"]) -> None:
+    """Move these prompts onto ``run``, keeping their identity.
 
     This is the whole fix, and it is deliberately a MOVE rather than a copy.
 
@@ -82,32 +105,12 @@ def _adopt_brand_prompts(run: AnalysisRun, limit: int) -> dict[str, "PromptTrack
     run's answers append to the series instead of replacing it. It also keeps
     `run.prompt_tracks` working for the ~15 call sites that read prompts that
     way, and keeps prompt ids stable for the task→prompt deep links.
-
-    Returns {normalized prompt text: PromptTrack} for the caller to reuse.
     """
     from ..models import PromptTrack
 
-    previous = _brand_runs(run)
-    if previous is None:
-        return {}
-
-    adopted: dict[str, PromptTrack] = {}
-    for track in (
-        PromptTrack.objects.filter(analysis_run__in=previous, deleted_at__isnull=True)
-        .order_by("-created_at")
-        .iterator()
-    ):
-        key = (track.prompt_text or "").strip().lower()
-        # Newest-first, so a duplicate seen later is the older copy left behind
-        # by the pre-fix behaviour. Skip it; only one row per question survives.
-        if not key or key in adopted or len(adopted) >= limit:
-            continue
-        adopted[key] = track
-
-    if adopted:
-        PromptTrack.objects.filter(pk__in=[t.pk for t in adopted.values()]).update(analysis_run=run)
-        logger.info("Run %d: adopted %d tracked prompt(s) with their history", run.id, len(adopted))
-    return adopted
+    if tracks:
+        PromptTrack.objects.filter(pk__in=[t.pk for t in tracks]).update(analysis_run=run)
+        logger.info("Run %d: adopted %d tracked prompt(s) with their history", run.id, len(tracks))
 
 
 def _save_probes_and_tracks(
@@ -153,7 +156,11 @@ def _save_probes_and_tracks(
     # included, duplicates from each past run included) and subtracted that from
     # the allowance BEFORE deciding anything, so a user at their limit got
     # gen_count == 0 and an analysis that measured nothing at all.
-    adopted = _adopt_brand_prompts(run, max_prompts)
+    #
+    # They move onto this run only once their answers are in: until then the dashboard
+    # still shows the previous analysis, which would otherwise be empty for minutes.
+    adopted = _brand_prompts(run, max_prompts)
+    existing = list(adopted.values())
     brand_prompts = [track.prompt_text for track in adopted.values()]
 
     # Only the shortfall is ever created new: a brand already tracking its full
@@ -243,6 +250,8 @@ def _save_probes_and_tracks(
                 progress._update_sub_progress(
                     run, 25, 78, done, total_prompts, "Asking AI engines your tracked prompts"
                 )
+
+    _move_prompts(run, existing)
 
     # DB writes stay sequential — Django ORM isn't thread-safe across saves
     # on SQLite, and the writes themselves are fast (no LLM latency).

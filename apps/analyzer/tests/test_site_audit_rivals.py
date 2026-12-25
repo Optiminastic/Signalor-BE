@@ -59,6 +59,7 @@ class RunnerKeepsDirectCompetitorsTests(TestCase):
     def _run(self, direct):
         with (
             mock.patch.object(runner.SiteAuditClient, "from_settings", return_value=FakeClient()),
+            mock.patch("apps.analyzer.pipeline.answer_sentiment.classify", return_value=None),
             mock.patch.object(rivals, "ask_structured", return_value=direct),
         ):
             runner.run_site_audit_analysis(self.run.id)

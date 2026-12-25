@@ -15,13 +15,19 @@ from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
 from apps.analyzer.models import AnalysisRun, PromptResult, PromptTrack
-from apps.analyzer.tasks.analysis import _adopt_brand_prompts, _brand_runs
+from apps.analyzer.tasks.analysis import _brand_prompts, _brand_runs, _move_prompts
 
 PROMPTS = [
     "How to audit my website's visibility in generative AI platforms?",
     "How can I ensure AI models accurately cite my website?",
     "Strategies to increase my brand's presence in AI-powered search?",
 ]
+
+
+def _adopt_brand_prompts(run, limit):
+    adopted = _brand_prompts(run, limit)
+    _move_prompts(run, list(adopted.values()))
+    return adopted
 
 
 class AdoptionTests(TestCase):

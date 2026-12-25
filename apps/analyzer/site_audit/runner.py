@@ -24,7 +24,7 @@ from ..models import (
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services import competitor_choices
 from ..services.score_engine import ScoreInputs, compute_score
-from . import brand_setup, mapping, rivals, wording
+from . import brand_setup, mapping, rivals, tone, wording
 from .client import SiteAuditClient, SiteAuditError
 
 logger = logging.getLogger("apps")
@@ -58,17 +58,22 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
 
     Findings the catalogue does not cover get plain wording first (wording.py, which may
     ask the model), so that call happens before the transaction opens. So does the
-    check of which named brands are direct competitors (rivals.py).
+    check of which named brands are direct competitors (rivals.py) and the reading of
+    each answer's tone (tone.py).
     """
     recs = wording.reword(mapping.recommendations(snap))
     direct = None  # the owner's own list is measured as is
     if not (snap.get("options") or {}).get("competitors"):
         direct = rivals.direct_competitors(snap, [c["name"] for c in mapping.competitors(snap)])
-    _write_results(run, snap, recs, direct)
+    brand = run.brand_name or mapping.overview(snap).get("brand") or ""
+    tones = tone.answer_tones(run, brand, mapping.prompt_answers(snap))
+    _write_results(run, snap, recs, direct=direct, tones=tones)
 
 
 @transaction.atomic
-def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[str] | None = None) -> None:
+def _write_results(
+    run: AnalysisRun, snap: dict, recs: list[dict], *, direct: set[str] | None, tones: tone.Tones
+) -> None:
     """All of it in one transaction; replacing (not adding) keeps a retried task from writing twice."""
     run.recommendations.all().delete()
     run.competitors.all().delete()
@@ -84,8 +89,8 @@ def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[s
             )
         ]
     )
-    save_prompts(run, snap)  # after competitors: citations are classified against them
-    overview = mapping.overview(snap)
+    save_prompts(run, snap, tones)  # after competitors: citations are classified against them
+    overview = tone.with_sentiment(mapping.overview(snap), tones)
     if overview.get("leaderboard"):
         overview["leaderboard"] = competitor_choices.without_removed(
             run.organization, rivals.keep_direct(overview["leaderboard"], direct)
@@ -108,7 +113,7 @@ def _write_results(run: AnalysisRun, snap: dict, recs: list[dict], direct: set[s
     run.save()
 
 
-def save_prompts(run: AnalysisRun, snap: dict) -> None:
+def save_prompts(run: AnalysisRun, snap: dict, tones: tone.Tones) -> None:
     """Prompt Rank's prompts and answers as PromptTrack / PromptResult / PromptCitation rows.
 
     The same tables the legacy pipeline fills, so the Prompt Tracker and everything else
@@ -128,6 +133,7 @@ def save_prompts(run: AnalysisRun, snap: dict) -> None:
                 response_text=answer["text"],
                 brand_mentioned=bool(answer["position"]),
                 rank_position=answer["position"] or 0,
+                sentiment=tones.get((item["prompt"], answer["engine"]), PromptResult.Sentiment.NEUTRAL),
             )
             citations = []
             for position, url in enumerate(answer["sources"], start=1):

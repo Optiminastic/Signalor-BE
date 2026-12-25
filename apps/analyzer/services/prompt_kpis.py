@@ -81,6 +81,12 @@ def _answers(track_ids: list[int], window: Window, engines: list[str] | None) ->
     return list({(r["prompt_track_id"], r["engine"]): r for r in rows}.values())
 
 
+def latest_answer_ids(run: AnalysisRun, window: Window) -> list[int]:
+    """The answers the KPIs count in the window, for pages that list what is behind them."""
+    track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
+    return [a["id"] for a in _answers(track_ids, window, None)]
+
+
 def _competitors(run: AnalysisRun) -> list[tuple[str, str, list[str]]]:
     """Each tracked competitor as (name, url, aliases used to spot it in an answer).
     A competitor that is the brand itself (its own site) is left out, so it is never

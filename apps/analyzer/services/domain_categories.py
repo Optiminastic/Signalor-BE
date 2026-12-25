@@ -24,6 +24,8 @@ logger = logging.getLogger(__name__)
 
 C = DomainCategory.Category
 CATEGORIES = {c.value for c in C}
+# Shown for the brand's tracked competitors only; depends on the brand, so never stored.
+COMPETITORS = "competitors"
 MODEL_BATCH = 40
 MODEL_MAX_TOKENS = 5000  # the model's hidden thinking counts too; 1500 cut replies short
 _LABEL = re.compile(r'"([^"\s]+)"\s*:\s*"([^"]+)"')
@@ -95,12 +97,17 @@ def _save(labels: dict[str, str], source: str) -> None:
     )
 
 
+def _shown(category: str) -> str:
+    """The type shown for a stored one: a company's own site counts as a brand."""
+    return C.BRAND if category == C.VENDORS else category
+
+
 def categorise(
     domains: list[str], brand_domains: set[str], rival_domains: frozenset[str] = frozenset()
 ) -> tuple[dict[str, str | None], list[str]]:
     """Category per domain (None while unknown) and the domains still needing the model.
-    Brand domains are always "brand" and the brand's tracked competitors "vendors", for this
-    brand only: neither is stored globally as such."""
+    "brand" is any company's own site: the brand's, and those stored as "vendors". The brand's
+    tracked competitors are "competitors", for this brand only."""
     known = _known_categories(domains)
     out: dict[str, str | None] = {}
     pending: list[str] = []
@@ -108,11 +115,11 @@ def categorise(
         if any(d == b or d.endswith(f".{b}") for b in brand_domains):
             out[d] = C.BRAND
         elif _matches(d, set(rival_domains)):
-            out[d] = C.VENDORS
+            out[d] = COMPETITORS
         elif (rule := rule_category(d)) is not None:
-            out[d] = rule
+            out[d] = _shown(rule)
         elif d in known:
-            out[d] = known[d]
+            out[d] = _shown(known[d])
         else:
             out[d] = None
             pending.append(d)

@@ -8,7 +8,7 @@ from rest_framework.test import APIClient
 
 from apps.analyzer.models import AnalysisRun, PromptCitation, PromptResult, PromptTrack
 from apps.analyzer.services import cited_urls as cu
-from apps.analyzer.services.prompt_kpis import window_for_days
+from apps.analyzer.services.prompt_kpis import prompt_kpis, window_for_days
 from apps.analyzer.tests.auth_helpers import signed_in
 from apps.organizations.models import Organization
 
@@ -24,7 +24,9 @@ class CitedUrlsCase(TestCase):
         self.track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
 
     def answer(self, *urls, engine="chatgpt", days_ago=1, text="an answer", track=None, kind="other"):
-        r = PromptResult.objects.create(prompt_track=track or self.track, engine=engine, response_text=text)
+        # Its own prompt unless one is given: a prompt's newer answer replaces its older one.
+        track = track or PromptTrack.objects.create(analysis_run=self.run, prompt_text=self.track.prompt_text)
+        r = PromptResult.objects.create(prompt_track=track, engine=engine, response_text=text)
         PromptResult.objects.filter(pk=r.pk).update(checked_at=timezone.now() - timedelta(days=days_ago))
         for url in urls:
             domain = url.split("/")[2].removeprefix("www.")
@@ -43,6 +45,17 @@ class CitedUrlsCase(TestCase):
 
     def row(self, report, url):
         return next(r for r in report["urls"] if r["url"] == url)
+
+
+class SameAsOverviewTests(CitedUrlsCase):
+    def test_a_re_run_prompt_counts_once_and_matches_the_citation_share(self):
+        self.answer("https://brand.in/old", kind="owned", days_ago=5, track=self.track)
+        self.answer("https://brand.in/a", kind="owned", track=self.track)
+        self.answer("https://blog.com/b", "https://blog.com/c", engine="claude", track=self.track)
+        summary = self.report()["summary"]
+        self.assertEqual((summary["owned"], summary["citations"]), (1, 3))
+        share = prompt_kpis(self.run, window_for_days(30))["citation_share"]["value"]
+        self.assertEqual(round(summary["owned"] / summary["citations"] * 100, 1), share)
 
 
 class GroupingTests(CitedUrlsCase):

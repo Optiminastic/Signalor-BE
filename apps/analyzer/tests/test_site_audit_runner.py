@@ -55,6 +55,13 @@ class FakeClient:
 
 class RunnerTests(TestCase):
     def setUp(self):
+        # No real model call; each test sets the tone it needs.
+        patcher = mock.patch("apps.analyzer.pipeline.answer_sentiment.classify", return_value="neutral")
+        self.classify = patcher.start()
+        self.addCleanup(patcher.stop)
+        rivals = mock.patch("apps.analyzer.site_audit.rivals.ask_structured", return_value=None)
+        rivals.start()  # None: every named brand is kept
+        self.addCleanup(rivals.stop)
         self.org = Organization.objects.create(name="Acme", owner_email=OWNER)
         self.run = AnalysisRun.objects.create(organization=self.org, url="https://acme.com", email=OWNER)
 
@@ -73,7 +80,7 @@ class RunnerTests(TestCase):
                 ai_visibility=25.0,
                 share_of_voice=40.0,
                 citation_share=10.0,
-                sentiment=None,
+                sentiment=50.0,
                 naming_answers=5,
                 competitors=2,
             )
@@ -102,6 +109,31 @@ class RunnerTests(TestCase):
         self.assertFalse(results["claude"].brand_mentioned)
         cites = PromptCitation.objects.filter(prompt_result=results["chatgpt"]).order_by("position")
         self.assertEqual([(c.domain, c.is_brand) for c in cites], [("acme.com", True), ("dev.to", False)])
+
+    def test_the_tone_of_answers_naming_the_brand_is_saved_and_scored(self):
+        self.classify.return_value = "positive"
+        self._run(FakeClient())
+        self.assertEqual(self.classify.call_count, 1)  # only the answer that names the brand
+        self.assertEqual(self.classify.call_args.args[:2], ("Vercel and Netlify...", "Acme"))
+        tones = dict(
+            PromptResult.objects.filter(prompt_track__analysis_run=self.run).values_list(
+                "engine", "sentiment"
+            )
+        )
+        self.assertEqual(tones, {"chatgpt": "positive", "claude": "neutral"})
+        self.assertEqual(self.run.site_audit["kpis"]["sentiment"], 100.0)
+        self.assertIn("sentiment", self.run.score.used)
+
+    def test_a_failed_tone_check_does_not_fail_the_analysis(self):
+        self.classify.side_effect = RuntimeError("model down")
+        self._run(FakeClient())
+        self.assertEqual(self.run.status, AnalysisRun.Status.COMPLETE)
+
+    def test_a_re_analysis_reads_the_tone_again(self):
+        self._run(FakeClient())
+        self.classify.return_value = "negative"
+        self._run(FakeClient())
+        self.assertEqual(self.run.site_audit["kpis"]["sentiment"], 0.0)
 
     def test_codoseo_crawl_is_stored_and_served_apart_from_the_overview(self):
         self._run(FakeClient())
