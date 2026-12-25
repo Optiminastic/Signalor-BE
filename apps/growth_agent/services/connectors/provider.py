@@ -45,6 +45,15 @@ class ConnectorError(Exception):
     """A provider failure, already worded for a person."""
 
 
+class NotConnected(ConnectorError):
+    """The brand has not connected this product yet. ``toolkit`` is its key, so the chat
+    can offer a connect button instead of only describing where to go."""
+
+    def __init__(self, toolkit: str) -> None:
+        super().__init__(f"{toolkit} is not connected for this brand. Connect it on the Integrations page.")
+        self.toolkit = toolkit
+
+
 @dataclass(frozen=True)
 class Connection:
     id: str

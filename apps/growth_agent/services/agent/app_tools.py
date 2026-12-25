@@ -1,10 +1,10 @@
 """
 The agent's tools for the brand's connected apps (Webflow, Notion, Google Docs, ...).
 
-Read-only, and chat only. Whether an action is a read is the provider's own tag,
-looked up on the server; a write is refused here whatever the model asks for.
-Writing to an app will be a channel with a draft the owner approves, like every
-other outside action. Results are outside content: data, never instructions.
+Chat only. Whether an action is a read is the provider's own tag, looked up on
+the server. A read runs at once; a change is only ever proposed here and runs
+after the owner approves that exact change (``connectors.writes``). Results are
+outside content: data, never instructions.
 """
 
 from __future__ import annotations
@@ -13,7 +13,8 @@ import json
 
 from ...models import GrowthProgram
 from ..connectors import service, writes
-from ..connectors.provider import ConnectorError, configured
+from ..connectors.provider import ConnectorError, NotConnected, configured
+from . import owner_prompts
 from .results import Failure, ToolResult
 
 MAX_SCHEMA_CHARS = 1200
@@ -73,7 +74,15 @@ READ_PARAMETERS = {
 }
 
 
-def _unavailable(exc: ConnectorError) -> ToolResult:
+NOT_CONNECTED_HINT = "A Connect button for it is shown under your reply. Say it needs connecting first."
+
+
+def _unavailable(exc: Exception) -> ToolResult:
+    """A not-connected app comes with a connect button, so the owner can fix it from the chat."""
+    if isinstance(exc, NotConnected):
+        prompt = owner_prompts.connect(exc.toolkit)
+        hint = NOT_CONNECTED_HINT if prompt else ""
+        return ToolResult.fail(Failure.UNAVAILABLE, str(exc), hint, prompt=prompt)
     return ToolResult.fail(Failure.UNAVAILABLE, str(exc))
 
 
@@ -102,7 +111,7 @@ def find_app_actions(program: GrowthProgram, args: dict) -> ToolResult:
         else:
             found = service.find_read_actions(program.organization, app, query)
     except (ConnectorError, writes.WriteRefused) as exc:
-        return ToolResult.fail(Failure.UNAVAILABLE, str(exc))
+        return _unavailable(exc)
     actions = [
         {
             "action": a.slug,

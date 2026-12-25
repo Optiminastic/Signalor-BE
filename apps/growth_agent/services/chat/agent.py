@@ -20,16 +20,17 @@ from core.llm.client import ask_llm_with_tools
 
 from ...models import AgentMessage, GrowthProgram
 from .. import autopilot
-from ..agent import policy
+from ..agent import policy, registry
+from ..agent import transcript as loop_transcript
 from ..agent.budget import Budget, StopReason
 from ..agent.loop import LoopConfig, StepRecord, drive
-from ..agent.model import OpenRouterModel
+from ..agent.model import ModelClient, OpenRouterModel
 from ..context import page as page_context
 from ..context import snapshot
 from ..context.page import PageContext
 from ..execution.brand import brand_block, display_name
 from ..memory import store as memory_store
-from . import grounding, history, prompt, tools
+from . import history, prompt, review, tools
 
 logger = logging.getLogger("apps")
 MAX_STEPS = 8
@@ -142,6 +143,8 @@ def _trace_entry(step: StepRecord) -> dict:
         entry["stat"] = step.result.stat
     if step.result.card:
         entry["card"] = step.result.card  # a dashboard card shown under the reply
+    if step.result.prompt:
+        entry["prompt"] = step.result.prompt  # a connect button, question or shortcut for the owner
     if step.kind == "draft" and step.result.changed:
         entry["task_ids"] = list(step.result.changed)  # shown as live cards under the reply
     return entry
@@ -164,27 +167,66 @@ def run_loop(
     provider = THINK_PROVIDER if options.think else "sonnet"
     model = OpenRouterModel(provider=provider, purpose=PURPOSE, call=_call_model)
     transcript = _with_hints(messages)
-    outcome = drive(program, transcript, model, _config(options), on_step=record)
+    config = _config(options)
+    outcome = drive(program, transcript, model, config, on_step=record)
     if outcome.stop != StopReason.FINISHED or not outcome.text:
         return FALLBACK_REPLY, trace
-    _log_ungrounded(program, outcome.text, transcript)
-    return outcome.text, trace
+    text, verdict = _reviewed(_Turn(program, model, config, transcript, trace), outcome.text)
+    return text, [*trace, verdict] if verdict else trace
 
 
-def _log_ungrounded(program: GrowthProgram, reply: str, transcript: list[dict]) -> None:
-    """Counts figures in the reply that were in neither the prompt nor a tool result.
-    A signal for us to watch, never a gate; the count is logged, not the reply."""
+VERIFY_STEP = "verify_reply"
+
+
+@dataclass(frozen=True)
+class _Turn:
+    """What a finished turn leaves behind, for the check on its reply."""
+
+    program: GrowthProgram
+    model: ModelClient
+    config: LoopConfig
+    transcript: list[dict]
+    trace: list[dict]
+
+
+def _rewrite(turn: _Turn, reply: str, found: review.Review) -> str:
+    """Asks the model once to correct ``reply``; "" when it could not."""
+    messages = [
+        *turn.transcript,
+        {"role": "assistant", "content": reply},
+        {"role": "user", "content": found.note()},
+    ]
+    # The same tools are declared (the transcript holds tool calls), but none may be used.
+    specs = registry.specs(turn.config.policy.allowed_names())
+    answer = turn.model.complete(loop_transcript.compact(messages), specs, max_tokens=turn.config.max_tokens)
+    return "" if not answer.ok or answer.tool_calls else answer.text.strip()
+
+
+def _reviewed(turn: _Turn, reply: str) -> tuple[str, dict | None]:
+    """The reply the owner gets, and a trace entry when the check found something.
+
+    A reply with an unsupported figure or a claim nothing backs is sent back once.
+    What is still wrong afterwards is listed on the entry, so the chat can say so."""
     try:
-        missing = grounding.ungrounded_numbers(reply, transcript)
+        found = review.check(reply, turn.transcript, turn.trace)
+        if found.clean:
+            return reply, None
+        fixed = _rewrite(turn, reply, found)
+        left = review.check(fixed, turn.transcript, turn.trace) if fixed else found
     except Exception:  # noqa: BLE001 - a check on the reply must never cost the owner their answer
-        logger.exception("growth chat: grounding check failed for program %s", program.pk)
-        return
-    if missing:
-        logger.warning(
-            "growth chat: %d figure(s) in a reply for program %s were not in its evidence",
-            len(missing),
-            program.pk,
-        )
+        logger.exception("growth chat: reply check failed for program %s", turn.program.pk)
+        return reply, None
+    logger.warning(
+        "growth chat: a reply for program %s was sent back for correction (%s)",
+        turn.program.pk,
+        "now clean" if left.clean else "still flagged",
+    )
+    entry = {"tool": VERIFY_STEP, "write": False, "ok": left.clean}
+    if left.numbers:
+        entry["unverified"] = left.numbers
+    if left.unbacked or left.impossible:
+        entry["unbacked"] = True
+    return fixed or reply, entry
 
 
 def _live_trace(reply_id: int) -> Callable[[list[dict]], None]:

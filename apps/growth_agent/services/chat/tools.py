@@ -12,7 +12,13 @@ from ...models import GrowthProgram
 from ..agent import policy, registry
 from ..agent.results import ToolKind, render
 
-WRITE_TOOLS = frozenset(tool.name for tool in registry.TOOLS if tool.kind != ToolKind.READ)
+# What changes nothing: reading (the brand's data, the web, a connected app), and showing the
+# owner a question or a button. Everything else is shown to the owner as a change.
+_READING_KINDS = frozenset({ToolKind.READ, ToolKind.WEB, ToolKind.ASK})
+_APP_READS = frozenset({"list_connected_apps", "find_app_actions", "read_from_app", "get_app_writes"})
+WRITE_TOOLS = frozenset(
+    tool.name for tool in registry.TOOLS if tool.kind not in _READING_KINDS and tool.name not in _APP_READS
+)
 
 
 def specs() -> list[dict]:

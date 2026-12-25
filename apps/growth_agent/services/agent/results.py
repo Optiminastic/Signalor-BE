@@ -32,6 +32,7 @@ class ToolKind(StrEnum):
     EDIT = "edit"  # changes the owner's existing tasks (skip, restore, move)
     CONTROL = "control"  # program settings (pause, resume, targets, whole channels)
     MEMORY = "memory"  # saves or deletes a note the owner asked the agent to keep; chat only
+    ASK = "ask"  # shows the owner a question, a connect button or a shortcut; changes nothing; chat only
 
 
 class Failure(StrEnum):
@@ -55,6 +56,9 @@ class ToolResult:
     stat: str = ""
     # A display-ready card for the owner, shown under the chat reply. Never sent to the model.
     card: dict | None = None
+    # Something the owner can act on, shown under the chat reply: a connect button, a question
+    # with choices, or a shortcut (``owner_prompts``). Never sent to the model.
+    prompt: dict | None = None
 
     @property
     def ok(self) -> bool:
@@ -67,8 +71,10 @@ class ToolResult:
         return cls(data=data, changed=tuple(changed), stat=stat, card=card)
 
     @classmethod
-    def fail(cls, failure: Failure, message: str, hint: str = "") -> ToolResult:
-        return cls(failure=failure, message=message, hint=hint)
+    def fail(
+        cls, failure: Failure, message: str, hint: str = "", *, prompt: dict | None = None
+    ) -> ToolResult:
+        return cls(failure=failure, message=message, hint=hint, prompt=prompt)
 
     @classmethod
     def from_handler(cls, value: dict) -> ToolResult:

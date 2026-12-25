@@ -15,7 +15,15 @@ from django.core.cache import cache
 
 from apps.organizations.models import Organization
 
-from .provider import ActionInfo, Connection, ConnectorError, ConnectorProvider, configured, valid_slug
+from .provider import (
+    ActionInfo,
+    Connection,
+    ConnectorError,
+    ConnectorProvider,
+    NotConnected,
+    configured,
+    valid_slug,
+)
 
 # A short list on purpose: products a GEO and content team actually works in.
 FEATURED: tuple[tuple[str, str], ...] = (
@@ -161,9 +169,7 @@ def find_read_actions(
     provider = _require(provider or configured())
     slug = (valid_slug(toolkit) or "").lower()
     if slug not in connected_slugs(organization, provider):
-        raise ConnectorError(
-            f"{toolkit} is not connected for this brand. Connect it on the Integrations page."
-        )
+        raise NotConnected(slug or str(toolkit))
     return [a for a in provider.actions(slug, query.strip()[:100]) if a.read_only][:MAX_ACTIONS]
 
 
@@ -183,6 +189,6 @@ def read(
     if not info.read_only:
         raise ConnectorError("That action changes data. Only read actions can run from here.")
     if info.toolkit not in connected_slugs(organization, provider):
-        raise ConnectorError(f"{info.toolkit} is not connected for this brand.")
+        raise NotConnected(info.toolkit)
     result = provider.execute(info.slug, user_id_for(organization), arguments)
     return json.dumps(result, default=str)[:MAX_RESULT_CHARS]

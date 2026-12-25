@@ -17,6 +17,7 @@ from ...models import CHANNELS, GrowthProgram
 from ..chat import article_tools, insight_tools, read_tools, status_tools, write_tools
 from . import (
     app_tools,
+    ask_tools,
     dashboard_tools,
     memory_tools,
     outreach_tools,
@@ -413,6 +414,27 @@ TOOLS: tuple[Tool, ...] = (
         description=plan_tools.ADD_TASK_DESCRIPTION,
         parameters=plan_tools.ADD_TASK_PARAMETERS,
         handler=plan_tools.add_calendar_task,
+    ),
+    Tool(
+        name="ask_owner",
+        kind=ToolKind.ASK,
+        description=ask_tools.ASK_DESCRIPTION,
+        parameters=ask_tools.ASK_PARAMETERS,
+        handler=ask_tools.ask_owner,
+    ),
+    Tool(
+        name="offer_connect",
+        kind=ToolKind.ASK,
+        description=ask_tools.CONNECT_DESCRIPTION,
+        parameters=ask_tools.CONNECT_PARAMETERS,
+        handler=ask_tools.offer_connect,
+    ),
+    Tool(
+        name="show_shortcut",
+        kind=ToolKind.ASK,
+        description=ask_tools.SHORTCUT_DESCRIPTION,
+        parameters=ask_tools.SHORTCUT_PARAMETERS,
+        handler=ask_tools.show_shortcut,
     ),
     Tool(
         name="remember",

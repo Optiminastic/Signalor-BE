@@ -59,12 +59,19 @@ SKILLS: dict[ToolKind, tuple[str, str]] = {
     ToolKind.READ: ("Read your data", "Reads the brand's data in Signalor. Changes nothing."),
     ToolKind.CHECK: ("Run a fresh check", "Starts a new check of ranks, keywords, indexing or social."),
     ToolKind.PLAN: ("Add work to the plan", "Adds new tasks to this month's plan."),
-    ToolKind.APP: ("Read connected apps", "Reads from the apps you connected, in chat only."),
+    ToolKind.APP: (
+        "Use connected apps",
+        "Reads the apps you connected, and proposes changes that run only after you approve. Chat only.",
+    ),
     ToolKind.WEB: ("Search the web", "Reads the open web, only when you turn on Search."),
     ToolKind.DRAFT: ("Write drafts", "Writes drafts. Each one waits for your approval before it is sent."),
     ToolKind.EDIT: ("Change your tasks", "Skips, restores or moves tasks you already have."),
     ToolKind.CONTROL: ("Change settings", "Pauses or resumes the program and changes its targets."),
     ToolKind.MEMORY: ("Remember notes", "Saves or deletes a note you asked it to keep, in chat only."),
+    ToolKind.ASK: (
+        "Ask and point",
+        "Shows you a question with choices, a Connect button or a shortcut under a reply. Changes nothing.",
+    ),
 }
 
 

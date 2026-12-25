@@ -24,7 +24,15 @@ from django.utils import timezone
 from ...models import GrowthProgram
 from ...models_apps import SUMMARY_CHARS, AppWrite
 from . import schema, service
-from .provider import UNREACHABLE, ActionInfo, ConnectorError, ConnectorProvider, configured, valid_slug
+from .provider import (
+    UNREACHABLE,
+    ActionInfo,
+    ConnectorError,
+    ConnectorProvider,
+    NotConnected,
+    configured,
+    valid_slug,
+)
 
 MAX_PENDING = 10
 MAX_ARGUMENT_CHARS = 20_000
@@ -66,9 +74,7 @@ def find_write_actions(
     provider = _provider(provider)
     slug = (valid_slug(toolkit) or "").lower()
     if slug not in service.connected_slugs(program.organization, provider):
-        raise ConnectorError(
-            f"{toolkit} is not connected for this brand. Connect it on the Integrations page."
-        )
+        raise NotConnected(slug or str(toolkit))
     found = provider.actions(slug, query.strip()[:100])
     return [action for action in found if not action.read_only][: service.MAX_ACTIONS]
 
