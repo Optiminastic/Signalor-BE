@@ -13,8 +13,8 @@ from ..models import GrowthProgram
 from ..models_apps import AppWrite
 from ..services.agent import policy
 from ..services.chat import tools
-from ..services.connectors import service, writes
-from ..services.connectors.provider import UNREACHABLE, ConnectorError
+from ..services.connectors import schema, service, writes
+from ..services.connectors.provider import UNREACHABLE, ActionInfo, ConnectorError
 from .test_api import OTHER_EMAIL, PRO_EMAIL, GrowthApiTestCase
 from .test_connectors import FakeProvider
 
@@ -83,6 +83,60 @@ class ProposeTests(AppWritesTestCase):
         self.assertEqual([action.slug for action in found], [DELETE])
         with self.assertRaises(ConnectorError):
             writes.find_write_actions(self.program, "notion", "")
+
+
+NOTION_SCHEMA = {
+    "type": "object",
+    "required": ["database_id", "properties"],
+    "properties": {
+        "database_id": {"type": "string"},
+        "properties": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "value"],
+                "properties": {
+                    "name": {"type": "string"},
+                    "type": {"type": "string", "enum": ["title", "multi_select"]},
+                    "value": {"type": "string"},
+                },
+            },
+        },
+    },
+}
+
+
+class SchemaTests(AppWritesTestCase):
+    def notion(self):
+        action = ActionInfo("WEBFLOW_INSERT_ROW", "Insert row", "", "webflow", False, NOTION_SCHEMA)
+        return mock.patch.object(self.fake, "action", return_value=action)
+
+    def test_arguments_the_app_would_refuse_are_caught_before_the_owner_is_asked(self):
+        bad = {"database_id": "abc", "properties": [{"name": "Tags", "value": ["Product"]}]}
+        with self.notion(), self.assertRaises(writes.WriteRefused) as refused:
+            self.propose(action="WEBFLOW_INSERT_ROW", arguments=bad)
+        message = str(refused.exception)
+        self.assertIn("properties.0.value should be string", message)
+        self.assertIn('"database_id"', message)  # the full schema, so the model can fix it
+        self.assertFalse(AppWrite.objects.exists())
+
+    def test_arguments_that_fit_are_proposed(self):
+        good = {
+            "database_id": "abc",
+            "properties": [{"name": "Tags", "type": "multi_select", "value": "Product"}],
+        }
+        with self.notion():
+            self.assertEqual(self.propose(action="WEBFLOW_INSERT_ROW", arguments=good).arguments, good)
+
+    def test_the_checker_reports_each_kind_of_mistake_and_allows_what_it_does_not_know(self):
+        check = schema.problems
+        self.assertEqual(check({"properties": []}, NOTION_SCHEMA), ["database_id is required"])
+        wrong_enum = {"database_id": "a", "properties": [{"name": "x", "type": "date", "value": "y"}]}
+        self.assertIn("must be one of", check(wrong_enum, NOTION_SCHEMA)[0])
+        self.assertEqual(check(True, {"type": "integer"}), ["arguments should be integer, not True"])
+        self.assertEqual(check(3, {"anyOf": [{"type": "string"}, {"type": "integer"}]}), [])
+        self.assertEqual(check("x", {"type": "something-new"}), [])
+        self.assertEqual(check({"a": 1}, {}), [])
 
 
 class DecideTests(AppWritesTestCase):
@@ -168,6 +222,17 @@ class ToolTests(AppWritesTestCase):
         self.assertEqual([a["action"] for a in reads["actions"]], [READ])
         self.assertEqual([a["action"] for a in changes["actions"]], [DELETE])
         self.assertIn("approve", changes["next"])
+
+    def test_the_agent_can_read_why_a_change_was_refused(self):
+        write = self.propose()
+        with mock.patch.object(self.fake, "execute", side_effect=ConnectorError("Input should be a string")):
+            writes.approve(self.program, write.id, PRO_EMAIL)
+        self.propose(program=self.program, arguments={"item_id": "second"})
+        changes = self.call("get_app_writes")["changes"]
+        self.assertEqual([c["status"] for c in changes], ["Waiting for the owner", "The app refused it"])
+        self.assertEqual(changes[1]["error"], "Input should be a string")
+        self.assertEqual((changes[1]["arguments"], changes[0]["arguments"]), (ARGS, None))
+        self.assertNotIn("Pricing page", json.dumps(changes))
 
     def test_a_scheduled_run_can_never_propose_a_write(self):
         for run_policy in (policy.ROUTINE, policy.BRIEF):

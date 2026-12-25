@@ -58,6 +58,11 @@ PROPOSE_PARAMETERS = {
     },
     "required": ["action", "arguments", "summary"],
 }
+WRITES_DESCRIPTION = (
+    "The changes you proposed in connected apps and how each ended: waiting for the owner, written, "
+    "rejected, or refused by the app with the app's error. Use it when the owner says a change failed "
+    "or asks what happened; for a refused one, fix the arguments from its error and propose it again."
+)
 READ_PARAMETERS = {
     "type": "object",
     "properties": {
@@ -143,3 +148,7 @@ def propose_app_write(program: GrowthProgram, args: dict) -> ToolResult:
         },
         stat="proposed a change for your approval",
     )
+
+
+def get_app_writes(program: GrowthProgram, _args: dict) -> ToolResult:
+    return ToolResult.success({"changes": writes.recent_for_agent(program)})

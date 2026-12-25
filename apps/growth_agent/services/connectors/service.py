@@ -33,10 +33,8 @@ FEATURED: tuple[tuple[str, str], ...] = (
 LOGOS = "https://logos.composio.dev/api"
 NOT_SET_UP = "More apps are not set up on this server yet."
 NOT_A_PRODUCT = "That is not a product name."
-NO_MANAGED_SIGN_IN = (
-    "{name} has no ready-made sign-in at the integration service. An admin needs to add an "
-    "auth config for it there first."
-)
+# The provider has no ready-made sign-in for this app; an auth config has to be added there by hand.
+NO_MANAGED_SIGN_IN = "{name} can't be connected yet. It needs a one-time setup by the Signalor team first."
 MAX_RESULT_CHARS = 8000
 MAX_ACTIONS = 15
 

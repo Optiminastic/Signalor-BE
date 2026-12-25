@@ -23,7 +23,7 @@ from django.utils import timezone
 
 from ...models import GrowthProgram
 from ...models_apps import SUMMARY_CHARS, AppWrite
-from . import service
+from . import schema, service
 from .provider import UNREACHABLE, ActionInfo, ConnectorError, ConnectorProvider, configured, valid_slug
 
 MAX_PENDING = 10
@@ -32,6 +32,11 @@ MIN_SUMMARY_CHARS = 8
 RESULT_CHARS = 1500
 ERROR_CHARS = 300
 RECENT = 10
+SCHEMA_CHARS = 5000
+BAD_ARGUMENTS = (
+    "The arguments do not fit this action: {errors}. Fix them and propose it again. "
+    "The action takes: {schema}"
+)
 NOT_KNOWN = (
     "The app could not be reached while this was being written, so it may or may not have gone "
     "through. Check the app before trying again."
@@ -91,6 +96,17 @@ def _checked_text(arguments: object, summary: object) -> tuple[dict[str, Any], s
     return arguments, text
 
 
+def _check_arguments(info: ActionInfo, arguments: dict[str, Any]) -> None:
+    """Refuses arguments the action would reject, with the action's full argument schema, so
+    the model corrects them now instead of the owner approving a change the app then refuses."""
+    if not isinstance(info.parameters, dict) or not info.parameters:
+        return
+    errors = schema.problems(arguments, info.parameters)
+    if errors:
+        shown = json.dumps(info.parameters, default=str)[:SCHEMA_CHARS]
+        raise WriteRefused(BAD_ARGUMENTS.format(errors="; ".join(errors), schema=shown))
+
+
 def propose(
     program: GrowthProgram,
     action: str,
@@ -105,6 +121,7 @@ def propose(
         info = _checked_action(program, action, provider)
     except ConnectorError as exc:
         raise WriteRefused(str(exc)) from exc
+    _check_arguments(info, args)
     with transaction.atomic():
         # Locks the program row so two proposals at once cannot both pass the count check.
         GrowthProgram.objects.select_for_update().get(pk=program.pk)
@@ -172,6 +189,24 @@ def approve(
 
 def reject(program: GrowthProgram, write_id: int, email: str) -> AppWrite:
     return _claim(program, write_id, email, AppWrite.Status.REJECTED)
+
+
+def recent_for_agent(program: GrowthProgram) -> list[dict[str, Any]]:
+    """The latest proposed changes and how each ended, for the agent to read in chat. The
+    result of a write is the app's own data, so it is left out; the error is kept so a
+    refused change can be corrected and proposed again."""
+    return [
+        {
+            "write_id": write.id,
+            "app": write.toolkit,
+            "action": write.action,
+            "summary": write.summary,
+            "status": write.get_status_display(),
+            "error": write.error,
+            "arguments": write.arguments if write.status == AppWrite.Status.FAILED else None,
+        }
+        for write in listing(program)
+    ]
 
 
 def listing(program: GrowthProgram) -> list[AppWrite]:

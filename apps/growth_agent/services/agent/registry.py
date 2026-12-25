@@ -386,6 +386,13 @@ TOOLS: tuple[Tool, ...] = (
         handler=app_tools.propose_app_write,
     ),
     Tool(
+        name="get_app_writes",
+        kind=ToolKind.APP,
+        description=app_tools.WRITES_DESCRIPTION,
+        parameters=_NO_ARGS,
+        handler=app_tools.get_app_writes,
+    ),
+    Tool(
         name="search_web",
         kind=ToolKind.WEB,
         description=web_tools.SEARCH_WEB_DESCRIPTION,
