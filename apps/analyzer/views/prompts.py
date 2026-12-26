@@ -353,6 +353,45 @@ class PromptResultDetailView(APIView):
         return Response(PromptResultFullSerializer(result).data)
 
 
+class PromptAnswerTextsView(APIView):
+    """GET /runs/s/<slug>/prompts/<track_id>/texts/?since=<ISO date> - full text of a prompt's answers.
+
+    The prompt list caps each answer at 500 characters. The prompt page counts every
+    brand's mentions per day from the full text, so it reads them here in one call
+    instead of one request per answer. AI answers only (the default manager), newest
+    first, at most ``MAX_ANSWERS``.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+    MAX_ANSWERS = 400
+
+    def get(self, request, slug, track_id):
+        from django.shortcuts import get_object_or_404
+        from django.utils.dateparse import parse_datetime
+
+        run, err = _scoped_run(request, slug)
+        if err:
+            return err
+        track = get_object_or_404(PromptTrack, pk=track_id, analysis_run=run, deleted_at__isnull=True)
+        rows = PromptResult.objects.filter(prompt_track=track)
+        raw = (request.query_params.get("since") or "").strip()
+        if raw:
+            try:
+                moment = parse_datetime(raw)
+            except ValueError:
+                moment = None
+            if moment is None:
+                return Response({"detail": "since must be an ISO date."}, status=status.HTTP_400_BAD_REQUEST)
+            if timezone.is_naive(moment):
+                moment = timezone.make_aware(moment)
+            rows = rows.filter(checked_at__gte=moment)
+        rows = rows.order_by("-checked_at").values("id", "response_text")[: self.MAX_ANSWERS]
+        return Response(
+            {"results": [{"id": r["id"], "response_text": r["response_text"] or ""} for r in rows]}
+        )
+
+
 def _resync_geo_tasks(run) -> None:
     """Rebuild the run's prompt-driven tasks after its results change.
 

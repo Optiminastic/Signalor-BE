@@ -128,6 +128,7 @@ from .views import (
     PlanView,
     ProjectionView,
     PromptAnswerBlockView,
+    PromptAnswerTextsView,
     PromptBacklinksView,
     PromptCoverageView,
     PromptDeleteView,
@@ -216,6 +217,11 @@ urlpatterns = [
         "runs/s/<str:slug>/competitor-prompts/",
         CompetitorPromptListView.as_view(),
         name="competitor-prompt-list",
+    ),
+    path(
+        "runs/s/<str:slug>/prompts/<int:track_id>/texts/",
+        PromptAnswerTextsView.as_view(),
+        name="prompt-answer-texts",
     ),
     path(
         "runs/s/<str:slug>/prompts/<int:track_id>/results/<int:result_id>/",
