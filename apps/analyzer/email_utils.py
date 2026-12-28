@@ -18,8 +18,8 @@ logger = logging.getLogger("apps")
 FRONTEND_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
 
 
-def send_digest_email(to_email: str, context: dict):
-    """Send the analysis digest email (AI visibility; the GEO score is retired)."""
+def send_digest_email(to_email: str, context: dict) -> bool:
+    """Send the analysis digest email (AI visibility; the GEO score is retired). True when sent."""
     context["frontend_url"] = FRONTEND_URL
     context["dashboard_url"] = f"{FRONTEND_URL}/dashboard/{context.get('slug', '')}"
 
@@ -44,6 +44,8 @@ def send_digest_email(to_email: str, context: dict):
         )
     except Exception:
         logger.exception(f"Failed to send digest email to {to_email}")
+        return False
+    return True
 
 
 def _visibility_text(visibility) -> str:

@@ -1,6 +1,5 @@
 """Technical audits: sitemap, schema, rank, crawler access."""
 
-
 import requests
 from django.utils import timezone
 from rest_framework import status
@@ -625,6 +624,22 @@ class CrawlerAccessView(APIView):
         if run.organization is None:
             return Response({"detail": "Run has no organization."}, status=status.HTTP_400_BAD_REQUEST)
         return Response(report_for_run(run))
+
+
+class GeoPillarsView(APIView):
+    """GET /runs/s/<slug>/geo-pillars/: the ten GEO pillars, brand mentions and AI bot checks
+    saved for this analysis. Read only: it never measures or spends anything."""
+
+    permission_classes = [AllowAny]  # access is decided by _scoped_run, like its siblings
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        from ..services.geo_pillars.runner import payload
+
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        return Response(payload(run))
 
 
 class CrawlerLogsView(APIView):

@@ -9,6 +9,7 @@ from .credit_views import CreditBalanceView
 from .delete_code_views import DeleteAccountCodeView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
+from .settings_views import AccountBrandsView, EmailPreferencesView, UsageDetailView
 from .views import (
     AccountTypeView,
     CancelSubscriptionView,
@@ -37,6 +38,7 @@ urlpatterns = [
     path("payments/status/", SubscriptionStatusView.as_view(), name="subscription-status"),
     path("payments/cancel/", CancelSubscriptionView.as_view(), name="cancel-subscription"),
     path("payments/usage/", UsageView.as_view(), name="usage"),
+    path("payments/usage/detail/", UsageDetailView.as_view(), name="usage-detail"),
     path("payments/credits/", CreditBalanceView.as_view(), name="credit-balance"),
     path("payments/invoice/", DownloadInvoiceView.as_view(), name="download-invoice"),
     path("payments/invoices/", InvoiceListView.as_view(), name="invoice-list"),
@@ -47,6 +49,8 @@ urlpatterns = [
     path("account/delete/code/", DeleteAccountCodeView.as_view(), name="delete-account-code"),
     path("account/delete/", DeleteAccountView.as_view(), name="delete-account"),
     path("account/type/", AccountTypeView.as_view(), name="account-type"),
+    path("account/brands/", AccountBrandsView.as_view(), name="account-brands"),
+    path("account/emails/", EmailPreferencesView.as_view(), name="account-emails"),
     path("account/profile/", ProfileView.as_view(), name="profile"),
     path("account/profile/photo/", ProfilePhotoView.as_view(), name="profile-photo"),
     path("enterprise/lead/", EnterpriseLeadCreateView.as_view(), name="enterprise-lead"),

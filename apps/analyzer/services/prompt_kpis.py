@@ -83,6 +83,11 @@ def _answers(track_ids: list[int], window: Window, engines: list[str] | None) ->
     return list({(r["prompt_track_id"], r["engine"]): r for r in rows}.values())
 
 
+def latest_answers(track_ids: list[int], window: Window) -> list[dict]:
+    """The answers the KPIs count in the window, one per prompt and engine."""
+    return _answers(track_ids, window, None)
+
+
 def latest_answer_ids(run: AnalysisRun, window: Window) -> list[int]:
     """The answers the KPIs count in the window, for pages that list what is behind them."""
     track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
@@ -207,6 +212,41 @@ def kpis_for(answers: list[dict], competitors: list[list[str]]) -> dict:
 def _kpi(now: float | None, before: float | None, unit: str) -> dict:
     change = _round(now - before) if now is not None and before is not None else None
     return {"value": now, "previous": before if now is not None else None, "change": change, "unit": unit}
+
+
+def visibility_kpi(run: AnalysisRun, window: Window) -> dict:
+    """Only the AI visibility of ``prompt_kpis``, for lists of many brands."""
+    track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
+    now, before = (
+        kpis_for(_answers(track_ids, w, None), [])["ai_visibility"] for w in (window, window.previous())
+    )
+    return _kpi(now, before, "%")
+
+
+def visibility_trend(run: AnalysisRun, window: Window, weeks: int = 8) -> list[dict]:
+    """AI visibility as it stood at the end of each past week, by the same rule as
+    ``visibility_kpi``, so the last point equals it. Weeks without answers are left out."""
+    length = window.end - window.start
+    ends = [window.end - timedelta(weeks=n) for n in range(weeks - 1, -1, -1)]
+    rows = list(
+        PromptResult.objects.filter(
+            prompt_track__analysis_run=run,
+            prompt_track__deleted_at__isnull=True,
+            checked_at__gte=ends[0] - length,
+            checked_at__lt=window.end,
+        )
+        .exclude(response_text="")
+        .exclude(engine__in=NON_AI_ENGINES)
+        .order_by("checked_at", "id")
+        .values_list("prompt_track_id", "engine", "checked_at", "brand_mentioned")
+    )
+    points = []
+    for end in ends:
+        latest = {(p, e): named for p, e, at, named in rows if end - length <= at < end}
+        value = _pct(sum(latest.values()), len(latest))
+        if value is not None:
+            points.append({"date": end.date().isoformat(), "value": value})
+    return points
 
 
 def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = None) -> dict:

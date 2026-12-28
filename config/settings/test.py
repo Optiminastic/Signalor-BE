@@ -59,3 +59,6 @@ AUTH_DIRECTORY_DATABASE_URL = ""
 # The usage meter stays off in tests unless a test turns it on.
 AI_USAGE_TRACKING = False
 AI_USAGE_SYNC = True
+
+# Measuring GEO pillars reads real websites; tests that need it call it with fakes.
+GEO_PILLARS_ENABLED = False

@@ -29,6 +29,7 @@ from ..pipeline.recommendations import generate_recommendations
 from ..pipeline.satisfaction import PageSignals
 from ..pipeline.schema import score_schema
 from ..pipeline.technical import score_technical
+from ..services.geo_pillars import runner as geo_pillars
 from ..services.geo_tasks import sync_geo_signal_tasks
 from ..services.pipeline import handoff
 from ..services.pipeline.jobs import hand_off_to_actions_job, pipeline_jobs_enabled
@@ -813,6 +814,8 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
             save_run_score(run)
         except Exception as exc:
             logger.warning("Scoring failed for run %d: %s", run_id, exc)
+
+        geo_pillars.kickoff(run_id)
 
         # Everything below is the Actions phase (recommendations, site findings, task
         # enrichment, brand profile, corpus ingest). It never delays the score above.

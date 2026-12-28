@@ -11,6 +11,7 @@ from apps.accounts import brand_quota
 from apps.accounts.models import PLAN_LIMITS, AccountProfile, Subscription
 from apps.accounts.subscription_utils import effective_max_projects, project_limit_reached
 from apps.accounts.tests_trial import WebhookTestCase, _fake_dodo
+from apps.analyzer.tests.auth_helpers import as_verified
 from apps.organizations.models import Organization
 
 AGENCY = "agency@studio-brands.com"
@@ -234,7 +235,8 @@ class WebhookQuotaTests(WebhookTestCase):
 
 class StatusBrandFieldsTests(TestCase):
     def _status(self, email):
-        return self.client.get(reverse("accounts:subscription-status"), {"email": email}).json()
+        with as_verified(email):
+            return self.client.get(reverse("accounts:subscription-status")).json()
 
     def test_status_reports_limit_and_usage(self):
         _agency()

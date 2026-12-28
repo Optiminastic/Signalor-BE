@@ -413,8 +413,8 @@ def plan_max_projects(email: str | None) -> int:
     return max(limits["max_projects"], allowance)
 
 
-def _tracked_prompt_count(email: str) -> int:
-    """Number of tracked prompts that consume this email's plan quota.
+def tracked_prompts(email: str):
+    """The tracked prompts that consume this email's plan quota.
 
     Two deliberate scoping rules so a low-prompt plan (e.g. 10) isn't a
     one-run-ever trap:
@@ -435,7 +435,11 @@ def _tracked_prompt_count(email: str) -> int:
         # 31 days is intentionally generous at month boundaries.
         period_start = sub.current_period_end - timedelta(days=31)
         qs = qs.filter(created_at__gte=period_start)
-    return qs.count()
+    return qs
+
+
+def _tracked_prompt_count(email: str) -> int:
+    return tracked_prompts(email).count()
 
 
 @records_block("brands")
