@@ -700,18 +700,44 @@ def _cache_last_block(msg: dict) -> dict:
     return m
 
 
+# A caller may put this once in its system message, between text that is the same on every
+# call and text that changes. The fixed part then gets its own cache breakpoint. The marker
+# itself is never sent to a model.
+CACHE_BREAK = "\n\n<<<cache-break>>>\n\n"
+
+
+def _split_system(messages: list[dict]) -> list[dict]:
+    """``messages`` with a system prompt holding ``CACHE_BREAK`` cut there into two text blocks."""
+    content = messages[0].get("content") if messages and messages[0].get("role") == "system" else None
+    if not isinstance(content, str) or CACHE_BREAK not in content:
+        return messages
+    fixed, _, live = content.partition(CACHE_BREAK)
+    blocks = [{"type": "text", "text": f"{fixed}\n\n"}, {"type": "text", "text": live}]
+    return [{**messages[0], "content": [b for b in blocks if b["text"].strip()]}, *messages[1:]]
+
+
+def _cache_system(msg: dict) -> dict:
+    """The system message with a breakpoint on its last block and, when split, on its first."""
+    marked = _cache_last_block(msg)
+    content = marked.get("content")
+    if isinstance(content, list) and len(content) > 1:
+        marked["content"] = [{**content[0], "cache_control": {"type": "ephemeral"}}, *content[1:]]
+    return marked
+
+
 def _with_anthropic_cache(messages: list[dict], tools: list[dict]) -> tuple[list[dict], list[dict]]:
     """Add ephemeral cache breakpoints so a multi-round Anthropic tool loop
     re-reads its stable prefix (tools + system + prior turns) from cache.
 
-    Two breakpoints (Anthropic allows up to 4): the system message (caches
-    tools+system) and the last message with content (caches the running
-    conversation, which is where the big re-sent file reads accumulate).
+    Up to four breakpoints, the most Anthropic allows: the tools, the fixed part of
+    a system message split by ``CACHE_BREAK``, the whole system message, and the last
+    message with content (caches the running conversation, which is where the big
+    re-sent file reads accumulate).
     """
     msgs = list(messages)
     # system prefix
     if msgs and msgs[0].get("role") == "system":
-        msgs[0] = _cache_last_block(msgs[0])
+        msgs[0] = _cache_system(msgs[0])
     # running conversation tail (skip content-less assistant tool_calls stubs)
     if len(msgs) > 1 and msgs[-1].get("content"):
         msgs[-1] = _cache_last_block(msgs[-1])
@@ -762,6 +788,7 @@ def ask_llm_with_tools(
     # repeated tokens at ~10%. Pure cost win, no behaviour change; only applied
     # to Anthropic models (OpenRouter ignores the field for other providers, but
     # we gate anyway to be safe).
+    messages = _split_system(messages)
     send_messages, send_tools = messages, tools
     if model.startswith("anthropic/"):
         send_messages, send_tools = _with_anthropic_cache(messages, tools)
@@ -783,7 +810,11 @@ def ask_llm_with_tools(
 
     t0 = time.time()
     try:
-        resp = requests.post(OPENROUTER_API_URL, headers=headers, json=payload, timeout=120)
+        try:
+            resp = requests.post(OPENROUTER_API_URL, headers=headers, json=payload, timeout=120)
+        except requests.ConnectionError:
+            # A dropped connection, not a slow answer: asking again is safe, nothing was changed.
+            resp = requests.post(OPENROUTER_API_URL, headers=headers, json=payload, timeout=120)
         duration_ms = int((time.time() - t0) * 1000)
     except Exception as exc:
         logger.warning("[LLM TOOLS ERROR] %s: %s", model, exc)

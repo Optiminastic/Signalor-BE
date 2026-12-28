@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from django.db import transaction
@@ -197,10 +198,25 @@ def reject(program: GrowthProgram, write_id: int, email: str) -> AppWrite:
     return _claim(program, write_id, email, AppWrite.Status.REJECTED)
 
 
+# The names apps give the address of what they just created, the page itself before API addresses.
+_LINK = re.compile(
+    r'"(?:url|web_url|webViewLink|display_url|documentUrl|spreadsheetUrl|permalink|html_url)"'
+    r'\s*:\s*"(https://[^"\s\\]{4,500})"'
+)
+
+
+def written_link(write: AppWrite) -> str:
+    """Where the owner can open what an approved change created; "" when the app gave no address."""
+    if write.status != AppWrite.Status.DONE:
+        return ""
+    found = _LINK.search(write.result_preview or "")
+    return found.group(1) if found else ""
+
+
 def recent_for_agent(program: GrowthProgram) -> list[dict[str, Any]]:
     """The latest proposed changes and how each ended, for the agent to read in chat. The
-    result of a write is the app's own data, so it is left out; the error is kept so a
-    refused change can be corrected and proposed again."""
+    result of a write is the app's own data, so only the link to what was written is kept
+    from it; the error is kept so a refused change can be corrected and proposed again."""
     return [
         {
             "write_id": write.id,
@@ -208,6 +224,7 @@ def recent_for_agent(program: GrowthProgram) -> list[dict[str, Any]]:
             "action": write.action,
             "summary": write.summary,
             "status": write.get_status_display(),
+            "link": written_link(write),
             "error": write.error,
             "arguments": write.arguments if write.status == AppWrite.Status.FAILED else None,
         }

@@ -71,6 +71,7 @@ def get_approvals(program: GrowthProgram, _args: dict) -> dict:
         "gmail_connected": gmail_integration(program.organization) is not None,
         "chat_can_approve": False,
         "why_not_from_chat": "Only the owner can approve, by clicking the exact draft in its tab.",
+        "if_asked_to_approve_or_publish": 'The first words of your reply are "I can\'t approve from chat:".',
     }
 
 
@@ -79,6 +80,7 @@ def get_outreach(program: GrowthProgram, _args: dict) -> dict:
     threads = OutreachThread.objects.filter(task__cycle__program=program).select_related("contact")
     counts = Counter(t.get_status_display() for t in threads)
     return {
+        "covers": "Only emails already drafted or sent. Emails still planned are tasks in get_plan.",
         "threads_by_status": dict(counts),
         "threads": [
             {

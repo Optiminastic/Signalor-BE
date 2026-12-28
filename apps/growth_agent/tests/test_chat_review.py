@@ -100,17 +100,43 @@ class ReplyCheckTests(ChatTestCase):
             trace[-1], {"tool": agent.VERIFY_STEP, "write": False, "ok": False, "unbacked": True}
         )
 
-    def test_a_correction_may_not_call_tools(self):
+    def test_correcting_a_figure_may_not_call_tools(self):
         again = tool_call("skip_channel", {"channel": "outreach_email"})
-        reply, _, _ = self._run(final("I've paused outreach."), again)
-        self.assertEqual(reply, "I've paused outreach.")
+        reply, _, _ = self._run(final("You got 880 visits."), again)
+        self.assertEqual(reply, "You got 880 visits.")
         self.outreach.refresh_from_db()
         self.assertNotEqual(self.outreach.status, "skipped")
+
+    def test_a_change_claimed_but_not_made_gets_one_go_at_making_it(self):
+        again = tool_call("skip_channel", {"channel": "outreach_email"})
+        reply, trace, _ = self._run(final("I've skipped outreach."), again, final("I've skipped outreach."))
+        self.outreach.refresh_from_db()
+        self.assertEqual((reply, self.outreach.status), ("I've skipped outreach.", "skipped"))
+        self.assertEqual([entry["tool"] for entry in trace], ["skip_channel", agent.VERIFY_STEP])
+        self.assertTrue(trace[-1]["ok"])
+
+    def test_a_claim_nobody_asked_for_can_be_taken_back(self):
+        reply, trace, _ = self._run(final("I've paused outreach."), final("Nothing was changed."))
+        self.assertEqual((reply, trace[-1]["ok"]), ("Nothing was changed.", True))
 
     def test_a_crash_in_the_check_never_costs_the_reply(self):
         with mock.patch.object(review, "check", side_effect=RuntimeError("boom")):
             reply, trace, _ = self._run(final("You got 880 visits."))
         self.assertEqual((reply, trace), ("You got 880 visits.", []))
+
+
+class EmptyReplyTests(ChatTestCase):
+    def _run(self, *turns):
+        with mock.patch(LLM, side_effect=list(turns)):
+            return agent.run_loop(self.program, [dict(SNAPSHOT)])[0]
+
+    def test_a_reply_with_no_words_is_asked_for_once(self):
+        self.assertEqual(self._run(final(""), final("Two drafts wait.")), "Two drafts wait.")
+        self.assertEqual(self._run(final(""), final("")), agent.FALLBACK_REPLY)
+
+    def test_a_tool_call_written_as_text_is_never_shown(self):
+        written = 'One draft waits.\n<invoke name="show_shortcut">\n<parameter name="place">x</parameter>\n</invoke>'
+        self.assertEqual(self._run(final(written)), "One draft waits.")
 
 
 class AskToolTests(ChatTestCase):

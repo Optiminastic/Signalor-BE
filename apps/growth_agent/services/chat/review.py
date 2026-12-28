@@ -6,8 +6,9 @@ Two things are looked for, both from the turn's own record:
 - "I drafted / paused / saved ..." when no tool that changes anything worked
   this turn, and "I sent / approved / published ..." which the chat can never do.
 
-``chat.agent`` sends a reply with problems back to the model once, with
-``Review.note()``. What is still wrong after that is shown to the owner as a
+``chat.agent`` sends a reply with problems back to the model once: with ``Review.note()``
+to reword it, or, when it claims a change it never made, with ``Review.act_note()`` and its
+tools, so it can make the change the owner asked for. What is still wrong after that is shown to the owner as a
 note under the reply; a reply is never withheld.
 """
 
@@ -41,6 +42,13 @@ REWRITE = (
     "Write the reply again for the owner with only this corrected. Keep everything else, keep the same "
     "language and format, do not mention this check, and do not call any tool."
 )
+ACT = (
+    "[Automatic check of your last reply, not from the owner]\n"
+    "Your reply says you {verbs} something, but you called no tool that does it, so nothing has changed. "
+    "If the owner asked for exactly that in their last message, call the tool now and then answer. If "
+    "they did not, or no tool can do it, answer again and say plainly that nothing was changed. Do not "
+    "mention this check, and never say a tool failed unless its result says so."
+)
 
 
 @dataclass(frozen=True)
@@ -52,6 +60,10 @@ class Review:
     @property
     def clean(self) -> bool:
         return not (self.numbers or self.unbacked or self.impossible)
+
+    def act_note(self) -> str:
+        """What to tell the model when it claimed a change it did not make."""
+        return ACT.format(verbs=" / ".join(self.unbacked))
 
     def note(self) -> str:
         """What to tell the model so it can correct the reply."""

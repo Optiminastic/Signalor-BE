@@ -35,18 +35,23 @@ class Policy:
         return tool is not None and tool.kind in self.kinds
 
 
+# Each of these asks an outside service, so one message or run can't set off a long string of them.
+LIVE_LIMITS = MappingProxyType(
+    {"read_page": 5, "get_traffic": 6, "get_search_performance": 6, "check_google_position": 5}
+)
+
 # The chat may use every kind; reading the open web only when the owner turns on Search.
-CHAT_WITH_SEARCH = Policy("chat+search", frozenset(ToolKind))
-CHAT = Policy("chat", frozenset(ToolKind) - {ToolKind.WEB})
+CHAT_WITH_SEARCH = Policy("chat+search", frozenset(ToolKind), LIVE_LIMITS)
+CHAT = Policy("chat", frozenset(ToolKind) - {ToolKind.WEB}, LIVE_LIMITS)
 ROUTINE = Policy(
     "routine",
     frozenset({ToolKind.READ, ToolKind.PLAN}),
-    MappingProxyType({"add_calendar_task": RUN_MAX_NEW_TASKS}),
+    MappingProxyType({**LIVE_LIMITS, "add_calendar_task": RUN_MAX_NEW_TASKS}),
 )
 
 
 # A run that only reports: it reads and summarises, and can change nothing.
-BRIEF = Policy("brief", frozenset({ToolKind.READ}))
+BRIEF = Policy("brief", frozenset({ToolKind.READ}), LIVE_LIMITS)
 
 
 @dataclass(frozen=True)
