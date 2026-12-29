@@ -130,8 +130,30 @@ def adjust_by_staff(email: str, delta: int, *, reason: str, actor: str) -> Credi
     return entry
 
 
+def _orders(entries: list[CreditLedgerEntry]) -> dict[str, dict]:
+    """The backlink orders behind ledger entries, by reference ("order:12")."""
+    from apps.analyzer.models import BacklinkOrder
+
+    ids = [e.reference.removeprefix("order:") for e in entries if e.reference.startswith("order:")]
+    rows = BacklinkOrder.objects.filter(id__in=[i for i in ids if i.isdigit()]).select_related(
+        "product", "analysis_run__organization"
+    )
+    out = {}
+    for order in rows:
+        brand = order.analysis_run.organization if order.analysis_run_id else None
+        out[f"order:{order.id}"] = {
+            "id": order.id,
+            "domain": order.product.domain,
+            "status": order.get_status_display(),
+            "brand_name": brand.name if brand else "",
+            "brand_slug": brand.slug if brand else "",
+        }
+    return out
+
+
 def history(email: str, limit: int = 50) -> list[dict]:
-    entries = CreditLedgerEntry.objects.filter(wallet__email=_norm(email))[: max(1, min(limit, 200))]
+    entries = list(CreditLedgerEntry.objects.filter(wallet__email=_norm(email))[: max(1, min(limit, 200))])
+    orders = _orders(entries)
     return [
         {
             "id": e.id,
@@ -141,6 +163,8 @@ def history(email: str, limit: int = 50) -> list[dict]:
             "balance_after": e.balance_after,
             "note": e.note,
             "created_at": e.created_at.isoformat(),
+            "order": orders.get(e.reference),
+            "payment_id": e.reference.removeprefix("payment:") if e.reference.startswith("payment:") else "",
         }
         for e in entries
     ]

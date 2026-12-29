@@ -11,6 +11,7 @@ from apps.accounts import trial
 from apps.accounts.models import InvoiceRecord, Subscription
 from apps.accounts.tests_payments import WEBHOOK_SECRET, _sign
 from apps.accounts.views import DodoWebhookView
+from apps.analyzer.tests.auth_helpers import as_verified
 
 BUYER = "buyer@acme-brand.com"
 INTERNAL = "devops@optiminastic.com"
@@ -299,7 +300,8 @@ class TrialStatusTests(TestCase):
 
     def _status(self, email, trial_days="7"):
         with mock.patch.dict(os.environ, {"TRIAL_PERIOD_DAYS": trial_days}):
-            return self.client.get(self.url, {"email": email}).json()
+            with as_verified(email):
+                return self.client.get(self.url).json()
 
     def test_new_account_is_offered_the_trial(self):
         body = self._status(BUYER)

@@ -2,7 +2,7 @@
 
 The Site Audit rates no sentiment, so its answers were all saved as "neutral" and the
 card sat at 50. They get the check prompt re-runs use (pipeline/answer_sentiment.py):
-a model reads the answer, with the keyword label as the fallback.
+a model reads the answer, and a tone it cannot read is saved as not identified.
 """
 
 from __future__ import annotations
@@ -11,13 +11,13 @@ import contextvars
 from concurrent.futures import ThreadPoolExecutor
 
 from ..models import AnalysisRun
-from ..pipeline.ai_visibility import _analyze_mention_quality, _build_brand_aliases
+from ..pipeline.ai_visibility import _build_brand_aliases
 from ..pipeline.answer_sentiment import sentiment_for
-from ..services.prompt_kpis import SENTIMENT_POINTS
+from ..services.prompt_kpis import NOT_IDENTIFIED_POINTS, SENTIMENT_POINTS
 
 WORKERS = 8
 
-# (prompt, engine) -> "positive" | "neutral" | "negative"
+# (prompt, engine) -> "positive" | "neutral" | "negative" | "" (not identified)
 Tones = dict[tuple[str, str], str]
 
 
@@ -27,8 +27,7 @@ def answer_tones(run: AnalysisRun, brand: str, prompts: list[dict]) -> Tones:
     aliases = _build_brand_aliases(brand, run.url)
 
     def read(text: str) -> str:
-        keyword = _analyze_mention_quality(text, aliases).get("sentiment", "neutral")
-        return sentiment_for(text, brand, aliases, fallback=keyword)
+        return sentiment_for(text, brand, aliases)
 
     naming = {
         (item["prompt"], answer["engine"]): answer["text"]
@@ -43,8 +42,8 @@ def answer_tones(run: AnalysisRun, brand: str, prompts: list[dict]) -> Tones:
 
 
 def with_sentiment(overview: dict, tones: Tones) -> dict:
-    """The overview with its sentiment KPI (0-100) filled in, so the score counts it."""
+    """The overview with its sentiment KPI (-100 to 100) filled in, so the score counts it."""
     if not tones:
         return overview
-    score = round(sum(SENTIMENT_POINTS[t] for t in tones.values()) / len(tones), 1)
+    score = round(sum(SENTIMENT_POINTS.get(t, NOT_IDENTIFIED_POINTS) for t in tones.values()) / len(tones), 1)
     return {**overview, "kpis": {**(overview.get("kpis") or {}), "sentiment": score}}

@@ -59,6 +59,38 @@ def blocked(robots_txt: str, bots: Iterable[str]) -> list[str]:
     return out
 
 
+def blocking_lines(robots_txt: str, bots: Iterable[str]) -> str:
+    """The robots.txt groups that shut one of ``bots`` out of the whole site, as written."""
+    shut = {bot.lower() for bot in blocked(robots_txt, bots)}
+    if not shut:
+        return ""
+    named = {bot for bot in shut if any(bot in agents for agents, _ in groups(robots_txt))}
+    wanted = named | ({"*"} if shut - named else set())
+    out: list[str] = []
+    group: list[str] = []
+    rules = False
+
+    def keep() -> None:
+        agents = {
+            line.split(":", 1)[1].strip().lower() for line in group if line.lower().startswith("user-agent")
+        }
+        if agents & wanted:
+            out.append("\n".join(group))
+
+    for raw in robots_txt.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        field = line.split(":", 1)[0].strip().lower()
+        if field not in ("user-agent", "allow", "disallow"):
+            continue
+        if field == "user-agent" and rules:
+            keep()
+            group, rules = [], False
+        rules = rules or field != "user-agent"
+        group.append(line)
+    keep()
+    return "\n\n".join(out)
+
+
 def sitemaps(robots_txt: str | None) -> list[str]:
     """The sitemap URLs a robots.txt points to ("Sitemap: ..." lines)."""
     return re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots_txt or "")

@@ -19,6 +19,7 @@ from django.urls import reverse
 
 from apps.accounts.models import AccountProfile, Subscription
 from apps.accounts.views import WEBHOOK_SIGNATURE_MAX_AGE_SEC
+from apps.analyzer.tests.auth_helpers import as_verified
 from apps.organizations.models import Organization
 
 WEBHOOK_SECRET = "whsec_" + base64.b64encode(b"test-secret-material").decode()
@@ -304,7 +305,8 @@ class CheckoutMustNotGrantOrChangePlanTests(TestCase):
 @mock.patch.dict(os.environ, {"DISABLE_PAYMENT": "false", "ENFORCE_PLAN_LIMITS": "true"})
 class UsageCapDisplayTests(TestCase):
     def _usage(self, email):
-        r = self.client.get(reverse("accounts:usage"), {"email": email})
+        with as_verified(email):
+            r = self.client.get(reverse("accounts:usage"))
         self.assertEqual(r.status_code, 200)
         return r.json()
 

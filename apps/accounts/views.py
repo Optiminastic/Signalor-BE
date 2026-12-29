@@ -6,6 +6,7 @@ import os
 import time
 from datetime import timedelta
 
+from django.conf import settings
 from django.http import HttpResponse
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -372,9 +373,9 @@ class SubscriptionStatusView(APIView):
         starter = PLAN_LIMITS["starter"]
         business = PLAN_LIMITS["business"]
 
-        email = request.query_params.get("email", "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         account_type = get_account_type(email)
 
@@ -410,6 +411,7 @@ class SubscriptionStatusView(APIView):
                     "limits": sub.limits,
                     "account_type": account_type,
                     "invoice_available": bool(sub.last_invoice_payment_id),
+                    "customer_since": sub.created_at.isoformat(),
                     **_lifecycle_status_fields(email, sub),
                 }
             )
@@ -497,9 +499,9 @@ class AccountTypeView(APIView):
     def get(self, request):
         from .models import AccountProfile
 
-        email = (request.query_params.get("email") or "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
         account_type = get_account_type(email)
         row = AccountProfile.objects.filter(email=email).values("agency_name", "role").first() or {}
         return Response(
@@ -520,7 +522,7 @@ class AccountTypeView(APIView):
         # JWT-authenticated caller is pinned to their verified address, and
         # flipping REQUIRE_VERIFIED_IDENTITY closes the legacy body-email path
         # here along with everything else.
-        email, err = resolve_request_email(request)
+        email, err = resolve_request_email(request, require_verified=True)
         if err:
             return err
         claimed = (request.data.get("email") or "").lower().strip()
@@ -586,6 +588,20 @@ class AccountTypeView(APIView):
         )
 
 
+def _payment_belongs_to(sub: Subscription, payment_id: str) -> bool:
+    """Whether a payment is this account's own; a payment id alone never opens an invoice."""
+    record = InvoiceRecord.objects.filter(payment_id=payment_id).first()
+    if record is not None:
+        return record.email.lower() == sub.email.lower()
+    if payment_id == sub.last_invoice_payment_id:
+        return True
+    if not sub.payment_subscription_id:
+        return False
+    # Payments from before InvoiceRecord existed: ask Dodo for this subscription's own list.
+    items, _err = list_payments_for_subscription(sub.payment_subscription_id)
+    return any((p.get("payment_id") or p.get("id")) == payment_id for p in items or [])
+
+
 class DownloadInvoiceView(APIView):
     """GET /api/payments/invoice/?email=&payment_id= — Invoice PDF for a Dodo payment.
 
@@ -597,10 +613,10 @@ class DownloadInvoiceView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        email = request.query_params.get("email", "").lower().strip()
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
         payment_id = (request.query_params.get("payment_id") or "").strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
 
         if is_internal_email(email):
             return Response({"error": "No invoice for internal accounts."}, status=status.HTTP_404_NOT_FOUND)
@@ -618,6 +634,9 @@ class DownloadInvoiceView(APIView):
                 {"error": "No invoice yet. It appears after your first successful charge."},
                 status=status.HTTP_404_NOT_FOUND,
             )
+
+        if not _payment_belongs_to(sub, payment_id):
+            return Response({"error": "No invoice found."}, status=status.HTTP_404_NOT_FOUND)
 
         pdf, err = resolve_invoice_pdf(payment_id)
 
@@ -675,9 +694,9 @@ class InvoiceListView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        email = request.query_params.get("email", "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         if is_internal_email(email):
             return Response({"items": []})
@@ -1430,9 +1449,9 @@ class UsageView(APIView):
             is_internal_email,
         )
 
-        email = request.query_params.get("email", "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         limits = get_plan_limits(email)
         is_internal = is_internal_email(email)
@@ -1531,6 +1550,8 @@ class UsageView(APIView):
                     "max_autofixes_per_month": _cap("max_autofixes_per_month"),
                     "max_autofixes_per_day": _cap("max_autofixes_per_day"),
                     "max_autofix_regens": _cap("max_autofix_regens"),
+                    # Backlink credits the plan adds with every payment; 0 = none.
+                    "monthly_credits": int(settings.PLAN_MONTHLY_CREDITS.get(_get_sub_plan(email), 0) or 0),
                 },
                 "usage": {
                     "projects": projects_used,
@@ -1741,9 +1762,9 @@ class TerminateAccountView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        email = request.data.get("email", "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         sub, _ = Subscription.objects.get_or_create(email=email)
 
@@ -1773,9 +1794,9 @@ class CancelTerminationView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request):
-        email = request.data.get("email", "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         sub, _ = Subscription.objects.get_or_create(email=email)
 
@@ -1974,6 +1995,40 @@ def _get_or_provision_user(email):
     return user
 
 
+AGENCY_PROFILE_FIELDS = ("agency_name", "role")
+_PROFILE_LIMITS = {"first_name": 30, "last_name": 30, "phone_number": 32, "agency_name": 255, "role": 100}
+
+
+def _profile_problem(data) -> str | None:
+    """Why the submitted profile can't be saved, in words for the person editing it."""
+    for field, limit in _PROFILE_LIMITS.items():
+        value = data.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value.strip()) > limit:
+            return f"{field.replace('_', ' ').capitalize()} can be up to {limit} characters."
+    return None
+
+
+def _save_agency_details(email: str, data) -> list[str]:
+    """Agency name and role, kept only for agency accounts. Returns what changed."""
+    from .models import AccountProfile
+
+    account = AccountProfile.objects.filter(
+        email=email, account_type=AccountProfile.AccountType.AGENCY
+    ).first()
+    if account is None:
+        return []
+    changed = [
+        f for f in AGENCY_PROFILE_FIELDS if f in data and getattr(account, f) != (data.get(f) or "").strip()
+    ]
+    for field in changed:
+        setattr(account, field, (data.get(field) or "").strip())
+    if changed:
+        account.save(update_fields=changed)
+    return changed
+
+
 class ProfileView(APIView):
     """GET /api/account/profile/?email= — user-editable profile fields.
 
@@ -1986,47 +2041,50 @@ class ProfileView(APIView):
     throttle_classes = [PollingThrottle]
 
     def get(self, request):
-        from .models import User
-        from .profile_storage import photo_url
+        from .models import AccountProfile, User
+        from .profile_storage import is_b2_enabled, photo_url
 
-        email = (request.query_params.get("email") or "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
-        try:
-            user = User.objects.get(email=email)
-        except User.DoesNotExist:
-            return Response(
-                {
-                    "email": email,
-                    "first_name": "",
-                    "last_name": "",
-                    "phone_number": "",
-                    "photo_url": None,
-                    "has_seen_product_tour": False,
-                }
-            )
-
+        user = User.objects.filter(email=email).first()
+        account = AccountProfile.objects.filter(email=email).first()
+        started = [r.created_at for r in (account, Subscription.objects.filter(email=email).first()) if r]
+        if user:
+            started.append(user.date_joined)
+        photo_key = user.profile_photo_key if user else ""
         return Response(
             {
-                "email": user.email,
-                "first_name": user.first_name or "",
-                "last_name": user.last_name or "",
-                "phone_number": user.phone_number or "",
-                "photo_url": photo_url(user.profile_photo_key) if user.profile_photo_key else None,
-                "has_seen_product_tour": user.has_seen_product_tour,
+                "email": email,
+                "first_name": user.first_name if user else "",
+                "last_name": user.last_name if user else "",
+                "phone_number": (user.phone_number or "") if user else "",
+                "photo_url": photo_url(photo_key) if photo_key else None,
+                # False when the server has nowhere to keep photos, so the page hides the button.
+                "photo_upload_available": is_b2_enabled(),
+                "has_seen_product_tour": bool(user and user.has_seen_product_tour),
+                "account_type": get_account_type(email),
+                "agency_name": account.agency_name if account else "",
+                "role": account.role if account else "",
+                # The oldest record of the account; null when nothing is stored yet.
+                "member_since": min(started).isoformat() if started else None,
             }
         )
 
     def patch(self, request):
         """Update editable name / phone fields. Email is identity, not editable here."""
-        email = (request.data.get("email") or "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
+
+        problem = _profile_problem(request.data)
+        if problem:
+            return Response({"error": problem}, status=status.HTTP_400_BAD_REQUEST)
 
         user = _get_or_provision_user(email)
 
-        changed = []
+        changed = _save_agency_details(email, request.data)
         for field in ("first_name", "last_name", "phone_number"):
             if field in request.data:
                 value = (request.data.get(field) or "").strip()
@@ -2039,8 +2097,9 @@ class ProfileView(APIView):
             if user.has_seen_product_tour != value:
                 user.has_seen_product_tour = value
                 changed.append("has_seen_product_tour")
-        if changed:
-            user.save(update_fields=changed)
+        user_fields = [f for f in changed if f not in AGENCY_PROFILE_FIELDS]
+        if user_fields:
+            user.save(update_fields=user_fields)
         return Response({"updated": changed})
 
 
@@ -2058,17 +2117,17 @@ class ProfilePhotoView(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def post(self, request):
-        from .profile_storage import delete_photo, is_storage_enabled, photo_url, upload_photo
+        from .profile_storage import delete_photo, is_b2_enabled, photo_url, upload_photo
 
-        if not is_storage_enabled():
+        if not is_b2_enabled():
             return Response(
                 {"error": "Photo uploads are not configured on this server."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
 
-        email = (request.data.get("email") or "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         user = _get_or_provision_user(email)
 
@@ -2097,9 +2156,9 @@ class ProfilePhotoView(APIView):
         from .models import User
         from .profile_storage import delete_photo
 
-        email = (request.data.get("email") or request.query_params.get("email") or "").lower().strip()
-        if not email:
-            return Response({"error": "Email required."}, status=status.HTTP_400_BAD_REQUEST)
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
 
         try:
             user = User.objects.get(email=email)

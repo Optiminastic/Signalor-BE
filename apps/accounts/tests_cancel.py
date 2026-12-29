@@ -83,12 +83,14 @@ class CancelSubscriptionTests(TestCase):
     def test_status_api_reports_the_pending_cancellation(self):
         self._subscription()
         self._cancel()
-        body = self.client.get(reverse("accounts:subscription-status"), {"email": BUYER}).json()
+        with as_verified(BUYER):
+            body = self.client.get(reverse("accounts:subscription-status")).json()
         self.assertTrue(body["cancel_at_period_end"])
 
     def test_status_api_reports_no_cancellation_by_default(self):
         self._subscription()
-        body = self.client.get(reverse("accounts:subscription-status"), {"email": BUYER}).json()
+        with as_verified(BUYER):
+            body = self.client.get(reverse("accounts:subscription-status")).json()
         self.assertFalse(body["cancel_at_period_end"])
 
 

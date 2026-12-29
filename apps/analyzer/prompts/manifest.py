@@ -39,5 +39,5 @@ MANIFEST: dict[str, str] = {
     "answer_block": "v1",
     # How one AI answer portrays the brand (pipeline/answer_sentiment.py): replaces the
     # keyword check that labelled nearly every answer neutral.
-    "answer_sentiment": "v1",
+    "answer_sentiment": "v2",
 }

@@ -98,7 +98,8 @@ def _previous_visibility(schedule: ScheduledAnalysis) -> float | None:
 
 
 def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_visibility) -> None:
-    """Materialize the run's recommendations into tasks, then email the digest."""
+    """Materialize the run's recommendations into tasks, then email the digest if it is wanted."""
+    from apps.accounts import email_prefs
     from apps.analyzer.email_utils import send_digest_email
 
     from .action_sync import materialize_run_actions
@@ -110,6 +111,9 @@ def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_v
     except Exception:
         logger.exception("scheduled run %s: task sync failed", run.id)
 
+    if not email_prefs.wants(schedule.email, email_prefs.ANALYSIS_FINISHED):
+        return
+
     from .services.overview_kpis import brand_visibility
 
     visibility = brand_visibility(run)
@@ -120,7 +124,7 @@ def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_v
     top_recs = list(run.recommendations.order_by("priority")[:3].values("title", "priority", "category"))
 
     try:
-        send_digest_email(
+        sent = send_digest_email(
             to_email=schedule.email,
             context={
                 "brand_name": schedule.brand_name or schedule.url,
@@ -131,6 +135,8 @@ def _sync_tasks_and_notify(schedule: ScheduledAnalysis, run: AnalysisRun, prev_v
                 "slug": run.slug,
             },
         )
+        if sent:
+            email_prefs.record_sent(schedule.email, email_prefs.ANALYSIS_FINISHED)
     except Exception:
         logger.exception("scheduled run %s: digest email failed", run.id)
 

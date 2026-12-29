@@ -10,6 +10,7 @@ import urllib.parse
 from django.core.management.base import BaseCommand
 from django.db.models import Case, IntegerField, Max, When
 
+from apps.accounts import email_prefs
 from apps.analyzer.email_utils import send_weekly_email
 from apps.analyzer.models import AnalysisRun, SitemapAudit
 from apps.analyzer.services.overview_kpis import brand_visibility
@@ -144,11 +145,14 @@ class Command(BaseCommand):
         self.stdout.write(f"  Found {total} users to email.")
 
         for run in runs:
+            if not email_prefs.wants(run.email, email_prefs.WEEKLY_REPORT):
+                continue
             try:
                 context = build_context_for_run(run)
                 result = send_weekly_email(run.email, context)
                 if result:
                     sent += 1
+                    email_prefs.record_sent(run.email, email_prefs.WEEKLY_REPORT)
                     logger.info(
                         "Weekly email sent to %s (run=%s brand=%s)",
                         run.email,

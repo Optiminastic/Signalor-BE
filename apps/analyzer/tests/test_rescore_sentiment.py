@@ -59,6 +59,13 @@ class RescoreTests(TestCase):
         self.assertEqual(self.unnamed.sentiment, "neutral")
         self.assertIn("changed 1", out)
 
+    def test_an_answer_without_a_tone_becomes_not_identified(self):
+        with patch(_CLASSIFY, return_value=""):
+            out = self.run_command("--apply")
+        self.named.refresh_from_db()
+        self.assertEqual(self.named.sentiment, "")
+        self.assertIn("changed 1", out)
+
     def test_a_failed_call_leaves_the_stored_label_alone(self):
         with patch(_CLASSIFY, return_value=None):
             out = self.run_command("--apply")

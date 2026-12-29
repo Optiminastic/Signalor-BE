@@ -14,8 +14,8 @@ returned nothing is skipped, and a prompt run again counts once per engine, its 
 - Share of voice = answers mentioning the brand / (answers mentioning the brand +
   answers mentioning each tracked competitor, summed) x 100
 - Citation share = cited sources on the brand's site / all cited sources x 100
-- Sentiment = mean polarity of the answers that mention the brand
-  (positive 100, neutral 50, negative 0)
+- Sentiment = mean polarity of the answers that mention the brand, -100 to 100
+  (positive 100, neutral 50, not identified 0, negative -100)
 - AI traffic = GA4 referral sessions from the AI answer engines; "connect" when
   Google Analytics is not linked (never 0)
 A KPI with nothing to measure is null, never 0.
@@ -36,7 +36,9 @@ from .own_brand import is_own_brand
 
 DEFAULT_DAYS = 30
 MAX_DAYS = 365
-SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": 0.0}
+SENTIMENT_POINTS = {"positive": 100.0, "neutral": 50.0, "negative": -100.0}
+# An answer whose tone was not identified (no label) counts as 0.
+NOT_IDENTIFIED_POINTS = 0.0
 # PromptResult engines that are not AI answers: the Site Audit stores a Google search
 # row per prompt (brand in the top 10), which would otherwise inflate visibility.
 NON_AI_ENGINES = ("google", "bing")
@@ -79,6 +81,11 @@ def _answers(track_ids: list[int], window: Window, engines: list[str] | None) ->
         "id", "prompt_track_id", "engine", "brand_mentioned", "sentiment", "response_text"
     )
     return list({(r["prompt_track_id"], r["engine"]): r for r in rows}.values())
+
+
+def latest_answers(track_ids: list[int], window: Window) -> list[dict]:
+    """The answers the KPIs count in the window, one per prompt and engine."""
+    return _answers(track_ids, window, None)
 
 
 def latest_answer_ids(run: AnalysisRun, window: Window) -> list[int]:
@@ -167,14 +174,16 @@ def leaderboard(run: AnalysisRun, answers: list[dict], competitors=None) -> list
 
 
 def _sentiment_score(naming: list[dict], *, measured: bool) -> float | None:
-    """Mean tone of the answers that name the brand, 0-100 (50 is neutral).
+    """Mean tone of the answers that name the brand, -100 to 100 (50 is neutral).
 
     Answers were measured but none names the brand: a neutral 0, there being nothing said
     about it to score. With no answers at all there is nothing measured, so None. The score
     leaves a 0 like this out anyway (it needs MIN_SENTIMENT_MENTIONS naming answers).
     """
     if naming:
-        return _round(sum(SENTIMENT_POINTS.get(a["sentiment"], 50.0) for a in naming) / len(naming))
+        return _round(
+            sum(SENTIMENT_POINTS.get(a["sentiment"], NOT_IDENTIFIED_POINTS) for a in naming) / len(naming)
+        )
     return 0.0 if measured else None
 
 
@@ -205,6 +214,41 @@ def _kpi(now: float | None, before: float | None, unit: str) -> dict:
     return {"value": now, "previous": before if now is not None else None, "change": change, "unit": unit}
 
 
+def visibility_kpi(run: AnalysisRun, window: Window) -> dict:
+    """Only the AI visibility of ``prompt_kpis``, for lists of many brands."""
+    track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
+    now, before = (
+        kpis_for(_answers(track_ids, w, None), [])["ai_visibility"] for w in (window, window.previous())
+    )
+    return _kpi(now, before, "%")
+
+
+def visibility_trend(run: AnalysisRun, window: Window, weeks: int = 8) -> list[dict]:
+    """AI visibility as it stood at the end of each past week, by the same rule as
+    ``visibility_kpi``, so the last point equals it. Weeks without answers are left out."""
+    length = window.end - window.start
+    ends = [window.end - timedelta(weeks=n) for n in range(weeks - 1, -1, -1)]
+    rows = list(
+        PromptResult.objects.filter(
+            prompt_track__analysis_run=run,
+            prompt_track__deleted_at__isnull=True,
+            checked_at__gte=ends[0] - length,
+            checked_at__lt=window.end,
+        )
+        .exclude(response_text="")
+        .exclude(engine__in=NON_AI_ENGINES)
+        .order_by("checked_at", "id")
+        .values_list("prompt_track_id", "engine", "checked_at", "brand_mentioned")
+    )
+    points = []
+    for end in ends:
+        latest = {(p, e): named for p, e, at, named in rows if end - length <= at < end}
+        value = _pct(sum(latest.values()), len(latest))
+        if value is not None:
+            points.append({"date": end.date().isoformat(), "value": value})
+    return points
+
+
 def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = None) -> dict:
     """The Overview KPIs for the brand's tracked prompts, with period-over-period change."""
     track_ids = list(run.prompt_tracks.filter(deleted_at__isnull=True).values_list("id", flat=True))
@@ -232,7 +276,7 @@ def prompt_kpis(run: AnalysisRun, window: Window, engines: list[str] | None = No
             now["competitive_share_of_voice"], before["competitive_share_of_voice"], "%"
         ),
         "citation_share": _kpi(now["citation_share"], before["citation_share"], "%"),
-        "sentiment": _kpi(now["sentiment"], before["sentiment"], "0-100"),
+        "sentiment": _kpi(now["sentiment"], before["sentiment"], "-100 to 100"),
         "ai_traffic": ai_traffic(run),
         "leaderboard": leaderboard(run, answers, rivals),
     }

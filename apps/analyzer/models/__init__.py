@@ -79,7 +79,7 @@ from .run import (  # noqa: F401
     ScheduledAnalysis,
     _generate_slug,
 )
-from .score import RunScore  # noqa: F401
+from .score import CompetitorAudit, GeoPillarScore, RunScore  # noqa: F401
 from .tasks import (  # noqa: F401
     ACHIEVEMENTS_INFO,
     ACTION_TEMPLATES,

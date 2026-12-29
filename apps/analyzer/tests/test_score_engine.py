@@ -65,3 +65,10 @@ class ScoreEngineTests(SimpleTestCase):
         )
         self.assertEqual(out["value"], 0.0)
         self.assertEqual(out["left_out"], {"sentiment": LEFT_OUT_FEW_MENTIONS})
+
+
+class SentimentScaleTests(SimpleTestCase):
+    def test_a_negative_sentiment_counts_as_zero_in_the_score(self):
+        out = compute_score(inputs(sentiment=-60.0))
+        self.assertEqual(out["used"]["sentiment"], 0.0)
+        self.assertGreaterEqual(out["value"], 0.0)

@@ -37,6 +37,12 @@ class FreeToolDailyThrottle(UserRateThrottle):
     scope = "free_tool_daily"
 
 
+class SiteStackThrottle(UserRateThrottle):
+    """One homepage read per address typed in onboarding."""
+
+    scope = "site_stack"
+
+
 class AuditStartThrottle(UserRateThrottle):
     """Sitemap/schema/rank audit kickoffs."""
 

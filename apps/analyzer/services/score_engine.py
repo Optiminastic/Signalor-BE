@@ -10,7 +10,8 @@ Rules:
   never counted as zero
 - share of voice needs at least one measured competitor (otherwise it is a
   meaningless 100%)
-- sentiment needs MIN_SENTIMENT_MENTIONS answers that name the brand
+- sentiment needs MIN_SENTIMENT_MENTIONS answers that name the brand; it runs -100 to 100,
+  and a value below 0 counts as 0 so the score stays 0-100
 - nothing measurable at all gives None ("not enough data"), never 0
 """
 
@@ -65,6 +66,8 @@ def _usable(inputs: ScoreInputs) -> tuple[dict[str, float], dict[str, str]]:
             left_out[name] = LEFT_OUT_NO_COMPETITORS
         elif name == "sentiment" and inputs.naming_answers < MIN_SENTIMENT_MENTIONS:
             left_out[name] = LEFT_OUT_FEW_MENTIONS
+        elif name == "sentiment":
+            used[name] = max(0.0, float(value))
         else:
             used[name] = float(value)
     return used, left_out

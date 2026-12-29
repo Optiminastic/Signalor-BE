@@ -97,16 +97,18 @@ def count_words(text: str) -> int:
 
 
 def extract_internal_links(soup: BeautifulSoup, base_url: str) -> list[str]:
-    parsed_base = urlparse(base_url)
-    links = set()
+    """Links to the same site. ``acme.com`` and ``www.acme.com`` are one site: many redirect
+    from one to the other, and their links then all carry the other address."""
+    own = urlparse(base_url).netloc.lower().removeprefix("www.")
+    links: dict[str, str] = {}
     for a in soup.find_all("a", href=True):
         href = a["href"]
         full_url = urljoin(base_url, href)
         parsed = urlparse(full_url)
-        if parsed.netloc == parsed_base.netloc and parsed.scheme in ("http", "https"):
-            clean = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
-            links.add(clean.rstrip("/"))
-    return list(links)
+        if parsed.netloc.lower().removeprefix("www.") == own and parsed.scheme in ("http", "https"):
+            path = parsed.path.rstrip("/")
+            links.setdefault(path, f"{parsed.scheme}://{parsed.netloc}{path}")
+    return list(links.values())
 
 
 def extract_domain(url: str) -> str:
@@ -139,7 +141,24 @@ def extract_brand_name(soup: BeautifulSoup, url: str) -> str:
             return candidates[0]
 
     # Fallback: pick the most meaningful domain part (skip generic TLDs and common subdomains)
-    _SKIP = {"www", "com", "net", "org", "io", "co", "uk", "de", "fr", "app", "ai", "dev", "ui", "api", "get", "try"}
+    _SKIP = {
+        "www",
+        "com",
+        "net",
+        "org",
+        "io",
+        "co",
+        "uk",
+        "de",
+        "fr",
+        "app",
+        "ai",
+        "dev",
+        "ui",
+        "api",
+        "get",
+        "try",
+    }
     domain = extract_domain(url)
     parts = [p for p in domain.split(".") if len(p) >= 3 and p.lower() not in _SKIP]
     if parts:
@@ -155,18 +174,66 @@ def safe_score(value: float, max_val: float = 100.0) -> float:
 # ── Brand Entity Collision Detection ──────────────────────────────────────
 
 KNOWN_ENTITIES = {
-    "arkit": {"entity": "Apple ARKit", "category": "augmented reality framework", "keywords": ["apple", "ios", "ar", "augmented reality", "sdk", "framework"]},
-    "swift": {"entity": "Swift programming language", "category": "programming language", "keywords": ["apple", "ios", "programming", "language", "xcode"]},
-    "react": {"entity": "React.js", "category": "javascript framework", "keywords": ["facebook", "meta", "javascript", "library", "frontend"]},
-    "flutter": {"entity": "Flutter framework", "category": "mobile development framework", "keywords": ["google", "dart", "mobile", "cross-platform", "sdk"]},
-    "unity": {"entity": "Unity game engine", "category": "game development engine", "keywords": ["game", "engine", "3d", "gamedev", "unreal"]},
-    "spark": {"entity": "Apache Spark", "category": "data processing framework", "keywords": ["apache", "hadoop", "data", "big data", "processing"]},
-    "nest": {"entity": "Nest.js or Google Nest", "category": "framework or smart home", "keywords": ["google", "thermostat", "smart home", "node", "backend"]},
-    "vue": {"entity": "Vue.js", "category": "javascript framework", "keywords": ["javascript", "frontend", "framework", "nuxt"]},
-    "angular": {"entity": "Angular framework", "category": "javascript framework", "keywords": ["google", "typescript", "frontend", "framework"]},
-    "notion": {"entity": "Notion app", "category": "productivity software", "keywords": ["productivity", "workspace", "notes", "wiki"]},
-    "figma": {"entity": "Figma design tool", "category": "design software", "keywords": ["design", "ui", "ux", "prototype"]},
-    "stripe": {"entity": "Stripe payments", "category": "payment processing", "keywords": ["payments", "billing", "api", "fintech"]},
+    "arkit": {
+        "entity": "Apple ARKit",
+        "category": "augmented reality framework",
+        "keywords": ["apple", "ios", "ar", "augmented reality", "sdk", "framework"],
+    },
+    "swift": {
+        "entity": "Swift programming language",
+        "category": "programming language",
+        "keywords": ["apple", "ios", "programming", "language", "xcode"],
+    },
+    "react": {
+        "entity": "React.js",
+        "category": "javascript framework",
+        "keywords": ["facebook", "meta", "javascript", "library", "frontend"],
+    },
+    "flutter": {
+        "entity": "Flutter framework",
+        "category": "mobile development framework",
+        "keywords": ["google", "dart", "mobile", "cross-platform", "sdk"],
+    },
+    "unity": {
+        "entity": "Unity game engine",
+        "category": "game development engine",
+        "keywords": ["game", "engine", "3d", "gamedev", "unreal"],
+    },
+    "spark": {
+        "entity": "Apache Spark",
+        "category": "data processing framework",
+        "keywords": ["apache", "hadoop", "data", "big data", "processing"],
+    },
+    "nest": {
+        "entity": "Nest.js or Google Nest",
+        "category": "framework or smart home",
+        "keywords": ["google", "thermostat", "smart home", "node", "backend"],
+    },
+    "vue": {
+        "entity": "Vue.js",
+        "category": "javascript framework",
+        "keywords": ["javascript", "frontend", "framework", "nuxt"],
+    },
+    "angular": {
+        "entity": "Angular framework",
+        "category": "javascript framework",
+        "keywords": ["google", "typescript", "frontend", "framework"],
+    },
+    "notion": {
+        "entity": "Notion app",
+        "category": "productivity software",
+        "keywords": ["productivity", "workspace", "notes", "wiki"],
+    },
+    "figma": {
+        "entity": "Figma design tool",
+        "category": "design software",
+        "keywords": ["design", "ui", "ux", "prototype"],
+    },
+    "stripe": {
+        "entity": "Stripe payments",
+        "category": "payment processing",
+        "keywords": ["payments", "billing", "api", "fintech"],
+    },
 }
 
 

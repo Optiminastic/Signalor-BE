@@ -373,6 +373,27 @@ class Subscription(models.Model):
         return PLAN_LIMITS.get(self.plan, PLAN_LIMITS["starter"])
 
 
+class EmailPreference(models.Model):
+    """Which report emails an account wants, and when each was last sent.
+
+    No row means everything is on, so existing customers keep their emails.
+    Sign-in codes and billing emails are not optional and are not listed here.
+    """
+
+    email = models.EmailField(unique=True, db_index=True)
+    weekly_report = models.BooleanField(default=True)
+    analysis_finished = models.BooleanField(default=True)
+    weekly_report_sent_at = models.DateTimeField(null=True, blank=True)
+    analysis_finished_sent_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "accounts_email_preference"
+
+    def __str__(self):
+        return self.email
+
+
 class InvoiceRecord(models.Model):
     """One row per successful Dodo payment so we can show full billing
     history without round-tripping the Dodo API on every request. Inserted

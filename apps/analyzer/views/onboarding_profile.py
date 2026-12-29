@@ -12,6 +12,7 @@ from core.permissions.throttling import ExpensiveThrottle
 
 from ..access import writable_org_ids
 from ..services.onboarding_profile import draft_profile, suggest_competitors
+from ..services.onboarding_volume import prompt_volumes
 
 NOT_FOUND = {"error": "Brand not found for this account."}
 
@@ -68,3 +69,22 @@ class OnboardingCompetitorsView(APIView):
         market = str(request.data.get("market") or "")[:60]
         about = str(request.data.get("about") or "")[:600]
         return Response({"competitors": suggest_competitors(org.name, org.url, about=about, market=market)})
+
+
+class OnboardingPromptVolumeView(APIView):
+    """Monthly Google searches for the prompts being reviewed.
+
+    Body: ``{"org_id": <id>, "prompts": ["..."]}``. Same access rule as the profile draft,
+    because each new list is a paid lookup. Returns ``{market, volumes: [{prompt, volume,
+    keyword}]}``; ``volume`` is null when it couldn't be measured.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request) -> Response:
+        org, err = _writable_org(request)
+        if err:
+            return err
+        prompts = request.data.get("prompts")
+        return Response(prompt_volumes(org, prompts if isinstance(prompts, list) else []))

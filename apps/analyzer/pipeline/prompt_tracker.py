@@ -699,7 +699,6 @@ def fire_prompt_across_engines(
     from core.llm.client import ask_answer_engines
 
     from .ai_visibility import (
-        _analyze_mention_quality,
         _build_brand_aliases,
         _check_ranking_position,
         _match_brand,
@@ -773,14 +772,7 @@ def fire_prompt_across_engines(
             sentiment = "neutral"
             rank_position = 0
             if found:
-                quality = _analyze_mention_quality(response_text, brand_aliases)
-                # A model reads the answer; the keyword label is only the fallback.
-                sentiment = sentiment_for(
-                    response_text,
-                    brand_name,
-                    brand_aliases,
-                    fallback=quality.get("sentiment", "neutral"),
-                )
+                sentiment = sentiment_for(response_text, brand_name, brand_aliases)
                 ranking = _check_ranking_position(response_text, brand_aliases)
                 rank_position = ranking.get("rank_position", 0)
 
@@ -925,8 +917,10 @@ def compute_prompt_score(results: list[dict]) -> dict:
         1.0,
     )
 
-    # Sentiment label
-    if raw_sentiment_avg > 0.3:
+    # Sentiment label. Empty (not identified) when no answer naming the brand has a readable tone.
+    if mentions and not any(r.get("sentiment", "neutral") for r in results if r.get("brand_mentioned")):
+        sentiment_label = ""
+    elif raw_sentiment_avg > 0.3:
         sentiment_label = "positive"
     elif raw_sentiment_avg < -0.3:
         sentiment_label = "negative"

@@ -107,7 +107,7 @@ class AiChatView(APIView):
                 f"AI visibility (share of AI answers naming the brand): {kpis['visibility']}%",
                 f"Share of voice vs tracked competitors: {kpis['sov']}%",
                 f"Citation share (links to the brand's site): {kpis['citations']}%",
-                f"Sentiment (0-100, 50 neutral): {kpis['sentiment']}",
+                f"AI sentiment (-100 to 100, 50 neutral): {kpis['sentiment']}",
             ]
         )
 

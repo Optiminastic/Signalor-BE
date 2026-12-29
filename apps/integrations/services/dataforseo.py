@@ -185,7 +185,7 @@ def _result_rows(body: dict) -> list[dict]:
     return rows
 
 
-def fetch_search_volume(keywords: Iterable[str], *, location_code: int = 2840) -> dict[str, int]:
+def fetch_search_volume(keywords: Iterable[str], *, location_code: int | None = 2840) -> dict[str, int]:
     """
     DataForSEO Keywords Data — Google Ads Search Volume.
 
@@ -195,17 +195,19 @@ def fetch_search_volume(keywords: Iterable[str], *, location_code: int = 2840) -
     never looked up and so is absent from the mapping.
 
     Ineligible terms (see ``is_volume_eligible``) are skipped, not sent.
+    ``location_code=None`` asks for worldwide searches in any language.
     """
     eligible = sorted({k.strip().lower() for k in keywords if is_volume_eligible(k)})
     if not eligible:
         return {}
 
+    place = {"location_code": location_code, "language_code": "en"} if location_code else {}
     out: dict[str, int] = {}
     for start in range(0, len(eligible), KEYWORD_BATCH_SIZE):
         batch = eligible[start : start + KEYWORD_BATCH_SIZE]
         body = _post(
             "/keywords_data/google_ads/search_volume/live",
-            [{"keywords": batch, "location_code": location_code, "language_code": "en"}],
+            [{"keywords": batch, **place}],
         )
         for row in _result_rows(body):
             term = (row.get("keyword") or "").strip().lower()
