@@ -31,7 +31,9 @@ from urllib.parse import urlparse
 from bs4 import NavigableString
 from django.db import transaction
 from django.utils import timezone
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+from . import product_links
 
 logger = logging.getLogger("apps")
 
@@ -40,7 +42,6 @@ HOME_CHARS = 5000
 PAGE_CHARS = 2500
 SEARCH_RESULTS = 8
 MAX_COMPETITORS = 5
-MAX_PRODUCTS = 12
 RETRY_AFTER = timedelta(days=1)
 
 # Links worth reading to learn what a company does, most telling first.
@@ -92,8 +93,14 @@ class DraftProfile(BaseModel):
     identity: _Identity = Field(default_factory=_Identity)
     positioning: _Positioning = Field(default_factory=_Positioning)
     audience: _Audience = Field(default_factory=_Audience)
-    products: list[str] = Field(default_factory=list)
+    products: list[product_links.DraftProduct] = Field(default_factory=list)
     competitors: list[_Competitor] = Field(default_factory=list)
+
+    @field_validator("products", mode="before")
+    @classmethod
+    def _names_only(cls, value):
+        """A model sometimes gives plain names; those are products without a link."""
+        return [{"name": p} if isinstance(p, str) else p for p in value or []]
 
 
 # ── Sources ───────────────────────────────────────────────────────────────
@@ -183,7 +190,8 @@ def _own_text(result, home) -> str:
 
 
 def read_site(url: str) -> list[dict]:
-    """The home page and its key pages as [{url, text}]; empty when the site can't be read."""
+    """The home page and its key pages as [{url, text}]; empty when the site can't be read.
+    The home page also carries ``links``: the pages on it that could be products or services."""
     home, read = _page(url), _extra_page
     if home is None:
         home, read = _browser_page(url), _browser_page
@@ -191,6 +199,7 @@ def read_site(url: str) -> list[dict]:
         return []
     meta = _meta_description(home)
     pages = [{"url": url, "text": f"{meta}\n{home.text}".strip()[:HOME_CHARS]}]
+    pages[0]["links"] = product_links.collect(home.soup, url)
     extra = key_pages(home.internal_links or [], url)
     with ThreadPoolExecutor(max_workers=MAX_EXTRA_PAGES + 1) as pool:
         for link, result in zip(extra, pool.map(read, extra), strict=True):
@@ -215,7 +224,7 @@ def search_results(brand: str, url: str) -> list[dict]:
 # ── Model ─────────────────────────────────────────────────────────────────
 
 
-def _brief(brand: str, url: str, sources: list[dict]) -> str:
+def _brief(brand: str, url: str, sources: list[dict], links: list[dict]) -> str:
     listed = "\n\n".join(f"[S{i + 1}] {s['url']}\n{s['text']}" for i, s in enumerate(sources))
     return (
         f"Write a factual profile of the brand {brand} ({url}) for its owner to check.\n"
@@ -223,22 +232,25 @@ def _brief(brand: str, url: str, sources: list[dict]) -> str:
         'empty ("" or []). Never fill a field from general knowledge or by guessing.\n'
         "- identity.short_description: 2-3 plain sentences on what the company does and for whom.\n"
         '- identity.industry and positioning.category: short labels, e.g. "IT services and consulting".\n'
-        "- products: the products or services it sells, as short names.\n"
+        f"- products: its main products or services, 6 to {product_links.MAX_PRODUCTS} when it has that many, "
+        "each with a short name. Prefer ranges or categories over single items, unless it only sells a few. "
+        "link = the number of the page in LINKS that is about that product, 0 when none is. "
+        "Never use a page that lists everything it sells.\n"
         "- audience.primary_segment: who buys it.\n"
         "- audience.target_markets: countries or regions served, the main one first: where the sources "
         "show most of its customers or offices, else its headquarters country.\n"
         "- positioning.differentiators: what the sources say sets it apart, max 4.\n"
         f"- competitors: companies the sources name as rivals or alternatives, max {MAX_COMPETITORS}, "
         "with their website when given. Not partners, clients or tools it uses.\n\n"
-        f"SOURCES:\n{listed}"
+        f"LINKS:\n{product_links.listed(links) or 'none'}\n\nSOURCES:\n{listed}"
     )
 
 
-def _ask(brand: str, url: str, sources: list[dict]) -> DraftProfile | None:
+def _ask(brand: str, url: str, sources: list[dict], links: list[dict]) -> DraftProfile | None:
     from core.llm.structured import ask_structured
 
     return ask_structured(
-        _brief(brand, url, sources),
+        _brief(brand, url, sources, links),
         DraftProfile,
         tier="strong",
         max_tokens=1500,
@@ -323,16 +335,17 @@ def grounded_competitors(draft: DraftProfile, sources: list[dict], own_url: str)
     return out[:MAX_COMPETITORS]
 
 
-def _sections(draft: DraftProfile, brand: str, url: str, sources: list[dict]) -> dict:
+def _sections(
+    draft: DraftProfile, brand: str, url: str, sources: list[dict], links: list[dict] | None = None
+) -> dict:
     identity = draft.identity.model_dump()
     identity["name"] = identity.get("name") or brand  # what the owner typed wins when empty
     identity["url"] = url  # deterministic, never the model's
-    products = [p.strip() for p in draft.products if p.strip()][:MAX_PRODUCTS]
     return {
         "identity": identity,
         "positioning": draft.positioning.model_dump(),
         "audience": draft.audience.model_dump(),
-        "canonical_facts": {"products": products},
+        "canonical_facts": product_links.resolve(draft.products, links or []),
         "competitors": grounded_competitors(draft, sources, url),
         "sources": {"onboarding": [s["url"] for s in sources if s["url"]]},
     }
@@ -351,11 +364,12 @@ def _read_sources(brand: str, url: str) -> tuple[dict, float]:
     """(profile sections, confidence) from a fresh reading of the site and Google."""
     pages, search = read_site(url), search_results(brand, url)
     sources = pages + search
-    draft = _ask(brand, url, sources) if sources else None
+    links = pages[0].get("links", []) if pages else []
+    draft = _ask(brand, url, sources, links) if sources else None
     if draft is None:
         sections, confidence = _sections(DraftProfile(), brand, url, []), 0.0
     else:
-        sections, confidence = _sections(draft, brand, url, sources), _confidence(pages, search)
+        sections, confidence = _sections(draft, brand, url, sources, links), _confidence(pages, search)
         sections["sources"] |= {"website_pages": len(pages), "search_results": len(search)}
     sections["sources"]["checked_at"] = timezone.now().isoformat()
     return sections, confidence
@@ -410,7 +424,10 @@ def _fill_gaps(profile, *, brand: str, url: str):
         if saved.status != BrandProfile.Status.PENDING:
             return saved  # reviewed while we were reading
         for section, key in _gaps(saved):
-            setattr(saved, section, {**(getattr(saved, section) or {}), key: found[section].get(key)})
+            filled = {key: found[section].get(key)}
+            if key == "products":
+                filled["product_links"] = found[section].get("product_links", {})
+            setattr(saved, section, {**(getattr(saved, section) or {}), **filled})
         saved.competitors = saved.competitors or found["competitors"]
         read = bool(found["sources"]["onboarding"])
         fresh = found["sources"] if read else {"checked_at": found["sources"]["checked_at"]}
