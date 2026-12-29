@@ -53,7 +53,10 @@ MENTION_SITES = {
 }
 COMMON_WORDS = frozenset(
     "about best from have home here more official online page shop site store that the their this welcome "
-    "what with your buy get free new india world company brand products services".split()
+    "what with your buy get free new india world company brand products services "
+    # question words, for when the buyer prompts say what the brand does
+    "which when where should does could would need want good there they them these those using much many "
+    "most more like between without under than then also some looking recommend".split()
 )
 
 

@@ -22,8 +22,9 @@ logger = logging.getLogger("apps")
 PROMPT_NAME = "answer_sentiment"
 # Saved on an answer that names the brand but whose tone could not be read.
 NOT_IDENTIFIED = ""
-# One label, one short reason: a few tokens each.
-MAX_TOKENS = 120
+# The reply is one label and a short reason, but the model may think first and that counts
+# too: at 120 many replies came back empty or cut off, and were saved as not identified.
+MAX_TOKENS = 1000
 # Answers are stored cut to 3000 characters; a longer text adds cost, not signal.
 MAX_ANSWER_CHARS = 3000
 

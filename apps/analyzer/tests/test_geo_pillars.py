@@ -213,6 +213,33 @@ class BotTests(SimpleTestCase):
             rows = bots.check("https://acme.example", "", pause=0)
         self.assertNotIn("blocked", {r["access"] for r in rows})
 
+    def test_a_bot_let_in_counts_even_when_our_browser_visit_is_refused(self):
+        def visit(_session, _url, agent):
+            return (200, False) if "GPTBot" in agent else (403, False)
+
+        with patch.object(bots, "_get", side_effect=visit):
+            rows = {r["bot"]: r["access"] for r in bots.check("https://acme.example", "", pause=0)}
+        self.assertEqual((rows["GPTBot"], rows["ClaudeBot"]), ("ok", "unknown"))
+
+    def test_the_site_audit_fills_in_only_what_we_could_not_check(self):
+        rows = [
+            {"bot": "GPTBot", "access": "unknown", "status": None, "allowed": None},
+            {"bot": "ClaudeBot", "access": "unknown", "status": None, "allowed": None},
+            {"bot": "PerplexityBot", "access": "ok", "status": 200, "allowed": True},
+            {"bot": "Amazonbot", "access": "unknown", "status": None, "allowed": None},
+        ]
+        geo = {
+            "bots": [
+                {"bot": "GPTBot", "status": 200, "blocked": False, "challenge": False},
+                {"bot": "ClaudeBot", "status": 403, "blocked": True, "challenge": False},
+                {"bot": "PerplexityBot", "status": 403, "blocked": True, "challenge": False},
+            ],
+            "robots": {"found": True, "bots_allowed": ["GPTBot"], "bots_blocked": ["ClaudeBot"]},
+        }
+        found = [(r["access"], r["allowed"]) for r in bots.with_site_audit(rows, geo)]
+        self.assertEqual(found, [("ok", True), ("blocked", False), ("ok", True), ("unknown", None)])
+        self.assertEqual(bots.with_site_audit(rows, None), rows)
+
 
 class RunnerTests(TestCase):
     def setUp(self):
@@ -309,6 +336,26 @@ class RunnerTests(TestCase):
         # A score from before pages were kept says "not looked up", not "no mentions".
         GeoPillarScore.objects.update(offsite={"sites": 4})
         self.assertIsNone(APIClient().get(self.url).json()["mentions"])
+
+    def test_an_unread_site_shows_no_total_and_the_site_audits_bots(self):
+        self._score()
+        blocked = {"bot": "GPTBot", "engine": "ChatGPT", "access": "unknown", "status": 403, "allowed": None}
+        GeoPillarScore.objects.update(
+            value=43, pages=[{"url": self.run_.url, "loads": False}], bots=[blocked], llms_txt=None
+        )
+        visit = {"bot": "GPTBot", "status": 200, "blocked": False, "challenge": False}
+        self.run_.site_audit = {"details": {"geo": {"bots": [visit], "llms_txt": {"found": True}}}}
+        self.run_.save(update_fields=["site_audit"])
+        data = APIClient().get(self.url).json()
+        self.assertIsNone(data["value"])
+        self.assertEqual((data["bots"][0]["access"], data["llms_txt"]), ("ok", True))
+
+    def test_an_unread_sites_brand_is_known_by_its_prompts(self):
+        home = [pages.PageFacts(url="https://zerodha.com", error="blocked")]
+        about = "Zerodha review: is this stock broker safe?"
+        asked = ["Which stock broker has the lowest fees?"]
+        self.assertTrue(runner._outside_brand("https://zerodha.com", "Zerodha", home, asked).names(about))
+        self.assertFalse(runner._outside_brand("https://zerodha.com", "Zerodha", home, []).names(about))
 
     def test_other_accounts_get_404(self):
         with patch("core.auth.identity.verified_email", return_value="stranger@else.example"):
