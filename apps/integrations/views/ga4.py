@@ -505,3 +505,49 @@ class ScoreTrafficCorrelationView(APIView):
                 "has_ga_data": bool(snapshot),
             }
         )
+
+
+AI_PAGES_CACHE_SECONDS = 60 * 60
+
+
+class GAAiPagesView(APIView):
+    """GET /api/integrations/google-analytics/ai-pages/?email=&org_id=&days=
+
+    The pages AI assistants (ChatGPT, Perplexity, Gemini, Claude, Copilot...) sent visitors to,
+    from the brand's own GA4 property. A page with such visits was cited by an assistant.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def get(self, request):
+        from django.core.cache import cache
+
+        email = request.query_params.get("email", "").lower().strip()
+        if not email:
+            return Response({"error": "Email parameter is required."}, status=status.HTTP_400_BAD_REQUEST)
+        org, err = _resolve_org(email, _org_id_param(request))
+        if err:
+            return err
+        integration = Integration.objects.filter(
+            organization=org, provider=Integration.Provider.GOOGLE_ANALYTICS, is_active=True
+        ).first()
+        if integration is None or not integration.metadata.get("property_id"):
+            return Response({"error": "Google Analytics not connected."}, status=status.HTTP_404_NOT_FOUND)
+
+        days = _requested_days(request) or 30
+        key = f"ga4-ai-pages:{integration.id}:{days}"
+        payload = cache.get(key)
+        if payload is None:
+            from ..services.ga4 import fetch_ga4_ai_pages
+
+            try:
+                payload = fetch_ga4_ai_pages(integration, days=days)
+            except Exception as exc:
+                logger.warning("GA4 AI pages fetch failed for integration %s: %s", integration.id, exc)
+                return Response(
+                    {"error": "Could not read Google Analytics right now."},
+                    status=status.HTTP_502_BAD_GATEWAY,
+                )
+            cache.set(key, payload, AI_PAGES_CACHE_SECONDS)
+        return Response(payload)
