@@ -23,6 +23,7 @@ from ..models import (
 )
 from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services import competitor_choices
+from ..services.geo_pillars import runner as geo_pillars
 from ..services.score_engine import ScoreInputs, compute_score
 from . import brand_setup, mapping, rivals, tone, wording
 from .client import SiteAuditClient, SiteAuditError
@@ -220,6 +221,7 @@ def run_site_audit_analysis(run_id: int) -> None:
         run.refresh_from_db()
         save_results(run, snap)
         logger.info("Site Audit analysis complete for run %d", run_id)
+        geo_pillars.kickoff(run_id)
     except (SiteAuditError, OSError, ValueError, KeyError) as exc:
         # OSError covers requests' connection errors (they subclass it).
         logger.exception("Site Audit analysis failed for run %d: %s", run_id, exc)

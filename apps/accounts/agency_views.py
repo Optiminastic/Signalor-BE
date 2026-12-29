@@ -1,7 +1,7 @@
 """Agency team-management endpoints (role + members).
 
-Email-based + AllowAny to match every other endpoint in this codebase; the
-caller's role is re-derived server-side via ``agency_utils`` and enforced here —
+The caller is always the verified signed-in account, never a submitted email; their
+role is re-derived server-side via ``agency_utils`` and enforced here —
 the request never gets to name its own role.
 """
 
@@ -9,6 +9,8 @@ from rest_framework import status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
+
+from core.auth.identity import resolve_request_email
 
 from .agency_utils import MAX_AGENCY_MEMBERS, get_agency_context
 from .models import AgencyMembership
@@ -25,9 +27,9 @@ def _member_payload(m: AgencyMembership) -> dict:
 
 def _require_admin(request):
     """Return (context, error_response). Exactly one is non-None."""
-    email = (
-        request.query_params.get("email") if request.method == "GET" else request.data.get("email")
-    ) or ""
+    email, err = resolve_request_email(request, require_verified=True)
+    if err:
+        return None, err
     ctx = get_agency_context(email)
     if ctx is None:
         return None, Response(
@@ -43,19 +45,22 @@ def _require_admin(request):
 
 
 class AgencyRoleView(APIView):
-    """GET role/?email= → the caller's agency + role (or null)."""
+    """GET role/ → the caller's agency + role (or null)."""
 
     permission_classes = [AllowAny]
 
     def get(self, request):
-        ctx = get_agency_context(request.query_params.get("email"))
+        email, err = resolve_request_email(request, require_verified=True)
+        if err:
+            return err
+        ctx = get_agency_context(email)
         if ctx is None:
             return Response({"agency_email": None, "role": None})
         return Response({"agency_email": ctx.agency_email, "role": ctx.role})
 
 
 class AgencyMemberListView(APIView):
-    """GET members/?email= (admin) and POST members/invite/ (admin)."""
+    """GET members/ (admin) and POST members/invite/ (admin)."""
 
     permission_classes = [AllowAny]
 

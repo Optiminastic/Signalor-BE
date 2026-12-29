@@ -12,6 +12,8 @@ import logging
 from django.conf import settings
 from django.core.mail import send_mail
 
+from apps.accounts import email_prefs
+
 from ...models import GrowthTask, WeeklySnapshot
 
 logger = logging.getLogger("apps")
@@ -48,6 +50,8 @@ def build_body(snapshot: WeeklySnapshot, brand: str, done_count: int, next_title
 def send_weekly_email(snapshot: WeeklySnapshot) -> None:
     cycle = snapshot.cycle
     program = cycle.program
+    if not email_prefs.wants(program.created_by_email, email_prefs.WEEKLY_REPORT):
+        return
     brand = program.organization.name
     done = cycle.tasks.filter(status=GrowthTask.Status.DONE).count()
     upcoming = cycle.tasks.filter(status=GrowthTask.Status.PLANNED, week__gt=snapshot.week).values_list(
@@ -60,5 +64,6 @@ def send_weekly_email(snapshot: WeeklySnapshot) -> None:
             from_email=settings.DEFAULT_FROM_EMAIL,
             recipient_list=[program.created_by_email],
         )
+        email_prefs.record_sent(program.created_by_email, email_prefs.WEEKLY_REPORT)
     except Exception:
         logger.exception("growth weekly email failed for snapshot %s", snapshot.id)

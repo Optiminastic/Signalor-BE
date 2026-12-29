@@ -25,7 +25,9 @@ class KpiCase(TestCase):
         )
         self.track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
 
-    def answer(self, engine="chatgpt", text="x", named=False, sentiment="neutral", days_ago=1, cites=(), track=None):
+    def answer(
+        self, engine="chatgpt", text="x", named=False, sentiment="neutral", days_ago=1, cites=(), track=None
+    ):
         """One stored answer, to its own prompt unless a prompt is given."""
         track = track or PromptTrack.objects.create(analysis_run=self.run, prompt_text="best 3d store")
         r = PromptResult.objects.create(
@@ -331,3 +333,17 @@ class PromptRowTests(KpiCase):
         self.assertEqual((row["mentions"], row["total_runs"]), (1, 2))
         self.assertEqual((overview["naming"], overview["current"]), (1, 2))
         self.assertEqual(len(row["results"]), 4)  # the history is still sent
+
+
+class SentimentScaleTests(KpiCase):
+    def test_positive_neutral_negative_and_not_identified_points(self):
+        # 100 + 50 - 100 + 0 = 50, over 4 naming answers = 12.5
+        self.answer(text="Brand", named=True, sentiment="positive")
+        self.answer(text="Brand", named=True, sentiment="neutral")
+        self.answer(text="Brand", named=True, sentiment="negative")
+        self.answer(text="Brand", named=True, sentiment="")
+        self.assertEqual(self.kpis()["sentiment"]["value"], 12.5)
+
+    def test_all_negative_reads_minus_100(self):
+        self.answer(text="Brand", named=True, sentiment="negative")
+        self.assertEqual(self.kpis()["sentiment"]["value"], -100.0)

@@ -101,6 +101,24 @@ def backfill_prompt_volume_task(self, run_id: int) -> None:
         logger.warning("prompt volume backfill failed for run %d: %s", run_id, exc)
 
 
+@analysis_app.task(name="analyzer.score_geo_pillars", bind=True)
+def score_geo_pillars_task(self, run_id: int) -> None:
+    """Measure the ten GEO pillars for a finished run. Safe to redeliver: a run already
+    scored is left alone, and a failure is logged without touching the analysis."""
+    from apps.analyzer.services.geo_pillars.runner import score_run_safely
+
+    score_run_safely(run_id)
+
+
+@analysis_app.task(name="analyzer.measure_competitor_site", bind=True)
+def measure_competitor_site_task(self, audit_id: int, run_id: int, competitor_id: int) -> None:
+    """Measure one competitor's website. No retry: it pays for lookups, and a failure is saved
+    so the page can say so."""
+    from apps.analyzer.services.competitor_audit import measure_safely
+
+    measure_safely(audit_id, run_id, competitor_id)
+
+
 @analysis_app.task(name="analyzer.run_outreach_benchmark", bind=True)
 def run_outreach_benchmark_task(self, run_id: int) -> None:
     """Build the sales outreach benchmark for ``run_id`` on a worker.

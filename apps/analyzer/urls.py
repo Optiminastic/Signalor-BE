@@ -86,10 +86,14 @@ from .views import (
     CitationSourcesView,
     CitationTrendView,
     CitedDomainsView,
+    CompetitorCompareView,
     CompetitorDetailView,
     CompetitorListCreateView,
     CompetitorPromptGenerateView,
     CompetitorPromptListView,
+    CompetitorSiteAuditView,
+    CompetitorSourcesView,
+    CompetitorSummaryView,
     CompetitorVisibilityMatrixView,
     ContentApplyElementView,
     ContentPageFieldsView,
@@ -113,6 +117,7 @@ from .views import (
     ExportPDFView,
     GeneratePromptsView,
     GeoImprovementsView,
+    GeoPillarsView,
     HealthCheckView,
     IndexNowView,
     LatestRunProgressView,
@@ -128,6 +133,7 @@ from .views import (
     PlanView,
     ProjectionView,
     PromptAnswerBlockView,
+    PromptAnswerTextsView,
     PromptBacklinksView,
     PromptCoverageView,
     PromptDeleteView,
@@ -179,10 +185,15 @@ from .views import (
 from .views.cited_urls import CitedUrlsView
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.notifications import NotificationsView
-from .views.onboarding_profile import OnboardingBrandProfileView, OnboardingCompetitorsView
+from .views.onboarding_profile import (
+    OnboardingBrandProfileView,
+    OnboardingCompetitorsView,
+    OnboardingPromptVolumeView,
+)
 from .views.platform_activity import PlatformActivityView
 from .views.qbr import QbrReportView
 from .views.site_audit import SiteAuditDetailView, SiteAuditOverviewView
+from .views.site_stack import OnboardingSiteStackView
 
 app_name = "analyzer"
 
@@ -190,6 +201,8 @@ urlpatterns = [
     path("notifications/", NotificationsView.as_view(), name="notifications"),
     path("onboarding/brand-profile/", OnboardingBrandProfileView.as_view(), name="onboarding-brand-profile"),
     path("onboarding/competitors/", OnboardingCompetitorsView.as_view(), name="onboarding-competitors"),
+    path("onboarding/prompt-volume/", OnboardingPromptVolumeView.as_view(), name="onboarding-prompt-volume"),
+    path("onboarding/site-stack/", OnboardingSiteStackView.as_view(), name="onboarding-site-stack"),
     path("platform/activity/", PlatformActivityView.as_view(), name="platform-activity"),
     path("health/", HealthCheckView.as_view(), name="health-check"),
     path("health/worker/", WorkerHealthView.as_view(), name="worker-health-check"),
@@ -216,6 +229,11 @@ urlpatterns = [
         "runs/s/<str:slug>/competitor-prompts/",
         CompetitorPromptListView.as_view(),
         name="competitor-prompt-list",
+    ),
+    path(
+        "runs/s/<str:slug>/prompts/<int:track_id>/texts/",
+        PromptAnswerTextsView.as_view(),
+        name="prompt-answer-texts",
     ),
     path(
         "runs/s/<str:slug>/prompts/<int:track_id>/results/<int:result_id>/",
@@ -314,6 +332,7 @@ urlpatterns = [
         CrawlerAccessView.as_view(),
         name="crawler-access",
     ),
+    path("runs/s/<str:slug>/geo-pillars/", GeoPillarsView.as_view(), name="geo-pillars"),
     path("runs/s/<str:slug>/shopping/", ShoppingReadinessView.as_view(), name="shopping-readiness"),
     path("runs/s/<str:slug>/shopping/sync/", ShoppingSyncView.as_view(), name="shopping-sync"),
     path("runs/s/<str:slug>/top-sources/", TopSourcesView.as_view(), name="top-sources"),
@@ -334,6 +353,26 @@ urlpatterns = [
         "runs/s/<str:slug>/competitors/<int:competitor_id>/",
         CompetitorDetailView.as_view(),
         name="competitor-detail",
+    ),
+    path(
+        "runs/s/<str:slug>/competitor-summary/",
+        CompetitorSummaryView.as_view(),
+        name="competitor-summary",
+    ),
+    path(
+        "runs/s/<str:slug>/competitors/<int:competitor_id>/compare/",
+        CompetitorCompareView.as_view(),
+        name="competitor-compare",
+    ),
+    path(
+        "runs/s/<str:slug>/competitors/<int:competitor_id>/sources/",
+        CompetitorSourcesView.as_view(),
+        name="competitor-sources",
+    ),
+    path(
+        "runs/s/<str:slug>/competitors/<int:competitor_id>/site-audit/",
+        CompetitorSiteAuditView.as_view(),
+        name="competitor-site-audit",
     ),
     path("runs/s/<str:slug>/auto-fix/", AutoFixView.as_view(), name="auto-fix"),
     path("runs/s/<str:slug>/auto-fix/preview/", AutoFixPreviewView.as_view(), name="auto-fix-preview"),

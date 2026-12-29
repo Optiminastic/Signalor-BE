@@ -8,7 +8,7 @@ nearly everything neutral, so the Sentiment card sat at 50. This re-labels them.
     python manage.py rescore_sentiment --apply --limit 200 --run-id 42
 
 One cheap-model call per answer, so --limit lets a first pass be small. An answer the
-model cannot judge keeps its stored label.
+model call fails on keeps its stored label.
 """
 
 from __future__ import annotations
@@ -61,7 +61,7 @@ class Command(BaseCommand):
         run = result.prompt_track.analysis_run
         aliases = _build_brand_aliases(run.brand_name, run.url)
         label = classify(result.response_text, run.brand_name, aliases)
-        if not label or label == result.sentiment:
+        if label is None or label == result.sentiment:
             return False
         result.sentiment = label
         result.save(update_fields=["sentiment"])

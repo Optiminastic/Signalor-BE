@@ -68,6 +68,7 @@ REST_FRAMEWORK = {
         "anon": None,
         "user": None,
         "expensive": None,
+        "site_stack": None,
         "ai_chat": None,
         "dataforseo": None,
         "free_tool_daily": None,

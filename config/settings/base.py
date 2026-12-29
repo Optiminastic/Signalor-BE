@@ -231,6 +231,8 @@ REST_FRAMEWORK = {
         "user": "600/hour",
         # Cost-incurring routes (LLM, full re-analysis, auto-fix, blog gen).
         "expensive": "10/minute",
+        # The "Built with" label in onboarding: reads one homepage, asked while typing.
+        "site_stack": "30/minute",
         # Signals tracker collect endpoint (public): per visitor IP, and per site key
         # (one request carries up to 20 events). See apps/signals/collect/throttles.py.
         "signals_collect_ip": "120/minute",
@@ -465,6 +467,8 @@ SIGNALOR_ENABLE_SEMANTIC_CACHE = os.getenv("SIGNALOR_ENABLE_SEMANTIC_CACHE", "tr
 SEMANTIC_CACHE_SIMILARITY = float(os.getenv("SEMANTIC_CACHE_SIMILARITY", 0.97))
 SEMANTIC_CACHE_TTL_SECONDS = int(os.getenv("SEMANTIC_CACHE_TTL_SECONDS", 7 * 24 * 3600))
 
+# Measure the ten GEO pillars after each analysis (services/geo_pillars/).
+GEO_PILLARS_ENABLED = os.getenv("GEO_PILLARS_ENABLED", "1") == "1"
 DATAFORSEO_LOGIN = os.getenv("DATAFORSEO_LOGIN", "")
 DATAFORSEO_PASSWORD = os.getenv("DATAFORSEO_PASSWORD", "")
 # Local development only: made-up backlink data instead of paid Backlinks API calls.

@@ -18,7 +18,7 @@ import requests
 
 logger = logging.getLogger("apps")
 
-_URL = "https://google.serper.dev/search"
+_BASE = "https://google.serper.dev"
 _TIMEOUT = 10
 
 
@@ -35,6 +35,15 @@ def search(query: str, *, num: int = 10) -> dict | None:
 
     ``None`` = unknown (no key, HTTP error, transport error). Never raises.
     """
+    return _ask("search", query, num)
+
+
+def videos(query: str, *, num: int = 10) -> dict | None:
+    """A Google video search: each result names the channel that posted it. Same contract."""
+    return _ask("videos", query, num)
+
+
+def _ask(kind: str, query: str, num: int) -> dict | None:
     key = api_key()
     if not key:
         logger.info("Serper not configured; search skipped (result: unknown)")
@@ -43,7 +52,7 @@ def search(query: str, *, num: int = 10) -> dict | None:
         return None
     try:
         resp = requests.post(
-            _URL,
+            f"{_BASE}/{kind}",
             headers={"X-API-KEY": key, "Content-Type": "application/json"},
             json={"q": query, "num": num},
             timeout=_TIMEOUT,
