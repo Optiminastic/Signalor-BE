@@ -4,14 +4,33 @@ import json
 from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
 
 from apps.analyzer.onboarding_security import mint_token
-from apps.analyzer.pipeline.brand_keywords import clean_keywords, generate_brand_keywords
+from apps.analyzer.pipeline.brand_keywords import (
+    MAX_SAVED_KEYWORDS,
+    clean_keywords,
+    generate_brand_keywords,
+    normalize_keywords,
+)
 from apps.analyzer.pipeline.schemas import KeywordList
+from apps.organizations.models import BrandKeyword, Organization
 
 # The Django test client's REMOTE_ADDR; onboarding tokens are IP-bound.
 TEST_CLIENT_IP = "127.0.0.1"
 URL = "/api/analyzer/suggest-keywords/"
+SAVE_URL = "/api/analyzer/onboarding/keywords/"
+OWNER = "owner@acme.com"
+OTHER = "other@evil.com"
+
+
+def _as(email):
+    from core.auth.jwt import VerifiedUser
+
+    return patch(
+        "rest_framework.request.Request.user",
+        new_callable=lambda: property(lambda _self: VerifiedUser(email=email)),
+    )
 
 
 class CleanKeywordsTests(SimpleTestCase):
@@ -75,3 +94,48 @@ class SuggestKeywordsViewTests(TestCase):
         resp = self._post({"brand_name": "Acme", "brand_url": "https://acme.com"})
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json(), {"keywords": []})
+
+
+class NormalizeKeywordsTests(SimpleTestCase):
+    def test_keeps_a_keyword_that_names_the_brand(self):
+        # Suggestions drop these; an owner who types one has chosen it.
+        self.assertEqual(normalize_keywords(["Acme pricing"]), ["acme pricing"])
+
+    def test_caps_the_list_at_what_the_tracker_can_hold(self):
+        raw = [f"keyword {n}" for n in range(MAX_SAVED_KEYWORDS + 5)]
+        self.assertEqual(len(normalize_keywords(raw)), MAX_SAVED_KEYWORDS)
+
+
+class SaveKeywordsViewTests(TestCase):
+    def setUp(self):
+        self.org = Organization.objects.create(name="Acme", owner_email=OWNER, url="https://acme.com")
+
+    def _save(self, email, keywords):
+        with _as(email):
+            return APIClient().post(SAVE_URL, {"org_id": self.org.id, "keywords": keywords}, format="json")
+
+    def _saved(self):
+        return list(self.org.keywords.values_list("keyword", flat=True))
+
+    def test_owner_saves_normalized_keywords(self):
+        resp = self._save(OWNER, ["  CRM for Startups ", "crm for startups", "email tools"])
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["keywords"], ["crm for startups", "email tools"])
+        self.assertEqual(self._saved(), ["crm for startups", "email tools"])
+
+    def test_saving_again_replaces_the_earlier_list(self):
+        self._save(OWNER, ["crm for startups", "email tools"])
+        self._save(OWNER, ["email tools", "sales pipeline software"])
+        self.assertCountEqual(self._saved(), ["email tools", "sales pipeline software"])
+
+    def test_saving_an_empty_list_clears_them(self):
+        BrandKeyword.objects.create(organization=self.org, keyword="old")
+        self.assertEqual(self._save(OWNER, []).status_code, 200)
+        self.assertEqual(self._saved(), [])
+
+    def test_another_account_gets_404_and_nothing_is_saved(self):
+        self.assertEqual(self._save(OTHER, ["crm"]).status_code, 404)
+        self.assertEqual(self._saved(), [])
+
+    def test_keywords_must_be_a_list(self):
+        self.assertEqual(self._save(OWNER, "crm").status_code, 400)

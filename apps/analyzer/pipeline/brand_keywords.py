@@ -15,29 +15,35 @@ from .prompt_tracker import brand_context
 logger = logging.getLogger("apps")
 
 MAX_KEYWORD_WORDS = 6
-MAX_KEYWORD_LENGTH = 120  # TrackedKeyword.keyword max_length
+MAX_KEYWORD_LENGTH = 120  # BrandKeyword.keyword max_length
+MAX_SAVED_KEYWORDS = 25  # the Growth Agent tracker's own cap
 
 
-def clean_keywords(raw: list[str], brand_name: str) -> list[str]:
-    """Lower-cased, de-duplicated keywords that do not name the brand.
-
-    A keyword that contains the brand's own name measures nothing: the brand
-    always ranks for it. Over-long entries are sentences, not search phrases.
-    """
-    brand = (brand_name or "").strip().lower()
+def normalize_keywords(raw: list) -> list[str]:
+    """Lower-cased, single-spaced, de-duplicated keywords, at most MAX_SAVED_KEYWORDS."""
     seen: set[str] = set()
     cleaned: list[str] = []
     for item in raw:
         keyword = " ".join(str(item).lower().split())
-        if not keyword or keyword in seen:
-            continue
-        if len(keyword) > MAX_KEYWORD_LENGTH or len(keyword.split()) > MAX_KEYWORD_WORDS:
-            continue
-        if brand and brand in keyword:
-            continue
-        seen.add(keyword)
-        cleaned.append(keyword)
-    return cleaned
+        if keyword and len(keyword) <= MAX_KEYWORD_LENGTH and keyword not in seen:
+            seen.add(keyword)
+            cleaned.append(keyword)
+    return cleaned[:MAX_SAVED_KEYWORDS]
+
+
+def clean_keywords(raw: list[str], brand_name: str) -> list[str]:
+    """Suggestions worth showing: no keyword that names the brand, no sentences.
+
+    A keyword that contains the brand's own name measures nothing: the brand
+    always ranks for it. Over-long entries are sentences, not search phrases.
+    (An owner may still type a branded keyword themselves; that is their call.)
+    """
+    brand = (brand_name or "").strip().lower()
+    return [
+        keyword
+        for keyword in normalize_keywords(raw)
+        if len(keyword.split()) <= MAX_KEYWORD_WORDS and not (brand and brand in keyword)
+    ]
 
 
 def generate_brand_keywords(
