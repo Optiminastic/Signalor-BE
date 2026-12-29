@@ -34,7 +34,7 @@ FALLBACK_AGENT = "Mozilla/5.0 (compatible; SignalorBot/1.0; +https://signalor.ai
 
 
 def _cache_key(prefix: str, value: str) -> str:
-    return f"{prefix}:{hashlib.sha1(value.encode()).hexdigest()}"  # noqa: S324 - cache key only
+    return f"{prefix}:{hashlib.sha256(value.encode()).hexdigest()}"
 
 
 def _download(url: str) -> str | None:
@@ -119,7 +119,8 @@ def authority(domain: str) -> float | None:
 
     try:
         data = fetch_page_rank(domain)
-    except Exception:  # noqa: BLE001 - optional enrichment, never blocks the inspector
+    except Exception:  # noqa: BLE001
+        # Optional enrichment: a failure here must never block the inspector.
         return None
     return round(data["page_rank_decimal"], 1) if data.get("found") else None
 

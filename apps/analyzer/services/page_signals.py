@@ -97,8 +97,7 @@ def page_date(soup: BeautifulSoup) -> datetime | None:
     for item in _json_ld(soup):
         candidates += [item.get("dateModified"), item.get("datePublished")]
     candidates += [_meta(soup, "article:modified_time"), _meta(soup, "article:published_time")]
-    time_tag = soup.find("time", attrs={"datetime": True})
-    candidates.append(time_tag.get("datetime") if time_tag else None)
+    candidates += [tag.get("datetime") for tag in soup.find_all("time", attrs={"datetime": True})[:1]]
     dates = [d for d in (_parse_date(c) for c in candidates) if d]
     return max(dates) if dates else None
 
