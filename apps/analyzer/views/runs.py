@@ -153,7 +153,7 @@ class StartAnalysisView(APIView):
         # an unconditional check here 403'd every free-tool scan with
         # "Email is required", which the tool cannot ever satisfy.
         if email:
-            allowed, sub_err = analysis_allowed_for_email(email)
+            allowed, sub_err = analysis_allowed_for_email(email, data["url"])
             if not allowed:
                 return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
 

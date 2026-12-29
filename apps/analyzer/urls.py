@@ -115,6 +115,7 @@ from .views import (
     DomainRatingFreeView,
     EntityResolutionView,
     ExportPDFView,
+    FirstWinsView,
     GeneratePromptsView,
     GeoImprovementsView,
     GeoPillarsView,
@@ -182,7 +183,8 @@ from .views import (
     WeeklyTestEmailView,
     WorkerHealthView,
 )
-from .views.cited_urls import CitedUrlsView
+from .views.cited_urls import CitedPageInspectView, CitedUrlsView
+from .views.keywords import OnboardingKeywordsView, SuggestKeywordsView
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.notifications import NotificationsView
 from .views.onboarding_profile import (
@@ -210,6 +212,8 @@ urlpatterns = [
     path("onboarding-start/", OnboardingStartView.as_view(), name="onboarding-start"),
     path("analyze/", StartAnalysisView.as_view(), name="start-analysis"),
     path("generate-prompts/", GeneratePromptsView.as_view(), name="generate-prompts"),
+    path("suggest-keywords/", SuggestKeywordsView.as_view(), name="suggest-keywords"),
+    path("onboarding/keywords/", OnboardingKeywordsView.as_view(), name="onboarding-keywords"),
     path("runs/history/", ScoreHistoryView.as_view(), name="run-history"),
     path("schedule/", ScheduledAnalysisView.as_view(), name="schedule"),
     path("runs/", AnalysisRunListView.as_view(), name="run-list"),
@@ -312,6 +316,7 @@ urlpatterns = [
         EntityResolutionView.as_view(),
         name="entity-resolution",
     ),
+    path("runs/s/<str:slug>/first-wins/", FirstWinsView.as_view(), name="first-wins"),
     path(
         "runs/s/<str:slug>/citation-gaps/",
         CitationGapsView.as_view(),
@@ -339,6 +344,11 @@ urlpatterns = [
     path("runs/s/<str:slug>/citation-trend/", CitationTrendView.as_view(), name="citation-trend"),
     path("runs/s/<str:slug>/citations/", CitationSourcesView.as_view(), name="citation-sources"),
     path("runs/s/<str:slug>/cited-urls/", CitedUrlsView.as_view(), name="cited-urls"),
+    path(
+        "runs/s/<str:slug>/cited-urls/inspect/",
+        CitedPageInspectView.as_view(),
+        name="cited-page-inspect",
+    ),
     path(
         "runs/s/<str:slug>/ai-recommendation-summary/",
         AiRecommendationSummaryView.as_view(),

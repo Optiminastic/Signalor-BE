@@ -198,10 +198,11 @@ def integration_connect_allowed_for_email(email: str | None) -> tuple[bool, str]
     return True, ""
 
 
-def analysis_allowed_for_email(email: str | None) -> tuple[bool, str]:
+def analysis_allowed_for_email(email: str | None, url: str = "") -> tuple[bool, str]:
     """
     Returns (True, "") if this email may start analysis, else (False, error_message).
-    @optiminastic.com emails always allowed.
+    @optiminastic.com emails always allowed. A new individual account's first analysis
+    of ``url`` is given the free months instead of being sent to checkout.
     """
     if is_internal_email(email):
         return True, ""
@@ -217,9 +218,14 @@ def analysis_allowed_for_email(email: str | None) -> tuple[bool, str]:
     try:
         sub = Subscription.objects.get(email=normalized)
     except Subscription.DoesNotExist:
+        from .free_grant import try_free_grant
+
+        granted, reason = try_free_grant(normalized, url)
+        if granted:
+            return True, ""
         return (
             False,
-            "Active subscription required. Complete checkout to run analysis.",
+            reason or "Active subscription required. Complete checkout to run analysis.",
         )
     if not sub.is_active:
         return (

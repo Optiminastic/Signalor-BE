@@ -43,6 +43,10 @@ class PromptList(RootModel[list[str]]):
         return cleaned
 
 
+class KeywordList(PromptList):
+    """A bare JSON array of Google search keywords (onboarding keyword suggestions)."""
+
+
 # ── Task enrichment (drafted, page-specific fix content) ──────────────────────
 
 

@@ -169,3 +169,24 @@ class BrandCorpusChunk(models.Model):
 
     def __str__(self):
         return f"BrandCorpusChunk<{self.organization_id}:{self.source_url}#{self.pk}>"
+
+
+class BrandKeyword(models.Model):
+    """A Google search keyword the owner chose for a brand during onboarding.
+
+    Saved for every account. Rank tracking itself belongs to the Growth Agent, so
+    these are the keywords its tracker starts from once the Agent is switched on.
+    """
+
+    organization = models.ForeignKey(Organization, on_delete=models.CASCADE, related_name="keywords")
+    keyword = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(fields=["organization", "keyword"], name="brand_keyword_unique")
+        ]
+
+    def __str__(self):
+        return f"BrandKeyword<{self.organization_id}:{self.keyword}>"

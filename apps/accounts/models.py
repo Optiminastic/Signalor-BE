@@ -2,6 +2,7 @@ import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.utils import timezone
 
 # ── Plan Limits ───────────────────────────────────────────────────────────
 # Public Individual plans reuse the legacy keys so live Subscription rows,
@@ -350,6 +351,9 @@ class Subscription(models.Model):
     brand_quota = models.PositiveIntegerField(default=1)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
     current_period_end = models.DateTimeField(null=True, blank=True)
+    # Set only on the card-less free months given for a first analysis (see free_grant.py):
+    # the website they were given for, which is also how one site is granted once.
+    free_grant_site = models.CharField(max_length=255, blank=True, default="", db_index=True)
     currency = models.CharField(max_length=3, default="gbp")
     # Billing-email idempotency. last_billing_emails_payment_id is the
     # payment_id we last fired the success/invoice/welcome trio for, so
@@ -365,8 +369,18 @@ class Subscription(models.Model):
         return f"{self.email} ({self.status})"
 
     @property
+    def is_free_grant(self):
+        """The card-less free months: marked by a site, and no Dodo subscription yet."""
+        return bool(self.free_grant_site) and not self.payment_subscription_id
+
+    @property
     def is_active(self):
-        return self.status in ("active", "trialing")
+        if self.status not in ("active", "trialing"):
+            return False
+        # Dodo ends paid and trial subscriptions itself; a free grant has no webhook, so it ends here.
+        if self.is_free_grant and self.current_period_end:
+            return self.current_period_end > timezone.now()
+        return True
 
     @property
     def limits(self):

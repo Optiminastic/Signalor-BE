@@ -16,6 +16,7 @@ from apps.analyzer.prompts.registry import _TEMPLATES_DIR
 # Representative context for every registered prompt (keys must match template variables).
 SAMPLES = {
     "brand_prompts": dict(count=10, context="CTX", brand_name="Acme"),
+    "brand_keywords": dict(count=10, context="CTX", brand_name="Acme"),
     "brand_synthesis": dict(kit_block="K", market_block="M", competitors="(none found)"),
     "brand_synthesis_system": dict(),
     "auto_fix_content": dict(

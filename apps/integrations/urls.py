@@ -7,6 +7,7 @@ from .shopify_compliance import (
     ShopifyShopRedactWebhookView,
 )
 from .views import (
+    GAAiPagesView,
     GAAuthURLView,
     GACallbackView,
     GADataView,
@@ -91,6 +92,11 @@ urlpatterns = [
         "google-analytics/data/",
         GADataView.as_view(),
         name="ga-data",
+    ),
+    path(
+        "google-analytics/ai-pages/",
+        GAAiPagesView.as_view(),
+        name="ga-ai-pages",
     ),
     # Top-bar live indicator: GA4 realtime + AI-crawler hits in one poll.
     path(

@@ -43,6 +43,26 @@ from ._shared import (
 )
 
 
+def site_snapshot(brand_url: str) -> tuple[str, str]:
+    """A quick read of the site's home page: (page text, meta description), or empty strings.
+
+    Gives onboarding generation real context instead of only a name and a URL.
+    A site that cannot be read is not an error; generation just has less to go on.
+    """
+    if not brand_url:
+        return "", ""
+    try:
+        from ..pipeline.crawler import crawl_page
+
+        quick_crawl = crawl_page(brand_url)
+        if not quick_crawl.ok:
+            return "", ""
+        md = quick_crawl.soup.find("meta", attrs={"name": "description"})
+        return quick_crawl.text[:2000], md["content"].strip() if md and md.get("content") else ""
+    except Exception:
+        return "", ""
+
+
 def _approved_profile_context(request) -> dict:
     """The approved brand profile from onboarding, as generate_brand_prompts arguments.
 
@@ -107,20 +127,7 @@ class GeneratePromptsView(APIView):
 
         from ..pipeline.prompt_tracker import generate_brand_prompts
 
-        # Try to fetch page content for better context
-        page_content = ""
-        meta_desc = ""
-        try:
-            from ..pipeline.crawler import crawl_page
-
-            if brand_url:
-                quick_crawl = crawl_page(brand_url)
-                if quick_crawl.ok:
-                    page_content = quick_crawl.text[:2000]
-                    md = quick_crawl.soup.find("meta", attrs={"name": "description"})
-                    meta_desc = md["content"].strip() if md and md.get("content") else ""
-        except Exception:
-            pass
+        page_content, meta_desc = site_snapshot(brand_url)
 
         try:
             profile = _approved_profile_context(request)
