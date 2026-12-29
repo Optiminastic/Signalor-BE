@@ -115,6 +115,7 @@ from .views import (
     DomainRatingFreeView,
     EntityResolutionView,
     ExportPDFView,
+    FirstWinsView,
     GeneratePromptsView,
     GeoImprovementsView,
     GeoPillarsView,
@@ -315,6 +316,7 @@ urlpatterns = [
         EntityResolutionView.as_view(),
         name="entity-resolution",
     ),
+    path("runs/s/<str:slug>/first-wins/", FirstWinsView.as_view(), name="first-wins"),
     path(
         "runs/s/<str:slug>/citation-gaps/",
         CitationGapsView.as_view(),

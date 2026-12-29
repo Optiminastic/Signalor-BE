@@ -13,6 +13,7 @@ from apps.accounts.subscription_utils import (
     is_plan_limits_enforcement_enabled,
 )
 from core.permissions.throttling import (
+    ExpensiveThrottle,
     PollingThrottle,
 )
 
@@ -836,3 +837,34 @@ class TopSourcesView(APIView):
             sources.append(src)
 
         return Response({"sources": sources})
+
+
+class FirstWinsView(APIView):
+    """GET/POST /runs/s/<slug>/first-wins/ - the free peek at your first 3 off-page wins.
+
+    GET reports where the peek stands and, once answers are in, the sites AI cites instead of
+    you. POST starts the peek in the background (a no-op when it already ran or is running),
+    so the page can poll GET. Free: it takes no credits and sits behind no paywall.
+    """
+
+    permission_classes = [AllowAny]
+
+    def get_throttles(self):
+        return [ExpensiveThrottle()] if self.request.method == "POST" else [PollingThrottle()]
+
+    def get(self, request, slug):
+        from ..services.first_wins import peek_state
+
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        return Response(peek_state(run))
+
+    def post(self, request, slug):
+        from ..services.first_wins import peek_state, start_peek
+
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        start_peek(run)
+        return Response(peek_state(run), status=status.HTTP_202_ACCEPTED)
