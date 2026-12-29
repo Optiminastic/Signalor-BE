@@ -200,6 +200,13 @@ def _categorised(run, counts: Counter, brand: set[str], background: bool) -> tup
     return domains, categories, pending
 
 
+def categories_for(run, domains: list[str], *, background: bool = True) -> tuple[dict[str, str | None], int]:
+    """Category per domain for this brand (None while a model is still labelling it), and how
+    many are still being labelled. Unknown domains start classifying in the background."""
+    _, categories, pending = _categorised(run, Counter(dict.fromkeys(domains, 1)), set(), background)
+    return categories, len(pending)
+
+
 def domain_analysis(run, *, background: bool = True) -> dict:
     """Domains cited in answers that name the brand, with counts and categories."""
     counts, brand, _ = cited_domains(run)
