@@ -34,7 +34,7 @@ class BacklinkProfileCache(models.Model):
 
     Keyed by bare domain and section (summary, history, or one of the tables), so
     a brand and its competitors share entries across analyses. Refreshed after a
-    day by ``services/backlink_profile.py``; rows are derived data, safe to delete.
+    month by ``services/backlink_profile.py``; rows are derived data, safe to delete.
     """
 
     domain = models.CharField(max_length=255)

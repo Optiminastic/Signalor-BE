@@ -1,9 +1,12 @@
 """The Backlinks > Profile tab: who links to the brand (or a competitor) and how that changed.
 
 Reads DataForSEO's Backlinks API through ``apps.integrations.services.dataforseo`` and
-keeps each answer for a day in ``BacklinkProfileCache``, keyed by domain and section,
+keeps each answer for a month in ``BacklinkProfileCache``, keyed by domain and section,
 so reopening the tab or switching between the brand and its competitors is free after
-the first look. Every number is passed through as DataForSEO reports it; ranks are on
+the first look, for every brand that looks at the same domain. When DataForSEO can't
+answer (down, or out of credit) the saved copy is shown however old it is.
+
+Every number is passed through as DataForSEO reports it; ranks are on
 its 0-100 scale ("authority of 100").
 
 The view decides *which* domains a caller may look at (the brand and its tracked
@@ -12,16 +15,21 @@ competitors); this module only fetches, shapes and caches.
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date, timedelta
 
+import requests
 from django.utils import timezone
 
 from apps.integrations.services import dataforseo
 
 from ..models import AnalysisRun, BacklinkCompareDomain, BacklinkProfileCache
 
-CACHE_TTL = timedelta(hours=24)
+logger = logging.getLogger("apps")
+
+# Every lookup is paid, and backlink numbers move slowly.
+CACHE_TTL = timedelta(days=30)
 HISTORY_MONTHS = 12
 TABLE_KINDS = ("domains", "links", "pages")
 TABLE_LIMIT = 100
@@ -56,18 +64,37 @@ def profile_domains(run: AnalysisRun) -> list[dict]:
     return out
 
 
-EMPTY_CACHE_TTL = timedelta(hours=1)
+EMPTY_CACHE_TTL = timedelta(days=1)
+
+
+def _is_empty(payload) -> bool:
+    """No backlinks found: an empty answer, a table without rows or a summary of zeros."""
+    if not isinstance(payload, dict) or not payload:
+        return not payload
+    if "referring_domains" in payload:
+        return not payload["referring_domains"]
+    rows = payload.get("items", payload.get("rows"))
+    return rows is not None and not rows
 
 
 def _cached(domain: str, section: str, fetch) -> tuple[object, str]:
     """(payload, fetched_at ISO) from the cache when fresh, else from ``fetch()``.
-    An empty answer is kept only an hour, so a brand isn't stuck with it for a day."""
+    An empty answer is kept only a day, so a new site isn't stuck with it for a month."""
     row = BacklinkProfileCache.objects.filter(domain=domain, section=section).first()
     now = timezone.now()
-    ttl = CACHE_TTL if (row and row.payload) else EMPTY_CACHE_TTL
-    if row and now - row.fetched_at < ttl:
+    if row and now - row.fetched_at < (EMPTY_CACHE_TTL if _is_empty(row.payload) else CACHE_TTL):
         return row.payload, row.fetched_at.isoformat()
-    payload = fetch()
+    try:
+        payload = fetch()
+    except (
+        dataforseo.DataForSEOError,
+        dataforseo.DataForSEONotConfigured,
+        requests.RequestException,
+    ) as exc:
+        if row is None:
+            raise
+        logger.warning("backlinks: showing the saved %s for %s: %s", section, domain, exc)
+        return row.payload, row.fetched_at.isoformat()
     BacklinkProfileCache.objects.update_or_create(
         domain=domain, section=section, defaults={"payload": payload, "fetched_at": now}
     )

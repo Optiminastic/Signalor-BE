@@ -134,7 +134,7 @@ class DomainTests(_Base):
 
 
 class CacheTests(_Base):
-    def test_second_look_within_a_day_does_not_call_dataforseo(self):
+    def test_second_look_does_not_call_dataforseo(self):
         with (
             patch(f"{DFS}.fetch_backlink_summary", return_value=SUMMARY) as summary,
             patch(f"{DFS}.fetch_backlink_history", return_value=HISTORY) as history,
@@ -144,12 +144,12 @@ class CacheTests(_Base):
         self.assertEqual(summary.call_count, 1)
         self.assertEqual(history.call_count, 1)
 
-    def test_a_day_old_answer_is_fetched_again(self):
+    def test_a_month_old_answer_is_fetched_again(self):
         BacklinkProfileCache.objects.create(
             domain="acme.com",
             section="table:domains",
-            payload={"rows": [], "total": 0},
-            fetched_at=timezone.now() - timedelta(hours=25),
+            payload={"rows": [{"domain": "old.example"}], "total": 1},
+            fetched_at=timezone.now() - timedelta(days=31),
         )
         with patch(f"{DFS}.fetch_backlink_table", return_value=([DOMAIN_ROW], 1)) as table:
             out = bp.get_table("acme.com", "domains")
@@ -167,13 +167,31 @@ class EmptyCacheTests(_Base):
             fetched_at=timezone.now() - timedelta(hours=hours),
         )
 
-    def test_an_empty_answer_is_asked_again_after_an_hour(self):
-        self._row([], 2)
+    def test_an_empty_answer_is_asked_again_after_a_day(self):
+        self._row([], 25)
         payload, _ = bp._cached("acme.com", "gap:x", lambda: [{"domain": "blog.example"}])
         self.assertEqual(payload, [{"domain": "blog.example"}])
 
-    def test_a_full_answer_is_kept_for_a_day(self):
-        self._row([{"domain": "old.example"}], 2)
+    def test_what_counts_as_empty(self):
+        for payload in ([], {}, {"items": [], "total": 0}, {"rows": []}, {"referring_domains": 0}):
+            self.assertTrue(bp._is_empty(payload), payload)
+        for payload in ([1], {"items": [1]}, {"referring_domains": 4}, {"81-100": 0, "61-80": 2}):
+            self.assertFalse(bp._is_empty(payload), payload)
+
+    def test_an_old_copy_is_shown_when_dataforseo_cannot_answer(self):
+        def out_of_credit():
+            raise DataForSEOError("402")
+
+        with self.assertRaises(DataForSEOError):  # nothing saved to show
+            bp._cached("acme.com", "gap:x", out_of_credit)
+        self._row([{"domain": "old.example"}], 24 * 90)
+        payload, saved_at = bp._cached("acme.com", "gap:x", out_of_credit)
+        self.assertEqual(payload, [{"domain": "old.example"}])
+        # Still dated when it was fetched, so it is tried again next time.
+        self.assertLess(saved_at, (timezone.now() - timedelta(days=89)).isoformat())
+
+    def test_a_full_answer_is_kept_for_a_month(self):
+        self._row([{"domain": "old.example"}], 24 * 29)
         payload, _ = bp._cached("acme.com", "gap:x", lambda: self.fail("should use the cache"))
         self.assertEqual(payload, [{"domain": "old.example"}])
 

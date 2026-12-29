@@ -4,7 +4,7 @@ Citation Authority service.
 For a given prompt, gathers every domain cited across its results, plus the
 brand's own domain, and enriches each with backlink metrics from DataForSEO
 (referring domains, total backlinks, domain rank). Snapshots are cached
-(``BacklinkSnapshot``) for 7 days so the panel is cheap on repeat opens.
+(``BacklinkSnapshot``) for 30 days so the panel is cheap on repeat opens.
 
 This module owns the orchestration. It does NOT know about HTTP — views in
 ``apps/analyzer/views.py`` delegate to ``BacklinkAuthorityService`` and
@@ -39,7 +39,7 @@ from apps.integrations.services.dataforseo import (
 
 logger = logging.getLogger("apps")
 
-SNAPSHOT_TTL = timedelta(days=7)
+SNAPSHOT_TTL = timedelta(days=30)
 
 
 class ProviderNotConfigured(RuntimeError):
