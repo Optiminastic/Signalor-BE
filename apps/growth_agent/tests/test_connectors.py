@@ -156,9 +156,7 @@ class ServiceTests(ConnectorsTestCase):
     def test_analytics_code_and_store_apps_are_offered_and_not_connected_yet(self):
         cards = {c.slug: c for c in service.cards(self.pro_org)}
         for slug, name in (
-            ("googleanalytics", "Google Analytics"),
             ("github", "GitHub"),
-            ("shopify", "Shopify"),
         ):
             self.assertEqual(cards[slug].name, name)
             self.assertFalse(cards[slug].connected)

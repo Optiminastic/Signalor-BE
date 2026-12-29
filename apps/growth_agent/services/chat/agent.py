@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.utils import timezone
 
@@ -84,7 +84,7 @@ APPROVE_WORDS = re.compile(r"\b(approve|approval|send|publish|post it|go ahead)\
 APPROVE_HINT = (
     "The owner may be asking you to approve, send or publish. You can't do that from chat. If so, begin "
     "your reply with \"I can't approve from chat:\" and the reason (only the owner's click on the exact "
-    "draft approves it), then list what is waiting and where to approve it."
+    "draft approves it), then list what is waiting and where to approve it, or say nothing is waiting."
 )
 
 
@@ -186,10 +186,33 @@ def run_loop(
     transcript = _with_hints(messages)
     config = _config(options)
     outcome = drive(program, transcript, model, config, on_step=record)
-    if outcome.stop != StopReason.FINISHED or not outcome.text:
+    answer = _readable(outcome.text)
+    if outcome.stop == StopReason.FINISHED and not answer:
+        answer = _ask_for_words(model, config, transcript)
+    if outcome.stop != StopReason.FINISHED or not answer:
         return FALLBACK_REPLY, trace
-    text, verdict = _reviewed(_Turn(program, model, config, transcript, trace), outcome.text)
+    text, verdict = _reviewed(_Turn(program, model, config, transcript, trace, record), answer)
     return text, [*trace, verdict] if verdict else trace
+
+
+# A tool call the model wrote out as text instead of making: never something to show the owner.
+_WRITTEN_CALL = re.compile(r"<(?:\w+:)?(invoke|function_calls)\b.*?(?:</(?:\w+:)?\1>|\Z)", re.DOTALL)
+SAY_SOMETHING = (
+    "[Automatic note, not from the owner] Your reply was empty. Answer the owner's last message now in "
+    "one to three sentences, from what you found. Do not call a tool or mention this note."
+)
+
+
+def _readable(text: str) -> str:
+    return _WRITTEN_CALL.sub("", text).strip()
+
+
+def _ask_for_words(model: ModelClient, config: LoopConfig, transcript: list[dict]) -> str:
+    """The model sometimes stops without a word after showing a card: ask once for the answer."""
+    messages = [*transcript, {"role": "user", "content": SAY_SOMETHING}]
+    specs = registry.specs(config.policy.allowed_names())
+    answer = model.complete(loop_transcript.compact(messages), specs, max_tokens=config.max_tokens)
+    return "" if not answer.ok or answer.tool_calls else _readable(answer.text)
 
 
 VERIFY_STEP = "verify_reply"
@@ -204,6 +227,23 @@ class _Turn:
     config: LoopConfig
     transcript: list[dict]
     trace: list[dict]
+    record: Callable[[StepRecord], None]
+
+
+# Enough to look something up, make the change and answer.
+SECOND_CHANCE_STEPS = 4
+
+
+def _act(turn: _Turn, reply: str, found: review.Review) -> str:
+    """The reply claims a change that was never made: the model gets one more go with its tools,
+    under the same policy, so it makes the change or says that nothing changed."""
+    turn.transcript.extend(
+        [{"role": "assistant", "content": reply}, {"role": "user", "content": found.act_note()}]
+    )
+    budget = replace(turn.config.budget, max_steps=SECOND_CHANCE_STEPS)
+    config = replace(turn.config, budget=budget)
+    outcome = drive(turn.program, turn.transcript, turn.model, config, on_step=turn.record)
+    return _readable(outcome.text) if outcome.stop == StopReason.FINISHED else ""
 
 
 def _rewrite(turn: _Turn, reply: str, found: review.Review) -> str:
@@ -228,7 +268,7 @@ def _reviewed(turn: _Turn, reply: str) -> tuple[str, dict | None]:
         found = review.check(reply, turn.transcript, turn.trace)
         if found.clean:
             return reply, None
-        fixed = _rewrite(turn, reply, found)
+        fixed = _act(turn, reply, found) if found.unbacked else _rewrite(turn, reply, found)
         left = review.check(fixed, turn.transcript, turn.trace) if fixed else found
     except Exception:  # noqa: BLE001 - a check on the reply must never cost the owner their answer
         logger.exception("growth chat: reply check failed for program %s", turn.program.pk)

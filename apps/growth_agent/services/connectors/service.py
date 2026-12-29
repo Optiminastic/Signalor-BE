@@ -26,6 +26,9 @@ from .provider import (
 )
 
 # A short list on purpose: products a GEO and content team actually works in.
+# Google Analytics and Shopify are not here on purpose: the brand connects those through
+# Signalor's own integrations (the dashboard's Integrations page), which bind a property or
+# a store and feed the dashboard. A second, separate connection here only failed.
 FEATURED: tuple[tuple[str, str], ...] = (
     ("webflow", "Webflow"),
     ("notion", "Notion"),
@@ -34,9 +37,7 @@ FEATURED: tuple[tuple[str, str], ...] = (
     ("hubspot", "HubSpot"),
     ("linkedin", "LinkedIn"),
     ("airtable", "Airtable"),
-    ("googleanalytics", "Google Analytics"),
     ("github", "GitHub"),
-    ("shopify", "Shopify"),
 )
 LOGOS = "https://logos.composio.dev/api"
 NOT_SET_UP = "More apps are not set up on this server yet."
@@ -132,6 +133,11 @@ def forget_connected(organization: Organization) -> None:
     cache.delete(_connected_cache_key(organization))
 
 
+# What the provider says when an app has no sign-in set up for us, or it does not know the app.
+# Both mean the same to the owner: it is not ready on our side.
+_NOT_READY_MARKERS = ("managed credentials", "auth config not found", "Could not find toolkit")
+
+
 def connect(organization: Organization, toolkit: str, provider: ConnectorProvider | None = None) -> str:
     """The provider's sign-in link for this product, for this brand."""
     slug = valid_slug(toolkit)
@@ -142,8 +148,9 @@ def connect(organization: Organization, toolkit: str, provider: ConnectorProvide
             slug.lower(), user_id_for(organization), return_url_for(organization)
         )
     except ConnectorError as exc:
-        if "managed credentials" in str(exc) or "auth config not found" in str(exc):
-            raise ConnectorError(NO_MANAGED_SIGN_IN.format(name=slug)) from exc
+        if any(marker in str(exc) for marker in _NOT_READY_MARKERS):
+            name = dict(FEATURED).get(slug.lower(), slug.title())
+            raise ConnectorError(NO_MANAGED_SIGN_IN.format(name=name)) from exc
         raise
 
 

@@ -60,9 +60,9 @@ PROPOSE_PARAMETERS = {
     "required": ["action", "arguments", "summary"],
 }
 WRITES_DESCRIPTION = (
-    "The changes you proposed in connected apps and how each ended: waiting for the owner, written, "
-    "rejected, or refused by the app with the app's error. Use it when the owner says a change failed "
-    "or asks what happened; for a refused one, fix the arguments from its error and propose it again."
+    "The changes you proposed in connected apps and how each ended: waiting for the owner, written "
+    "(with the link to open it), rejected, or refused by the app with the app's error. Use it when the "
+    "owner asks for the link, asks what happened or says a change failed; for a refused one, fix the arguments from its error and propose it again."
 )
 READ_PARAMETERS = {
     "type": "object",

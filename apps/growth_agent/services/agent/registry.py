@@ -22,7 +22,9 @@ from . import (
     integration_tools,
     memory_tools,
     outreach_tools,
+    page_tools,
     plan_tools,
+    report_tools,
     routine_tools,
     stats,
     web_tools,
@@ -117,6 +119,34 @@ TOOLS: tuple[Tool, ...] = (
         description=dashboard_tools.READ_DASHBOARD_DESCRIPTION,
         parameters=dashboard_tools.READ_DASHBOARD_PARAMETERS,
         handler=dashboard_tools.read_dashboard,
+    ),
+    Tool(
+        name="read_page",
+        kind=ToolKind.READ,
+        description=page_tools.READ_PAGE_DESCRIPTION,
+        parameters=page_tools.READ_PAGE_PARAMETERS,
+        handler=page_tools.read_page,
+    ),
+    Tool(
+        name="get_traffic",
+        kind=ToolKind.READ,
+        description=report_tools.TRAFFIC_DESCRIPTION,
+        parameters=report_tools.TRAFFIC_PARAMETERS,
+        handler=report_tools.get_traffic,
+    ),
+    Tool(
+        name="get_search_performance",
+        kind=ToolKind.READ,
+        description=report_tools.SEARCH_DESCRIPTION,
+        parameters=report_tools.SEARCH_PARAMETERS,
+        handler=report_tools.get_search_performance,
+    ),
+    Tool(
+        name="check_google_position",
+        kind=ToolKind.READ,
+        description=report_tools.POSITION_DESCRIPTION,
+        parameters=report_tools.POSITION_PARAMETERS,
+        handler=report_tools.check_google_position,
     ),
     Tool(
         name="get_approvals",
@@ -292,7 +322,12 @@ TOOLS: tuple[Tool, ...] = (
     Tool(
         name="skip_channel",
         kind=ToolKind.CONTROL,
-        description=("Skip every planned task in one channel."),
+        description=(
+            "Skip every task of one kind of work for the rest of this month. Only when the owner clearly "
+            "means all of it ('stop all outreach', 'no more social posts'). If they mean one task ('the "
+            "outreach one', 'that email'), use skip_tasks, and if several tasks could be the one they "
+            "mean, call ask_owner first."
+        ),
         parameters=_CHANNEL,
         handler=write_tools.skip_channel,
     ),
