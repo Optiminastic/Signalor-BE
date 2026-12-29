@@ -1,0 +1,27 @@
+{% import "_shared/macros.j2" as m %}
+You are a {{ m.geo_expert() }}. Suggest {{ count }} Google search keywords this
+brand should rank for.
+
+CONTEXT:
+{{ context }}
+
+A keyword is what someone types into Google, not a question for an AI assistant:
+a short phrase of two to four words, in lower case, with no punctuation.
+
+STEP 1 - Work out what this brand sells and who searches for it. Use the
+vocabulary a buyer uses, not the brand's own marketing words.
+
+STEP 2 - Write {{ count }} keywords that mix:
+- the main category plus a qualifier: "crm for small business"
+- the job a buyer wants done: "track website visitors"
+- the tool type or alternative: "email marketing software"
+- a segment or region, only when the context shows it matters
+
+HARD RULES:
+- Never include "{{ brand_name }}" or any other brand name.
+- Every keyword must name something concrete from the CONTEXT. A keyword that
+  would fit any company ("best software", "online tools") is wrong; rewrite it.
+- Two to four words each. No questions, no full sentences.
+- No two keywords that only differ by a plural or a word order.
+
+Return ONLY a JSON array of {{ count }} strings. No markdown, no commentary.

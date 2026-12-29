@@ -9,6 +9,7 @@ version reproducible for evaluation.
 MANIFEST: dict[str, str] = {
     # Core generation (Epic 1-4 standardized path)
     "brand_prompts": "v1",
+    "brand_keywords": "v1",
     "brand_synthesis": "v1",
     "brand_synthesis_system": "v1",
     # Auto-fix (apps/analyzer/auto_fix.py)

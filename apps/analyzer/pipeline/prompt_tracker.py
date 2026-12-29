@@ -512,7 +512,7 @@ def _drop_branded(prompts: list[str], brand_name: str) -> list[str]:
     return unbranded + branded[:1]
 
 
-def generate_brand_prompts(
+def brand_context(
     brand_name: str,
     brand_url: str,
     industry: str = "",
@@ -521,26 +521,8 @@ def generate_brand_prompts(
     products: list[str] | None = None,
     location: str = "",
     country: str = "",
-    count: int = 10,
-    brand_card: str | None = None,
-    cache_org=None,
-) -> list[str]:
-    """
-    Use AI to deeply understand the brand — what it is (product, service, person,
-    local business, anything) — then generate prompts real users would ask AI.
-
-    ``brand_card`` (Epic 2) is an optional verified brand-context block passed as the
-    system prompt so generation is grounded in the approved BrandProfile.
-
-    ``cache_org`` (Epic 7) scopes the semantic response cache to one brand. Tracking
-    prompts are meant to be stable across re-runs, so replaying an identical prompt from
-    cache is the desired behavior and saves a generation per re-analysis.
-    """
-    from core.llm.structured import ask_structured
-
-    from .schemas import PromptList
-
-    # Build rich context
+) -> str:
+    """The brand facts handed to a generation prompt, one per line."""
     context_parts = [
         f"Brand/Entity Name: {brand_name}",
         f"Website: {brand_url}",
@@ -583,12 +565,56 @@ def generate_brand_prompts(
     except Exception:
         pass
 
+    return chr(10).join(context_parts)
+
+
+def generate_brand_prompts(
+    brand_name: str,
+    brand_url: str,
+    industry: str = "",
+    page_content: str = "",
+    meta_description: str = "",
+    products: list[str] | None = None,
+    location: str = "",
+    country: str = "",
+    count: int = 10,
+    brand_card: str | None = None,
+    cache_org=None,
+) -> list[str]:
+    """
+    Use AI to deeply understand the brand — what it is (product, service, person,
+    local business, anything) — then generate prompts real users would ask AI.
+
+    ``brand_card`` (Epic 2) is an optional verified brand-context block passed as the
+    system prompt so generation is grounded in the approved BrandProfile.
+
+    ``cache_org`` (Epic 7) scopes the semantic response cache to one brand. Tracking
+    prompts are meant to be stable across re-runs, so replaying an identical prompt from
+    cache is the desired behavior and saves a generation per re-analysis.
+    """
+    from urllib.parse import urlparse
+
+    from core.llm.structured import ask_structured
+
+    from .schemas import PromptList
+
+    context = brand_context(
+        brand_name,
+        brand_url,
+        industry=industry,
+        page_content=page_content,
+        meta_description=meta_description,
+        products=products,
+        location=location,
+        country=country,
+    )
+
     from apps.analyzer.prompts import render
 
     prompt = render(
         "brand_prompts",
         count=count,
-        context=chr(10).join(context_parts),
+        context=context,
         brand_name=brand_name,
     )
 
