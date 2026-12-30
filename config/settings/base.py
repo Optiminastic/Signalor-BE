@@ -745,9 +745,17 @@ CREDIT_FX_TO_INR = {
     "EUR": float(os.getenv("CREDIT_FX_EUR_INR", "92")),
 }
 # Credits added on each successful plan payment. 0 = none until decided.
+from apps.accounts import plan_catalogue as _plan_catalogue  # noqa: E402  (plain data, no Django)
+
 PLAN_MONTHLY_CREDITS = {
     "starter": int(os.getenv("CREDITS_PLAN_STARTER", "0")),
     "agency": int(os.getenv("CREDITS_PLAN_AGENCY", "0")),
     "pro": int(os.getenv("CREDITS_PLAN_PRO", "0")),
     "business": int(os.getenv("CREDITS_PLAN_BUSINESS", "0")),
+    # The ladder plans grant what the catalogue says; CREDITS_PLAN_<PLAN> overrides it.
+    **{
+        plan.key: int(os.getenv(f"CREDITS_PLAN_{plan.key.upper()}", plan.credits or 0))
+        for plan in (*_plan_catalogue.LADDER, *_plan_catalogue.AGENCY_PLANS)
+        if plan.price_inr
+    },
 }
