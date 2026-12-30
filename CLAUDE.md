@@ -309,14 +309,14 @@ Run lint, type-check, and tests before considering any change done.
 
 ---
 
-# signalor.ai agent platform rules
+# Signalor.ai agent platform rules
 
 These rules come from the approved architecture pack and apply to all work on the SEO/GEO agent platform (`apps/growth_agent` and what it depends on).
 The documents they refer to are in `docs/architecture/` and `docs/implementation/`.
 
 ## 1. Product context
 
-signalor.ai is a multi-tenant SEO/GEO visibility and execution platform.
+Signalor.ai is a multi-tenant SEO/GEO visibility and execution platform.
 It already has website scanning and SEO/GEO-related functionality. The
 agent platform must extend the existing product safely; do not build a
 parallel replacement without a documented architectural reason and
