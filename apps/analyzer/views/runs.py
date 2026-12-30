@@ -24,6 +24,7 @@ from core.permissions.throttling import (
     PollingThrottle,
 )
 
+from ..free_analysis import free_analysis_block
 from ..models import (
     AnalysisRun,
     Recommendation,
@@ -155,7 +156,10 @@ class StartAnalysisView(APIView):
         if email:
             allowed, sub_err = analysis_allowed_for_email(email, data["url"])
             if not allowed:
-                return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
+                # An unpaid account still gets its one free analysis.
+                sub_err = free_analysis_block(email, data["url"])
+                if sub_err:
+                    return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
 
         # Project cap: if the caller is at their plan's project limit AND this
         # analysis would land in a fresh org (no existing org for this email),

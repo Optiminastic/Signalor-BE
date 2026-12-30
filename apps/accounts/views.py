@@ -24,7 +24,7 @@ from apps.referrals.models import Referral
 from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
-from . import plan_products
+from . import plan_products, result_access
 from .billing_emails import send_billing_emails
 from .brand_quota import (
     AGENCY_PLAN,
@@ -380,6 +380,8 @@ def _lifecycle_status_fields(email, sub=None):
     from .free_grant import GRANT_DAYS, is_free_grant_eligible
 
     return {
+        # Which result sections this account sees, sees blurred, or cannot open yet.
+        "access": result_access.access_map(email),
         # Days of free access the first analysis will unlock, 0 when it will not.
         "free_grant_days": GRANT_DAYS if is_free_grant_eligible(email) else 0,
         "is_free_grant": bool(sub and sub.is_free_grant),

@@ -94,6 +94,8 @@ MIDDLEWARE = [
     "core.llm.usage.AIUsageContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Hides blurred and locked result sections from an unpaid account (apps.accounts.result_access).
+    "apps.analyzer.result_gate.ResultGateMiddleware",
 ]
 
 # Per-IP global rate limit knobs. Defaults are tuned for a single-user-per-IP

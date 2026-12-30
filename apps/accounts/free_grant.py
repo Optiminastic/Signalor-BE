@@ -21,6 +21,9 @@ from .models import Subscription
 from .subscription_utils import get_account_type, is_internal_email, is_subscription_enforcement_enabled
 
 GRANT_DAYS = 90
+# New accounts no longer get the 90 days: they run one free analysis instead (apps.analyzer.free_analysis).
+# Grants already given keep their dates; this switch only stops new ones.
+GRANT_ENABLED = False
 SITE_USED_MESSAGE = "The free plan has already been used for this website. Subscribe to run an analysis."
 
 
@@ -36,7 +39,12 @@ def site_key(url: str) -> str:
 def is_free_grant_eligible(email: str) -> bool:
     """True for a new individual account that has never had a subscription row."""
     email = (email or "").strip().lower()
-    if not email or is_internal_email(email) or not is_subscription_enforcement_enabled():
+    if (
+        not GRANT_ENABLED
+        or not email
+        or is_internal_email(email)
+        or not is_subscription_enforcement_enabled()
+    ):
         return False
     if get_account_type(email) != "individual":
         return False
