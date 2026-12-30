@@ -1,4 +1,4 @@
-# Signalor AI --- Governance, Approval and Execution Specification
+# signalor.ai --- Governance, Approval and Execution Specification
 
 ## 1. Policy precedence
 

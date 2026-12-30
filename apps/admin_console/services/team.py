@@ -75,7 +75,9 @@ def invite_status(invite: StaffInvite, now=None) -> str:
 
 
 def overview() -> dict:
-    users = get_user_model().objects.filter(is_staff=True).order_by("-is_active", "-is_superuser", "date_joined")
+    users = (
+        get_user_model().objects.filter(is_staff=True).order_by("-is_active", "-is_superuser", "date_joined")
+    )
     now = timezone.now()
     invites = StaffInvite.objects.filter(accepted_at__isnull=True, revoked_at__isnull=True)
     return {
@@ -136,9 +138,9 @@ def create_invite(actor, email: str, role: str) -> CreatedInvite:
 def _email_invite(invite: StaffInvite, link: str) -> bool:
     try:
         send_mail(
-            "You're invited to the SignalorAI admin console",
+            "You're invited to the signalor.ai admin console",
             (
-                f"{invite.invited_by} invited you to the SignalorAI admin console as "
+                f"{invite.invited_by} invited you to the signalor.ai admin console as "
                 f"{invite.get_role_display().lower()}.\n\n"
                 f"Set up your account here (the link works once and expires on "
                 f"{invite.expires_at:%d %b %Y}):\n{link}\n\n"
@@ -235,9 +237,12 @@ def remove_access(actor, user_id: int):
         raise NotFoundError("No staff member with that id.")
     if user.pk == actor.pk:
         raise ValidationError("You can't remove your own access.")
-    if user.is_superuser and not User.objects.filter(
-        is_superuser=True, is_staff=True, is_active=True
-    ).exclude(pk=user.pk).exists():
+    if (
+        user.is_superuser
+        and not User.objects.filter(is_superuser=True, is_staff=True, is_active=True)
+        .exclude(pk=user.pk)
+        .exists()
+    ):
         raise ValidationError("You can't remove the last admin.")
     user.is_staff = False
     user.is_superuser = False
