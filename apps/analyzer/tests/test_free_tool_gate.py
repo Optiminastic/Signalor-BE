@@ -45,6 +45,9 @@ class AnonymousFreeToolTests(TestCase):
 
     def test_identified_caller_with_a_lapsed_subscription_is_still_blocked(self):
         Subscription.objects.create(email="lapsed@example.com", status="canceled")
+        AnalysisRun.objects.create(
+            url="https://old.example.com", email="lapsed@example.com", status="complete"
+        )
         resp = self._analyze(
             {
                 "url": "https://example.com",
@@ -53,9 +56,9 @@ class AnonymousFreeToolTests(TestCase):
             }
         )
         self.assertEqual(resp.status_code, 403)
-        self.assertIn("subscription", resp.json()["error"].lower())
+        self.assertIn("plan", resp.json()["error"].lower())
 
-    def test_a_new_account_gets_the_free_months_on_its_first_analysis(self):
+    def test_a_new_account_runs_one_free_analysis_without_a_subscription(self):
         with patch("apps.analyzer.views.runs.start_analysis_task"):
             resp = self._analyze(
                 {
@@ -65,22 +68,16 @@ class AnonymousFreeToolTests(TestCase):
                 }
             )
         self.assertEqual(resp.status_code, 201, resp.content)
-        sub = Subscription.objects.get(email="nosub@example.com")
-        self.assertEqual((sub.status, sub.free_grant_site), ("trialing", "example.com"))
+        self.assertFalse(Subscription.objects.filter(email="nosub@example.com").exists())
 
-    def test_a_site_that_already_had_its_free_months_is_blocked(self):
-        Subscription.objects.create(
-            email="first@example.com", status="trialing", free_grant_site="example.com"
-        )
-        resp = self._analyze(
-            {
-                "url": "https://www.example.com",
-                "run_type": "single_page",
-                "email": "second@example.com",
-            }
-        )
-        self.assertEqual(resp.status_code, 403)
-        self.assertIn("already been used", resp.json()["error"])
+    def test_the_second_free_analysis_is_refused(self):
+        payload = {"run_type": "single_page", "email": "nosub@example.com"}
+        with patch("apps.analyzer.views.runs.start_analysis_task"):
+            first = self._analyze({**payload, "url": "https://example.com"})
+        second = self._analyze({**payload, "url": "https://another.example.com"})
+        self.assertEqual(first.status_code, 201, first.content)
+        self.assertEqual(second.status_code, 403)
+        self.assertIn("free analysis", second.json()["error"].lower())
 
     def test_anonymous_scan_without_token_is_rejected(self):
         resp = self.client.post(

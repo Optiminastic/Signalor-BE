@@ -25,6 +25,7 @@ class SiteKeyTests(SimpleTestCase):
         self.assertEqual(site_key(""), "")
 
 
+@patch("apps.accounts.free_grant.GRANT_ENABLED", True)
 @patch.dict(os.environ, {"SUBSCRIPTION_REQUIRED": "true"})
 class FreeGrantTests(TestCase):
     def test_first_analysis_gives_ninety_days_of_self_serve(self):
@@ -69,6 +70,7 @@ class FreeGrantTests(TestCase):
         self.assertFalse(Subscription.objects.exists())
 
 
+@patch("apps.accounts.free_grant.GRANT_ENABLED", True)
 @patch.dict(os.environ, {"SUBSCRIPTION_REQUIRED": "true"})
 class FreeGrantEndTests(TestCase):
     def _granted(self):
@@ -99,6 +101,7 @@ class FreeGrantEndTests(TestCase):
         self.assertTrue(sub.is_active)
 
 
+@patch("apps.accounts.free_grant.GRANT_ENABLED", True)
 @patch.dict(os.environ, {"SUBSCRIPTION_REQUIRED": "true"})
 class FreeGrantStatusTests(TestCase):
     def test_a_new_account_is_told_how_many_free_days_the_first_analysis_unlocks(self):
@@ -110,3 +113,13 @@ class FreeGrantStatusTests(TestCase):
         sub = Subscription.objects.get(email=EMAIL)
         fields = _lifecycle_status_fields(EMAIL, sub)
         self.assertEqual((fields["free_grant_days"], fields["is_free_grant"]), (0, True))
+
+
+@patch.dict(os.environ, {"SUBSCRIPTION_REQUIRED": "true"})
+class FreeGrantSwitchedOffTests(TestCase):
+    """New accounts no longer get the 90 days: they run one free analysis instead."""
+
+    def test_nothing_is_granted_and_nothing_is_offered(self):
+        self.assertEqual(analysis_allowed_for_email(EMAIL, SITE)[0], False)
+        self.assertFalse(Subscription.objects.exists())
+        self.assertEqual(_lifecycle_status_fields(EMAIL)["free_grant_days"], 0)
