@@ -1,8 +1,8 @@
-# Signalor AI --- Product Requirements
+# Signalor.ai --- Product Requirements
 
 ## 1. Product vision
 
-Build a natural-language SEO/GEO agent platform inside Signalor AI.
+Build a natural-language SEO/GEO agent platform inside Signalor.ai.
 Customers should be able to express outcomes such as improving organic
 visibility, improving AI-search visibility, earning relevant backlinks,
 building domain authority, finding guest-post publishers, improving

@@ -250,7 +250,7 @@ class GithubOrgDisconnectView(APIView):
 
     Deactivates the active installation on our side so the user can reconnect a
     different repo. It does NOT uninstall the App on GitHub — the user manages that
-    from GitHub; this just clears the SignalorAI link.
+    from GitHub; this just clears the Signalor.ai link.
     """
 
     permission_classes = [AllowAny]
@@ -273,7 +273,7 @@ class GithubOrgDisconnectView(APIView):
 
 class GithubOrgSelectRepoView(APIView):
     """POST select-repo/?email= {repo_full_name} — choose which granted repo
-    SignalorAI targets for auto-fix PRs.
+    Signalor.ai targets for auto-fix PRs.
 
     When the App is installed on "all repositories" (or several), we can't guess
     which one to use — this lets the user pick from the repos the install actually

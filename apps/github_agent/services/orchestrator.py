@@ -229,7 +229,7 @@ def open_fix_pr(job_id: int) -> None:
             # guessing would open a PR on an unrelated repository.
             raise NoRepositorySelected(
                 "No repository selected for this brand. Choose which of the "
-                "connected repositories SignalorAI should open PRs against."
+                "connected repositories Signalor.ai should open PRs against."
             )
 
         client = GithubClient(installation.installation_id, installation.repo_full_name)
