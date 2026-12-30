@@ -24,6 +24,7 @@ from apps.referrals.models import Referral
 from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
+from . import plan_products, result_access
 from .billing_emails import send_billing_emails
 from .brand_quota import (
     AGENCY_PLAN,
@@ -60,6 +61,7 @@ from .trial import (
     period_end,
     trial_days_for,
 )
+from .work_email import is_work_email
 
 
 def _dodo_opposite_mode_hint() -> str:
@@ -98,10 +100,26 @@ logger = logging.getLogger("apps")
 FRONTEND_URL = os.getenv("FRONTEND_BASE_URL", "http://localhost:3000").rstrip("/")
 
 # Plans a customer can buy without talking to sales: one brand, one agency.
-SELLABLE_PLANS = ("starter", "agency")
+SELLABLE_PLANS = ("starter", "agency", *plan_products.PAID_PLAN_KEYS)
 # Every plan key the webhook will accept from Dodo metadata. Wider than
 # SELLABLE_PLANS so renewals on retired tiers keep resolving.
-KNOWN_PLANS = ("starter", "agency", "pro", "business")
+KNOWN_PLANS = ("starter", "agency", "pro", "business", *plan_products.PAID_PLAN_KEYS)
+
+
+def _new_plan_product(email: str, plan: str, country: str, currency: str) -> tuple[str, Response | None]:
+    """The Dodo product for a plan of the Basic / Plus / Max ladder, or the error to send back.
+
+    A plan is sold only in a currency it has a product for, so one with no product set is
+    "not on sale yet" and nobody is sent to a checkout for it.
+    """
+    if plan in plan_products.AGENCY_PLAN_KEYS and not is_work_email(email):
+        message = "Agency plans need a work email address."
+        return "", Response({"error": message}, status=status.HTTP_403_FORBIDDEN)
+    product_id = plan_products.product_id_for(plan, plan_products.currency_for(country, currency))
+    if not product_id:
+        message = "This plan is not on sale yet."
+        return "", Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
+    return product_id, None
 
 
 def _get_dodo():
@@ -158,6 +176,13 @@ class CreateCheckoutSessionView(APIView):
         if plan not in SELLABLE_PLANS:
             return Response({"error": "Invalid plan."}, status=status.HTTP_400_BAD_REQUEST)
 
+        ladder_plan = plan in plan_products.PAID_PLAN_KEYS
+        ladder_product = ""
+        if ladder_plan:
+            ladder_product, product_error = _new_plan_product(email, plan, country_raw, currency_raw)
+            if product_error is not None:
+                return product_error
+
         dodo = _get_dodo()
         if not dodo:
             return Response(
@@ -170,7 +195,7 @@ class CreateCheckoutSessionView(APIView):
             "pro": os.getenv("DODO_PRODUCT_ID_PRO", "").strip(),
             "business": os.getenv("DODO_PRODUCT_ID_BUSINESS", "").strip(),
         }
-        product_id = product_map.get(plan, "")
+        product_id = ladder_product or product_map.get(plan, "")
 
         # Agency accounts buy the agency-priced per-brand product when one is
         # configured (e.g. Agency Starter at £69.99 vs Individual £79.99). The
@@ -183,7 +208,7 @@ class CreateCheckoutSessionView(APIView):
         except Exception:
             logger.exception("account type lookup failed at checkout email=%s", email)
         agency_product_used = False
-        if is_agency_account:
+        if is_agency_account and not ladder_plan:
             agency_product = os.getenv(f"DODO_PRODUCT_ID_AGENCY_{plan.upper()}", "").strip()
             if agency_product:
                 product_id = agency_product
@@ -245,7 +270,7 @@ class CreateCheckoutSessionView(APIView):
         # discount is already baked into its price — applying a code on top
         # would double-discount. The code path only covers plans that still
         # check out with the standard Individual product.
-        if not discount_code_to_apply and is_agency_account and not agency_product_used:
+        if not discount_code_to_apply and is_agency_account and not ladder_plan and not agency_product_used:
             agency_code_env = os.getenv("DODO_AGENCY_DISCOUNT_CODE", "").strip()
             if agency_code_env:
                 discount_code_to_apply = agency_code_env
@@ -355,6 +380,8 @@ def _lifecycle_status_fields(email, sub=None):
     from .free_grant import GRANT_DAYS, is_free_grant_eligible
 
     return {
+        # Which result sections this account sees, sees blurred, or cannot open yet.
+        "access": result_access.access_map(email),
         # Days of free access the first analysis will unlock, 0 when it will not.
         "free_grant_days": GRANT_DAYS if is_free_grant_eligible(email) else 0,
         "is_free_grant": bool(sub and sub.is_free_grant),

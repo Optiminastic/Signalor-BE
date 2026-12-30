@@ -4,6 +4,8 @@ from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, Permis
 from django.db import models
 from django.utils import timezone
 
+from . import plan_catalogue
+
 # ── Plan Limits ───────────────────────────────────────────────────────────
 # Public Individual plans reuse the legacy keys so live Subscription rows,
 # Dodo webhook metadata, the checkout product_map, and frontend literals keep
@@ -50,7 +52,7 @@ AGENCY_UNPAID_MAX_PROJECTS = 1
 # it, and pro/business stay listed so grandfathered rows keep their capacity.
 # An agency-typed account on any other plan gets that plan's own
 # ``max_projects``, i.e. exactly what it paid for.
-MULTI_BRAND_PLANS = ("agency", "pro", "business")
+MULTI_BRAND_PLANS = ("agency", "pro", "business", "agency_basic", "agency_plus")
 
 
 def _plan_budget(plan: str, default: float) -> float:
@@ -200,6 +202,51 @@ PLAN_LIMITS = {
 }
 
 
+# Analyses a month per cadence: a daily plan needs a run every day, the others have room to spare.
+_ANALYSES_BY_CADENCE = {
+    plan_catalogue.CADENCE_BIWEEKLY: 8,
+    plan_catalogue.CADENCE_WEEKLY: 8,
+    plan_catalogue.CADENCE_DAILY: 31,
+}
+
+
+def _ladder_limits(spec: "plan_catalogue.PlanSpec") -> dict:
+    """Limits for a paid plan of the ladder, from the catalogue so there is one source of truth.
+
+    Every other cap (auto-fixes, spend, outreach) starts from the Self-Serve plan's, and each
+    can still be tuned per plan with the same environment variables the older plans use.
+    """
+    key = spec.key.upper()
+    agency = spec.key.startswith("agency_")
+    analyses = _ANALYSES_BY_CADENCE.get(spec.cadence or "", 8)
+    return {
+        **PLAN_LIMITS["starter"],
+        "label": f"Agency {spec.label}" if agency else spec.label,
+        "price_gbp": 0.0,  # priced per currency at checkout, not in pounds here
+        "price_inr": spec.price_inr,
+        "max_projects": 1,
+        "max_agency_projects": spec.brands if agency else 1,
+        "max_prompts": spec.prompts,
+        "max_llm_spend_usd": _plan_budget(key, 25.0),
+        "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", key, analyses),
+        "features": [
+            f"{spec.brands} client brands" if agency else "1 brand / domain",
+            f"{spec.prompts} prompts to rank & track" + (" per brand" if agency else ""),
+            f"{spec.pages} pages analysed" + (" per brand" if agency else ""),
+            "AI visibility score",
+        ],
+    }
+
+
+PLAN_LIMITS.update(
+    {
+        spec.key: _ladder_limits(spec)
+        for spec in (*plan_catalogue.LADDER, *plan_catalogue.AGENCY_PLANS)
+        if spec.price_inr
+    }
+)
+
+
 class UserManager(BaseUserManager):
     def create_user(self, username, email, password=None, **extra_fields):
         if not email:
@@ -338,6 +385,12 @@ class Subscription(models.Model):
         AGENCY = "agency", "Agency Starter"
         PRO = "pro", "Managed Growth Brand"
         BUSINESS = "business", "Max"
+        # The paid plans of the Free / Basic / Plus / Max ladder (see plan_catalogue.py).
+        BASIC = "basic", "Basic"
+        PLUS = "plus", "Plus"
+        MAX = "max", "Max"
+        AGENCY_BASIC = "agency_basic", "Agency Basic"
+        AGENCY_PLUS = "agency_plus", "Agency Plus"
 
     email = models.EmailField(unique=True, db_index=True)
     plan = models.CharField(max_length=20, choices=Plan.choices, default=Plan.STARTER)

@@ -490,6 +490,7 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
         if not storefront_password:
             storefront_password = run.storefront_password or ""
 
+        from .. import free_analysis
         from ..pipeline.crawler import SiteMap, crawl_site
 
         # Prefer the @signalor/nextjs snapshot when available — it serves the
@@ -504,7 +505,7 @@ def run_single_page_analysis(run_id: int, allow_jobs: bool = True):
             homepage_crawl, site_map, additional_crawls = crawl_site(
                 run.url,
                 storefront_password=storefront_password,
-                max_pages=12,
+                max_pages=free_analysis.extra_pages_to_crawl(run),
             )
             crawl = homepage_crawl  # Primary crawl for backward compatibility
 

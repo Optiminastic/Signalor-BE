@@ -9,7 +9,7 @@ from .credit_views import CreditBalanceView
 from .delete_code_views import DeleteAccountCodeView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
-from .plan_views import PlanCatalogueView
+from .plan_views import PlanAvailabilityView, PlanCatalogueView
 from .settings_views import AccountBrandsView, EmailPreferencesView, UsageDetailView
 from .views import (
     AccountTypeView,
@@ -37,6 +37,7 @@ urlpatterns = [
     path("payments/create-checkout/", CreateCheckoutSessionView.as_view(), name="create-checkout"),
     path("payments/plan-prices/", PlanPricesView.as_view(), name="plan-prices"),
     path("payments/plans/", PlanCatalogueView.as_view(), name="plan-catalogue"),
+    path("payments/plans/availability/", PlanAvailabilityView.as_view(), name="plan-availability"),
     path("payments/status/", SubscriptionStatusView.as_view(), name="subscription-status"),
     path("payments/cancel/", CancelSubscriptionView.as_view(), name="cancel-subscription"),
     path("payments/usage/", UsageView.as_view(), name="usage"),
