@@ -7,7 +7,7 @@ from rest_framework.views import APIView
 from core.auth.identity import resolve_request_email
 from core.permissions.throttling import PollingThrottle
 
-from . import plan_catalogue
+from . import plan_catalogue, plan_products
 from .models import AccountProfile
 from .subscription_utils import get_account_type
 from .work_email import is_work_email
@@ -18,6 +18,17 @@ def account_kind(email: str) -> str:
     if get_account_type(email) == AccountProfile.AccountType.AGENCY:
         return plan_catalogue.AGENCY
     return plan_catalogue.BRAND if is_work_email(email) else plan_catalogue.INDIVIDUAL
+
+
+class PlanAvailabilityView(APIView):
+    """Which plans are on sale, and in which currencies. Public, since the pricing page needs it
+    before anyone signs in. It says which plans can be bought and never exposes a product id."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request):
+        return Response({"plans": plan_products.availability()})
 
 
 class PlanCatalogueView(APIView):

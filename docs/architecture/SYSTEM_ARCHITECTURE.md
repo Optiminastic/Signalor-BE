@@ -1,4 +1,4 @@
-# Signalor AI --- Target System Architecture
+# Signalor.ai --- Target System Architecture
 
 ## 1. Architectural objective
 
