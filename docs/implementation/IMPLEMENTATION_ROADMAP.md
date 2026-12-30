@@ -1,4 +1,4 @@
-# Signalor AI --- Implementation Roadmap
+# signalor.ai --- Implementation Roadmap
 
 ## Delivery principles
 
