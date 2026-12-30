@@ -352,7 +352,12 @@ def _lifecycle_status_fields(email, sub=None):
         trial_ends_at = sub.current_period_end.isoformat()
     from apps.organizations.models import Organization
 
+    from .free_grant import GRANT_DAYS, is_free_grant_eligible
+
     return {
+        # Days of free access the first analysis will unlock, 0 when it will not.
+        "free_grant_days": GRANT_DAYS if is_free_grant_eligible(email) else 0,
+        "is_free_grant": bool(sub and sub.is_free_grant),
         "trial_days": trial_days_for(email),
         "trial_ends_at": trial_ends_at,
         "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),

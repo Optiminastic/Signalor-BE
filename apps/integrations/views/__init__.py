@@ -25,6 +25,7 @@ from ._shared import (  # noqa: F401
     logger,
 )
 from .ga4 import (  # noqa: F401
+    GAAiPagesView,
     GAAuthURLView,
     GACallbackView,
     GADataView,

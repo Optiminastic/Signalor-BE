@@ -65,11 +65,27 @@ def _search_competitors(program: GrowthProgram) -> list[gap_rules.Rival]:
 
 
 def fill_keywords(program: GrowthProgram) -> int:
-    """Top up the tracked list to 15 with the agent's picks. Returns how many were added."""
+    """Top up the tracked list with the owner's onboarding keywords first, then the agent's picks.
+
+    Returns how many were added.
+    """
     known = set(program.tracked_keywords.values_list("keyword", flat=True))
     room = rules.MAX_KEYWORDS - program.tracked_keywords.filter(active=True).count()
     if room <= 0:
         return 0
+    chosen = [k for k in program.organization.keywords.values_list("keyword", flat=True) if k not in known]
+    chosen = chosen[:room]
+    known |= set(chosen)
+    picked = _agent_picks(program, known, room - len(chosen)) if room > len(chosen) else []
+    TrackedKeyword.objects.bulk_create(
+        [TrackedKeyword(program=program, keyword=k, source=TrackedKeyword.Source.OWNER) for k in chosen]
+        + [TrackedKeyword(program=program, keyword=k) for k in picked]
+    )
+    return len(chosen) + len(picked)
+
+
+def _agent_picks(program: GrowthProgram, known: set[str], room: int) -> list[str]:
+    """Up to ``room`` keywords from the brand's own rankings, gaps, lost prompts and topics."""
     brand = program.keyword_snapshots.filter(kind=KeywordSnapshot.Kind.BRAND).first()
     gaps = program.keyword_snapshots.filter(kind=KeywordSnapshot.Kind.GAPS).first()
     _, report = latest_run(program)
@@ -87,8 +103,7 @@ def fill_keywords(program: GrowthProgram) -> int:
         topics = (report.context_gaps or {}).get("missing_topics") or []
         ideas = suggest.suggest(program, topics, prompts, room - len(picked))
         picked += [k for k in ideas if k not in known and k not in picked]
-    TrackedKeyword.objects.bulk_create([TrackedKeyword(program=program, keyword=k) for k in picked[:room]])
-    return min(len(picked), room)
+    return picked[:room]
 
 
 def _search(keywords: list[str]) -> dict[str, list[dict]]:

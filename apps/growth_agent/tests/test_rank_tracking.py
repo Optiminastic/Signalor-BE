@@ -12,7 +12,7 @@ from django.test import SimpleTestCase
 from django.utils import timezone
 
 from apps.analyzer.models import AnalysisRun, Competitor
-from apps.organizations.models import Organization
+from apps.organizations.models import BrandKeyword, Organization
 
 from ..models import KeywordSnapshot, PositioningReport, RankObservation, TrackedKeyword, WeeklySnapshot
 from ..services.rank_tracking import check, rules, serp_rivals
@@ -146,6 +146,19 @@ class RankCheckTests(RankBase):
         keyword = next(k for k in added["keywords"] if k["keyword"] == "geo agency")
         self.assertEqual(keyword["source"], "owner")
         self.signed("POST", f"{self.base}keywords/{keyword['id']}/remove/", PRO_EMAIL)
+        check.fill_keywords(self.program)
+        self.assertFalse(TrackedKeyword.objects.get(keyword="geo agency").active)
+
+    def test_the_owners_onboarding_keywords_are_tracked_first(self):
+        BrandKeyword.objects.create(organization=self.pro_org, keyword="geo agency")
+        check.fill_keywords(self.program)
+        first = TrackedKeyword.objects.order_by("id").first()
+        self.assertEqual((first.keyword, first.source), ("geo agency", TrackedKeyword.Source.OWNER))
+        self.assertTrue(TrackedKeyword.objects.filter(keyword="ai visibility").exists())
+
+    def test_a_removed_onboarding_keyword_is_not_added_back(self):
+        BrandKeyword.objects.create(organization=self.pro_org, keyword="geo agency")
+        TrackedKeyword.objects.create(program=self.program, keyword="geo agency", active=False)
         check.fill_keywords(self.program)
         self.assertFalse(TrackedKeyword.objects.get(keyword="geo agency").active)
 

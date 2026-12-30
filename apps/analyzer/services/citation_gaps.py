@@ -64,6 +64,8 @@ class CitationGap:
     competitors_named: list[str] = field(default_factory=list)
     # Our marketplace listing for this exact domain, when we sell one.
     offer: dict | None = None
+    # What kind of site it is (one of the 13 domain categories); None while it is being labelled.
+    category: str | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -284,6 +286,21 @@ def _attach_offers(gaps: list) -> None:
         gap.offer = offers.get(gap.domain)
 
 
+def _attach_categories(run, gaps: list) -> int:
+    """Label each gap's site with its category. Returns how many are still being labelled.
+    A failure leaves them unlabelled: the list is still useful without the grouping."""
+    from .domain_categories import categories_for
+
+    try:
+        categories, pending = categories_for(run, [g.domain for g in gaps])
+    except Exception:
+        logger.exception("citation_gaps: categories failed for run %s", getattr(run, "id", "?"))
+        return 0
+    for gap in gaps:
+        gap.category = categories.get(gap.domain)
+    return pending
+
+
 def report_for_run(run, *, verify: bool = True) -> dict:
     """Ranked citation-gap outreach list for a run. Never raises.
 
@@ -312,6 +329,7 @@ def report_for_run(run, *, verify: bool = True) -> dict:
 
     _verify_all(brand, pending)
     _attach_offers(gaps)
+    pending_categories = _attach_categories(run, gaps)
 
     return {
         "targets": [g.as_dict() for g in gaps],
@@ -320,6 +338,7 @@ def report_for_run(run, *, verify: bool = True) -> dict:
             "prompts_lost": lost,
             "live": sum(1 for g in gaps if g.status == LIVE),
             "pitched": sum(1 for g in gaps if g.status == PITCHED),
+            "pending_categories": pending_categories,
         },
     }
 

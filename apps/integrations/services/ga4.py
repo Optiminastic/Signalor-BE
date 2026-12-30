@@ -3,6 +3,7 @@ Google Analytics 4 data fetching service.
 
 Uses the GA4 Data API v1beta (BetaAnalyticsDataClient) to pull metrics.
 """
+
 import logging
 from datetime import date, timedelta
 from urllib.parse import urlparse
@@ -78,15 +79,17 @@ def fetch_ga4_data(integration: Integration, days: int = 30) -> dict:
 def _fetch_summary(client, property_path, date_range) -> dict:
     """Fetch aggregate metrics: sessions, organic sessions, bounce rate, avg duration."""
     # Total sessions and bounce rate
-    response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        metrics=[
-            Metric(name="sessions"),
-            Metric(name="bounceRate"),
-            Metric(name="averageSessionDuration"),
-        ],
-    ))
+    response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            metrics=[
+                Metric(name="sessions"),
+                Metric(name="bounceRate"),
+                Metric(name="averageSessionDuration"),
+            ],
+        )
+    )
 
     sessions = 0
     bounce_rate = 0.0
@@ -99,12 +102,14 @@ def _fetch_summary(client, property_path, date_range) -> dict:
         avg_duration = float(row.metric_values[2].value or 0)
 
     # Organic sessions (filter by sessionDefaultChannelGroup = "Organic Search")
-    organic_response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        dimensions=[Dimension(name="sessionDefaultChannelGroup")],
-        metrics=[Metric(name="sessions")],
-    ))
+    organic_response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            dimensions=[Dimension(name="sessionDefaultChannelGroup")],
+            metrics=[Metric(name="sessions")],
+        )
+    )
 
     organic_sessions = 0
     for row in organic_response.rows:
@@ -122,66 +127,76 @@ def _fetch_summary(client, property_path, date_range) -> dict:
 
 def _fetch_top_pages(client, property_path, date_range, limit=20) -> list:
     """Fetch top pages by sessions."""
-    response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        dimensions=[Dimension(name="pagePath")],
-        metrics=[
-            Metric(name="sessions"),
-            Metric(name="bounceRate"),
-            Metric(name="averageSessionDuration"),
-        ],
-        limit=limit,
-    ))
+    response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            dimensions=[Dimension(name="pagePath")],
+            metrics=[
+                Metric(name="sessions"),
+                Metric(name="bounceRate"),
+                Metric(name="averageSessionDuration"),
+            ],
+            limit=limit,
+        )
+    )
 
     pages = []
     for row in response.rows:
-        pages.append({
-            "path": row.dimension_values[0].value,
-            "sessions": int(row.metric_values[0].value or 0),
-            "bounce_rate": round(float(row.metric_values[1].value or 0), 4),
-            "avg_duration": round(float(row.metric_values[2].value or 0), 2),
-        })
+        pages.append(
+            {
+                "path": row.dimension_values[0].value,
+                "sessions": int(row.metric_values[0].value or 0),
+                "bounce_rate": round(float(row.metric_values[1].value or 0), 4),
+                "avg_duration": round(float(row.metric_values[2].value or 0), 2),
+            }
+        )
 
     return pages
 
 
 def _fetch_traffic_sources(client, property_path, date_range) -> list:
     """Fetch traffic sources breakdown."""
-    response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        dimensions=[
-            Dimension(name="sessionSource"),
-            Dimension(name="sessionMedium"),
-        ],
-        metrics=[Metric(name="sessions")],
-        limit=50,
-    ))
+    response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            dimensions=[
+                Dimension(name="sessionSource"),
+                Dimension(name="sessionMedium"),
+            ],
+            metrics=[Metric(name="sessions")],
+            limit=50,
+        )
+    )
 
     sources = []
     for row in response.rows:
-        sources.append({
-            "source": row.dimension_values[0].value,
-            "medium": row.dimension_values[1].value,
-            "sessions": int(row.metric_values[0].value or 0),
-        })
+        sources.append(
+            {
+                "source": row.dimension_values[0].value,
+                "medium": row.dimension_values[1].value,
+                "sessions": int(row.metric_values[0].value or 0),
+            }
+        )
 
     return sources
 
 
 def _fetch_daily_trend(client, property_path, date_range) -> list:
     """Fetch daily sessions and organic sessions trend."""
-    response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        dimensions=[
-            Dimension(name="date"),
-            Dimension(name="sessionDefaultChannelGroup"),
-        ],
-        metrics=[Metric(name="sessions")],
-        limit=10000,
-    ))
+    response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            dimensions=[
+                Dimension(name="date"),
+                Dimension(name="sessionDefaultChannelGroup"),
+            ],
+            metrics=[Metric(name="sessions")],
+            limit=10000,
+        )
+    )
 
     # Aggregate by date
     daily = {}
@@ -204,29 +219,69 @@ def _fetch_daily_trend(client, property_path, date_range) -> list:
 def _fetch_countries(client, property_path, date_range, limit=50) -> list:
     """Fetch top countries by sessions — returns ISO alpha-2 country codes + session counts."""
     from google.analytics.data_v1beta.types import OrderBy
-    response = client.run_report(RunReportRequest(
-        property=property_path,
-        date_ranges=[date_range],
-        dimensions=[
-            Dimension(name="country"),
-            Dimension(name="countryId"),   # ISO alpha-2 e.g. "IN", "US"
-        ],
-        metrics=[Metric(name="sessions")],
-        order_bys=[OrderBy(metric=OrderBy.MetricOrderBy(metric_name="sessions"), desc=True)],
-        limit=limit,
-    ))
+
+    response = client.run_report(
+        RunReportRequest(
+            property=property_path,
+            date_ranges=[date_range],
+            dimensions=[
+                Dimension(name="country"),
+                Dimension(name="countryId"),  # ISO alpha-2 e.g. "IN", "US"
+            ],
+            metrics=[Metric(name="sessions")],
+            order_bys=[OrderBy(metric=OrderBy.MetricOrderBy(metric_name="sessions"), desc=True)],
+            limit=limit,
+        )
+    )
     countries = []
     for row in response.rows:
         country_name = row.dimension_values[0].value
-        country_id   = row.dimension_values[1].value   # alpha-2
-        sessions     = int(row.metric_values[0].value or 0)
+        country_id = row.dimension_values[1].value  # alpha-2
+        sessions = int(row.metric_values[0].value or 0)
         if country_id and country_id != "(not set)":
-            countries.append({
-                "country": country_name,
-                "country_id": country_id.upper(),
-                "sessions": sessions,
-            })
+            countries.append(
+                {
+                    "country": country_name,
+                    "country_id": country_id.upper(),
+                    "sessions": sessions,
+                }
+            )
     return countries
+
+
+MAX_AI_ROWS = 10000
+
+
+def fetch_ga4_ai_pages(integration: Integration, days: int = 30) -> dict:
+    """Landing pages that AI assistants sent visitors to, with sessions per assistant."""
+    from .ai_sources import aggregate_ai_pages
+
+    property_id = integration.metadata.get("property_id")
+    if not property_id:
+        raise ValueError("No GA4 property selected for this integration.")
+
+    creds = _refresh_if_needed(integration, _build_credentials(integration))
+    client = BetaAnalyticsDataClient(credentials=creds)
+    end_date = date.today()
+    start_date = end_date - timedelta(days=days)
+    response = client.run_report(
+        RunReportRequest(
+            property=f"properties/{property_id}",
+            date_ranges=[DateRange(start_date=start_date.isoformat(), end_date=end_date.isoformat())],
+            dimensions=[Dimension(name="sessionSource"), Dimension(name="landingPage")],
+            metrics=[Metric(name="sessions")],
+            limit=MAX_AI_ROWS,
+        )
+    )
+    rows = [
+        (row.dimension_values[0].value, row.dimension_values[1].value, int(row.metric_values[0].value or 0))
+        for row in response.rows
+    ]
+    return {
+        "date_start": start_date.isoformat(),
+        "date_end": end_date.isoformat(),
+        "pages": aggregate_ai_pages(rows),
+    }
 
 
 def fetch_ga4_page_metrics(integration: Integration, page_url: str, days: int = 30) -> dict:
@@ -235,7 +290,13 @@ def fetch_ga4_page_metrics(integration: Integration, page_url: str, days: int = 
     Returns a best-effort page match payload with sessions/bounce/avg duration.
     """
     if not page_url:
-        return {"found": False, "page_path": "", "sessions": 0, "bounce_rate": 0.0, "avg_session_duration": 0.0}
+        return {
+            "found": False,
+            "page_path": "",
+            "sessions": 0,
+            "bounce_rate": 0.0,
+            "avg_session_duration": 0.0,
+        }
 
     property_id = integration.metadata.get("property_id")
     if not property_id:

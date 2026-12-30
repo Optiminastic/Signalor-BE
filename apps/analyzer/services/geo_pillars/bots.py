@@ -1,8 +1,8 @@
 """Which AI bots a site lets in: robots.txt's rule for each, and what each gets when it visits.
 
 Each bot's visit is one request for the homepage under that bot's name, spaced out so the
-site does not rate-limit the check. A visit only counts as blocked when an ordinary
-browser gets the page and the bot does not; a site may still treat the real bot, coming
+site does not rate-limit the check. A bot that gets the page is let in. It only counts as
+blocked when an ordinary browser gets the page and the bot does not; a site may still treat the real bot, coming
 from its own network, differently."""
 
 from __future__ import annotations
@@ -94,14 +94,16 @@ def check(url: str, robots_txt: str | None, *, pause: float = PAUSE_SECONDS) -> 
     disallowed = set(blocked(robots_txt or "", AI_BOTS))
     session = guarded_session()
     baseline, challenged = _get(session, url, USER_AGENTS[0])
-    visiting = access(baseline, challenged) == "ok"  # else we can't tell a bot's block from our own
+    browser_in = access(baseline, challenged) == "ok"  # else we can't tell a bot's block from our own
+    visiting = baseline is not None and baseline != 429
     rows = []
     for bot, (engine, visits) in AI_BOTS.items():
         status, state = None, "rule_only" if not visits else "unknown"
         if visits and visiting:
             time.sleep(pause)
             status, challenge = _get(session, url, f"Mozilla/5.0 (compatible; {bot}/1.0)")
-            state = access(status, challenge)
+            seen = access(status, challenge)
+            state = seen if browser_in or seen == "ok" else "unknown"
             visiting = status != 429  # asked to slow down: stop instead of pushing on
         rows.append(
             {
@@ -113,3 +115,37 @@ def check(url: str, robots_txt: str | None, *, pause: float = PAUSE_SECONDS) -> 
             }
         )
     return rows
+
+
+def _audit_access(row: dict) -> str:
+    if row.get("challenge"):
+        return "challenge"
+    return "blocked" if row.get("blocked") else access(row.get("status"), False)
+
+
+def _audit_rule(bot: str, robots: dict) -> bool | None:
+    """What the Site Audit read in robots.txt about this bot. None = it doesn't say."""
+    if not robots.get("found"):
+        return None
+    if bot in (robots.get("bots_blocked") or []):
+        return False
+    known = ("bots_allowed", "bots_partial", "bots_missing")  # missing = no rule, so allowed
+    return True if any(bot in (robots.get(k) or []) for k in known) else None
+
+
+def with_site_audit(rows: list[dict], geo: dict | None) -> list[dict]:
+    """The rows with what we couldn't find out ourselves filled in from the same analysis's
+    Site Audit, which visits the site its own way and may get in where we are refused."""
+    if not geo:
+        return rows
+    visits = {b.get("bot"): b for b in geo.get("bots") or []}
+    robots = geo.get("robots") or {}
+    out = []
+    for row in rows:
+        seen = visits.get(row["bot"])
+        if row["access"] == "unknown" and seen:
+            row = {**row, "access": _audit_access(seen), "status": seen.get("status")}
+        if row["allowed"] is None:
+            row = {**row, "allowed": _audit_rule(row["bot"], robots)}
+        out.append(row)
+    return out

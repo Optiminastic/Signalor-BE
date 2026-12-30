@@ -93,9 +93,11 @@ def _with_sitemap_dates(pages: list[PageFacts], listed: dict[str, date | None]) 
         page.updated = page.updated or dates.get(clean(page.url))
 
 
-def _outside_brand(url: str, name: str, pages: list[PageFacts]) -> Brand:
+def _outside_brand(url: str, name: str, pages: list[PageFacts], prompts: list[str]) -> Brand:
+    """The brand as others write about it. When its site can't be read, the buyer prompts say what
+    it does; without either, a one-word name matches nothing and every count would be a false 0."""
     read = [p for p in pages if p.ok]
-    about = " ".join(f"{p.about} {p.h1}" for p in read[:3])
+    about = " ".join(f"{p.about} {p.h1}" for p in read[:3]) or " ".join(prompts)
     links = [u for p in read for u in p.profile_urls]
     name = written_name(name, [n for p in read for n in p.schema_names])
     return Brand(name, host(url), context_words(about, name), own_profiles(links))
@@ -124,7 +126,7 @@ def measure_site(url: str, name: str, prompts: list[str], in_answers: InAnswers)
         bots=bots.check(url, robots),
         sitemap=bool(listed) if read else None,
         authority=authority(url),
-        offsite=outside(_outside_brand(url, name, pages)),
+        offsite=outside(_outside_brand(url, name, pages, prompts)),
         prompt_match=covered.match,
         prompt_pages=covered.own_page,
         prompts=len(prompts),
@@ -200,10 +202,11 @@ def score_run(run_id: int, *, force: bool = False) -> GeoPillarScore | None:
 
 def _check_cited(run: AnalysisRun, score: GeoPillarScore, found: Signals) -> None:
     """Open the pages AI cites. After the score is saved, so a failure here never loses it."""
-    if not found.read:
-        return  # without the site's own words a one-word brand name can't be told apart
+    prompts = tracked_prompts(run)
+    if not found.read and not prompts:
+        return  # nothing says what the brand does, so a one-word name can't be told apart
     try:
-        score.cited = cited.check(run, _outside_brand(run.url, found.brand, found.pages))
+        score.cited = cited.check(run, _outside_brand(run.url, found.brand, found.pages, prompts))
         score.save(update_fields=["cited"])
     except Exception:
         logger.exception("geo pillars: cited pages check failed for run %d", run.pk)
@@ -258,14 +261,19 @@ def payload(run: AnalysisRun) -> dict:
             "llms_txt": None,
             "measured_at": None,
         }
+    geo = ((run.site_audit or {}).get("details") or {}).get("geo")
+    llms = saved.llms_txt
+    if llms is None:
+        llms = ((geo or {}).get("llms_txt") or {}).get("found")
     return {
         "status": "ready",
-        "value": saved.value,
+        # A few points from outside the site are not a score for the site.
+        "value": saved.value if any(p.get("loads") for p in saved.pages) else None,
         "measured_points": saved.measured_points,
         "pillars": saved.pillars,
         "mentions": _mentions(saved.offsite),
         "cited": {k: v for k, v in saved.cited.items() if k != "naming"} or None,
-        "bots": saved.bots,
-        "llms_txt": saved.llms_txt,
+        "bots": bots.with_site_audit(saved.bots, geo),
+        "llms_txt": llms,
         "measured_at": saved.updated_at.isoformat(),
     }

@@ -171,9 +171,13 @@ def payload(run: AnalysisRun, competitor: Competitor) -> dict:
     audit = CompetitorAudit.objects.filter(
         organization=run.organization, site=normalize(competitor.url or "")
     ).first()
+    you = _side(GeoPillarScore.objects.filter(analysis_run=run).first())
+    if you:
+        geo = ((run.site_audit or {}).get("details") or {}).get("geo")
+        you["bots"] = bots.with_site_audit(you["bots"], geo)
     return {
         "status": _status(audit),
-        "you": _side(GeoPillarScore.objects.filter(analysis_run=run).first()),
+        "you": you,
         "rival": _side(audit),
     }
 
