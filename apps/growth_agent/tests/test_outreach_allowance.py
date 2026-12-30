@@ -81,9 +81,13 @@ class AllowanceCountTests(CommunityTestCase):
         self.make_pitch(organization=self.other_org)
         self.assertEqual(allowance.drafts_used(self.pro_org), 0)
 
-    def test_no_cap_by_default(self):
-        self.assertEqual(allowance.monthly_cap(self.pro_org), 0)
-        self.assertFalse(allowance.allowance(self.pro_org).exhausted)
+    def test_a_plan_without_a_cap_is_never_exhausted(self):
+        self.make_pitch()
+        with capped(0):
+            self.assertFalse(allowance.allowance(self.pro_org).exhausted)
+
+    def test_a_customers_plan_allows_five_by_default(self):
+        self.assertEqual(allowance.monthly_cap(self.pro_org), 5)
 
     def test_the_plan_sets_the_cap(self):
         with capped(5):
@@ -110,7 +114,8 @@ class AllowanceApiTests(CommunityTestCase):
             return self.signed("POST", self.replies_url, PRO_EMAIL)
 
     def test_the_list_shows_no_cap_when_the_plan_has_none(self):
-        data = self.signed("GET", self.replies_url, PRO_EMAIL).json()
+        with capped(0):
+            data = self.signed("GET", self.replies_url, PRO_EMAIL).json()
         self.assertEqual(data["monthly_allowance"], {"cap": 0, "used": 0, "remaining": None})
 
     def test_the_list_shows_what_is_left(self):
@@ -138,8 +143,9 @@ class AllowanceApiTests(CommunityTestCase):
         self.assertEqual((response.status_code, response.json()["code"]), (429, "monthly_allowance"))
 
     def test_without_a_cap_drafting_is_unchanged(self):
-        self.assertEqual(self.post_draft().status_code, 200)
-        self.assertEqual(self.post_draft(STRINGING_KEY).status_code, 200)
+        with capped(0):
+            self.assertEqual(self.post_draft().status_code, 200)
+            self.assertEqual(self.post_draft(STRINGING_KEY).status_code, 200)
 
 
 class PitchAllowanceTests(OutreachTestCase):
@@ -162,6 +168,14 @@ class PitchAllowanceTests(OutreachTestCase):
         self.assertFalse(outcome.external_call_made)
         self.assertIn("1 outreach and reply drafts", outcome.reason)
 
+    def test_with_the_allowance_used_up_the_task_waits_instead_of_failing(self):
+        program = self.task.cycle.program
+        self.use_up_the_allowance()
+        with capped(1):
+            self.assertIn("1 outreach and reply drafts", self.channel.readiness(program))
+        with capped(2):
+            self.assertEqual(self.channel.readiness(program), "")
+
     def test_a_pitch_within_the_allowance_is_prepared(self):
         with capped(1):
             prepared, _ = self.prepare()
@@ -169,5 +183,15 @@ class PitchAllowanceTests(OutreachTestCase):
 
     def test_without_a_cap_pitches_are_never_held_back(self):
         self.use_up_the_allowance()
-        prepared, _ = self.prepare()
+        with capped(0):
+            prepared, _ = self.prepare()
         self.assertEqual(prepared.kind, GrowthAction.Kind.SEND_OUTREACH_EMAIL)
+
+
+class PlanDefaultTests(SimpleTestCase):
+    def test_every_plan_on_sale_allows_five(self):
+        from apps.accounts.models import PLAN_LIMITS
+
+        caps = {plan: limits[allowance.LIMIT_KEY] for plan, limits in PLAN_LIMITS.items()}
+        self.assertEqual(caps.pop("business"), 0)  # retired and internal accounts
+        self.assertEqual(set(caps.values()), {5})

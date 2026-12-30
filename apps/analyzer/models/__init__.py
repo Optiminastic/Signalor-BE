@@ -31,6 +31,7 @@ from .citations import (  # noqa: F401
     BacklinkRequest,
     CitationOutreach,
     DomainCategory,
+    DomainTopic,
 )
 from .commerce import (  # noqa: F401
     ShopifyProduct,
@@ -117,6 +118,7 @@ __all__ = [
     "BacklinkRequest",
     "CitationOutreach",
     "DomainCategory",
+    "DomainTopic",
     "Competitor",
     "ArticlePublication",
     "ArticleTemplate",

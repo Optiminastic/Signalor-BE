@@ -72,6 +72,10 @@ class CitationGap:
     # The brand's request for a backlink here ("new", "working", "declined"), and whether it can ask.
     request: str | None = None
     can_request: bool = False
+    # Whether we sell this site ("exact"), one on the same topic ("similar", below) or neither
+    # ("none"). None on a competitor's own site, and while the site's topic is being labelled.
+    match: str | None = None
+    similar: dict | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -315,6 +319,16 @@ def _attach_categories(run, gaps: list) -> int:
     return pending
 
 
+def _attach_matches(run, gaps: list) -> None:
+    """The inventory match on each gap. Never raises: without it the list is still useful."""
+    from . import gap_match
+
+    try:
+        gap_match.attach(run, gaps)
+    except Exception:
+        logger.exception("citation_gaps: inventory match failed for run %s", getattr(run, "id", "?"))
+
+
 def _attach_requests(org, gaps: list) -> dict:
     """Backlink requests on each gap, and what is left this month. Never raises."""
     from . import backlink_requests
@@ -355,6 +369,7 @@ def report_for_run(run, *, verify: bool = True) -> dict:
 
     _verify_all(brand, pending)
     _attach_offers(gaps)
+    _attach_matches(run, gaps)
     pending_categories = _attach_categories(run, gaps)
     requests = _attach_requests(org, gaps)
 

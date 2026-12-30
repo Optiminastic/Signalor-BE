@@ -103,3 +103,20 @@ class DomainCategory(models.Model):
     source = models.CharField(max_length=10, choices=Source.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class DomainTopic(models.Model):
+    """What a website is about, as marketplace niches ("Health", "Software").
+
+    Used to suggest a site we sell for a cited one we don't. Shared by every brand, like
+    DomainCategory: public facts only. An empty list means the model saw no clear topic."""
+
+    domain = models.CharField(max_length=255, unique=True)
+    topics = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "analyzer_domain_topic"
+
+    def __str__(self) -> str:
+        return f"{self.domain}: {', '.join(self.topics) or 'no clear topic'}"
