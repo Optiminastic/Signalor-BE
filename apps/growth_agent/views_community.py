@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from .models import CommunityReply
 from .services import programs
 from .services.community import replies, report, threads, topic
+from .services.outreach.allowance import allowance, limit_message
 from .views import GrowthBaseView
 
 NOT_FOUND = {"detail": "Brand not found."}
@@ -97,6 +98,7 @@ class CommunityRepliesView(GrowthBaseView):
                 "drafts_today": replies.drafts_today(organization),
                 "daily_draft_limit": replies.DAILY_DRAFTS,
                 "weekly_picks": replies.WEEKLY_PICKS,
+                "monthly_allowance": allowance(organization).as_dict(),
             }
         )
 
@@ -117,6 +119,11 @@ class CommunityRepliesView(GrowthBaseView):
             return _unknown("thread")
         try:
             reply = replies.draft(reply, variant, request.user.email, angle)
+        except replies.MonthlyAllowanceUsed:
+            detail = limit_message(allowance(organization))
+            return Response(
+                {"detail": detail, "code": "monthly_allowance"}, status=status.HTTP_429_TOO_MANY_REQUESTS
+            )
         except replies.DraftLimitReached:
             detail = f"Daily limit reached ({replies.DAILY_DRAFTS} suggested replies). Try again tomorrow."
             return Response(
