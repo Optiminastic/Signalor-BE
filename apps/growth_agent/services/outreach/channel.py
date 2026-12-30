@@ -31,6 +31,7 @@ from ...models import (
 from ..execution.brand import brand_facts, display_name
 from ..execution.channel_base import ChannelOutcome, Prepared
 from ..positioning.inputs import bare_domain
+from .allowance import allowance, limit_message
 from .contact_finders import registry as finders
 from .contacts import discover_contact
 from .follow_up_actions import FOLLOW_UP_GAPS, execute_follow_up
@@ -109,6 +110,10 @@ class OutreachEmailChannel:
 
     def prepare(self, task: GrowthTask) -> Prepared | ChannelOutcome:
         org = task.cycle.program.organization
+        current = allowance(org)
+        if current.exhausted:
+            return ChannelOutcome(False, limit_message(current), retryable=False, external_call_made=False)
+
         domain = bare_domain(task.target_url) or bare_domain(task.target)
         contact = self._contact(task, domain)
         if contact is None:
