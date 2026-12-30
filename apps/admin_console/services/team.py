@@ -138,9 +138,9 @@ def create_invite(actor, email: str, role: str) -> CreatedInvite:
 def _email_invite(invite: StaffInvite, link: str) -> bool:
     try:
         send_mail(
-            "You're invited to the signalor.ai admin console",
+            "You're invited to the Signalor.ai admin console",
             (
-                f"{invite.invited_by} invited you to the signalor.ai admin console as "
+                f"{invite.invited_by} invited you to the Signalor.ai admin console as "
                 f"{invite.get_role_display().lower()}.\n\n"
                 f"Set up your account here (the link works once and expires on "
                 f"{invite.expires_at:%d %b %Y}):\n{link}\n\n"
