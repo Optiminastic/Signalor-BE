@@ -24,6 +24,7 @@ from apps.organizations.models import Organization
 
 from ...models import CommunityReply, GrowthProgram, ReplyGeneration
 from ..execution.brand import brand_card, display_name
+from ..outreach.allowance import allowance
 from ..positioning.inputs import bare_domain
 from . import naturalness, report, topic, writer
 
@@ -35,6 +36,10 @@ PICK_WINDOW = timedelta(days=7)
 
 class DraftLimitReached(Exception):
     pass
+
+
+class MonthlyAllowanceUsed(DraftLimitReached):
+    """The plan's monthly allowance of drafts is used up (a daily-cap hit is the plain parent)."""
 
 
 class DraftFailed(Exception):
@@ -119,6 +124,8 @@ def draft(reply: CommunityReply, variant: str, actor_email: str, angle: str = ""
     org = reply.organization
     if drafts_today(org) >= DAILY_DRAFTS:
         raise DraftLimitReached
+    if allowance(org).exhausted:
+        raise MonthlyAllowanceUsed
     brand = _brand_input(org)
     reply.angle = (angle or "").strip()[:300]
     thread = writer.ThreadInput(
