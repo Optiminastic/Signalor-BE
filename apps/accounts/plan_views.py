@@ -1,0 +1,33 @@
+"""GET /api/payments/plans/ - the plan ladder for the caller's kind of account."""
+
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from core.auth.identity import resolve_request_email
+from core.permissions.throttling import PollingThrottle
+
+from . import plan_catalogue
+from .models import AccountProfile
+from .subscription_utils import get_account_type
+from .work_email import is_work_email
+
+
+def account_kind(email: str) -> str:
+    """Agency from the server's own profile row, otherwise brand for a work email, else individual."""
+    if get_account_type(email) == AccountProfile.AccountType.AGENCY:
+        return plan_catalogue.AGENCY
+    return plan_catalogue.BRAND if is_work_email(email) else plan_catalogue.INDIVIDUAL
+
+
+class PlanCatalogueView(APIView):
+    """Read-only. The kind is worked out on the server from the verified caller, never asked for."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request):
+        email, err = resolve_request_email(request, require_verified=True)
+        if err is not None:
+            return err
+        return Response(plan_catalogue.catalogue_for(account_kind(email)))
