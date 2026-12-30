@@ -28,6 +28,7 @@ from .brand import (  # noqa: F401
     OverviewInsightReport,
 )
 from .citations import (  # noqa: F401
+    BacklinkRequest,
     CitationOutreach,
     DomainCategory,
 )
@@ -113,6 +114,7 @@ __all__ = [
     "EntityResolutionReport",
     "BrandVisibility",
     "ChatMessage",
+    "BacklinkRequest",
     "CitationOutreach",
     "DomainCategory",
     "Competitor",

@@ -1,6 +1,10 @@
 """Backlink marketplace endpoints, all scoped to the caller's brand.
 
 GET  runs/s/<slug>/backlinks/marketplace/                       browse (one row per domain)
+GET  runs/s/<slug>/backlinks/marketplace/sites/<domain>/        one site and how AI used it
+GET  runs/s/<slug>/backlinks/cited-sites/                       the first-visit popup
+POST runs/s/<slug>/backlinks/requests/                          ask for a site we don't sell (free)
+DELETE runs/s/<slug>/backlinks/requests/<domain>/               take the request back
 GET  runs/s/<slug>/backlinks/marketplace/orders/                the brand's orders
 POST runs/s/<slug>/backlinks/marketplace/orders/                place an order, paid in credits
 POST runs/s/<slug>/backlinks/marketplace/orders/<id>/cancel/    cancel before work starts
@@ -17,7 +21,7 @@ from apps.accounts import credits
 from core.auth.identity import resolve_request_email
 from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
-from ..services import marketplace
+from ..services import backlink_requests, cited_sites, marketplace, marketplace_site
 from ._shared import _scoped_run
 
 
@@ -34,18 +38,25 @@ def _bool(params, key: str) -> bool | None:
     return {"1": True, "true": True, "yes": True, "0": False, "false": False, "no": False}.get(raw)
 
 
+def _many(params, key: str) -> tuple[str, ...]:
+    """ "India,Brazil" -> ("India", "Brazil"); bounded, since it comes from the address bar."""
+    return tuple(v.strip() for v in (params.get(key) or "")[:600].split(",") if v.strip())[:30]
+
+
 def _filters(params) -> marketplace.Filters:
     sort = params.get("sort") or "authority"
     return marketplace.Filters(
         q=(params.get("q") or "")[:200],
-        niche=(params.get("niche") or "")[:100],
+        niches=_many(params, "niche"),
+        countries=_many(params, "country"),
+        spam=_many(params, "spam"),
+        cited_only=bool(_bool(params, "cited")),
         link_type=(params.get("link_type") or "")[:20],
         min_authority=_int(params, "min_authority"),
         max_authority=_int(params, "max_authority"),
         min_traffic=_int(params, "min_traffic"),
         max_credits=_int(params, "max_credits"),
         dofollow=_bool(params, "dofollow"),
-        country=(params.get("country") or "")[:8],
         sort=sort if sort in marketplace.SORTS else "authority",
     )
 
@@ -80,6 +91,69 @@ class MarketplaceView(APIView):
             _filters(request.query_params), page=page, page_size=size, ai_cited=_cited_domains(run)
         )
         data["niches"] = marketplace.niches()
+        data["balance"] = credits.balance(marketplace.wallet_email_for(run))
+        return Response(data)
+
+
+class CitedSitesView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug):
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        return Response(cited_sites.summary(run))
+
+
+class BacklinkRequestsView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug):
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        # A request is made in a person's name, so it needs a signed-in caller.
+        email, err = resolve_request_email(request, require_verified=True)
+        if err is not None:
+            return err
+        try:
+            data = backlink_requests.create(run, request.data.get("domain"), requested_by=email)
+        except backlink_requests.RequestError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        return Response(data, status=status.HTTP_201_CREATED)
+
+
+class BacklinkRequestView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def delete(self, request, slug, domain):
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        # A request is made in a person's name, so it needs a signed-in caller.
+        _, err = resolve_request_email(request, require_verified=True)
+        if err is not None:
+            return err
+        try:
+            return Response(backlink_requests.cancel(run, domain))
+        except backlink_requests.RequestError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+
+
+class MarketplaceSiteView(APIView):
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request, slug, domain):
+        run, err = _scoped_run(request, slug)
+        if err is not None:
+            return err
+        data = marketplace_site.site_detail(run, domain, ai_cited=_cited_domains(run))
+        if data is None:
+            return Response({"detail": "This site isn't for sale."}, status=status.HTTP_404_NOT_FOUND)
         data["balance"] = credits.balance(marketplace.wallet_email_for(run))
         return Response(data)
 

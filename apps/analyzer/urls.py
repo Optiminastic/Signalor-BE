@@ -185,7 +185,15 @@ from .views import (
 )
 from .views.cited_urls import CitedPageInspectView, CitedUrlsView
 from .views.keywords import OnboardingKeywordsView, SuggestKeywordsView
-from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
+from .views.marketplace import (
+    BacklinkRequestsView,
+    BacklinkRequestView,
+    CitedSitesView,
+    MarketplaceOrderCancelView,
+    MarketplaceOrdersView,
+    MarketplaceSiteView,
+    MarketplaceView,
+)
 from .views.notifications import NotificationsView
 from .views.onboarding_profile import (
     OnboardingBrandProfileView,
@@ -501,7 +509,19 @@ urlpatterns = [
         name="blog-publish-network",
     ),
     path("runs/s/<str:slug>/backlinks/catalog/", BacklinkCatalogView.as_view(), name="backlink-catalog"),
+    path("runs/s/<str:slug>/backlinks/cited-sites/", CitedSitesView.as_view(), name="backlink-cited-sites"),
+    path("runs/s/<str:slug>/backlinks/requests/", BacklinkRequestsView.as_view(), name="backlink-requests"),
+    path(
+        "runs/s/<str:slug>/backlinks/requests/<str:domain>/",
+        BacklinkRequestView.as_view(),
+        name="backlink-request",
+    ),
     path("runs/s/<str:slug>/backlinks/marketplace/", MarketplaceView.as_view(), name="backlink-marketplace"),
+    path(
+        "runs/s/<str:slug>/backlinks/marketplace/sites/<str:domain>/",
+        MarketplaceSiteView.as_view(),
+        name="backlink-marketplace-site",
+    ),
     path(
         "runs/s/<str:slug>/backlinks/marketplace/orders/",
         MarketplaceOrdersView.as_view(),

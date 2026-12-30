@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views.auth import GoogleLoginView, LoginView, MeView
+from .views.backlink_requests import BacklinkRequestListView, BacklinkRequestStatusView
 from .views.business import (
     AIUsageAccountView,
     AIUsageView,
@@ -98,6 +99,12 @@ urlpatterns = [
     path("brands/", BrandListView.as_view(), name="brands"),
     path("leads/", LeadListView.as_view(), name="leads"),
     path("leads/<str:kind>/<int:lead_id>/status/", LeadStatusView.as_view(), name="lead-status"),
+    path("backlink-requests/", BacklinkRequestListView.as_view(), name="backlink-requests"),
+    path(
+        "backlink-requests/<int:pk>/status/",
+        BacklinkRequestStatusView.as_view(),
+        name="backlink-request-status",
+    ),
     path("audit-log/", AuditLogView.as_view(), name="audit-log"),
     path("costs/", CostsView.as_view(), name="costs"),
     path("revenue/", RevenueView.as_view(), name="revenue"),

@@ -66,6 +66,12 @@ class CitationGap:
     offer: dict | None = None
     # What kind of site it is (one of the 13 domain categories); None while it is being labelled.
     category: str | None = None
+    # The AI engines that cited it, and whether it is a tracked competitor's own site.
+    engines: list[str] = field(default_factory=list)
+    is_competitor: bool = False
+    # The brand's request for a backlink here ("new", "working", "declined"), and whether it can ask.
+    request: str | None = None
+    can_request: bool = False
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -80,6 +86,7 @@ class CitationGap:
 # without enumerating every one.
 _ACADEMIC_SUFFIXES = (
     "sciencedirect.com",
+    "doi.org",
     "springer.com",
     "researchgate.net",
     "academia.edu",
@@ -194,6 +201,8 @@ def _scan(run) -> tuple[list[CitationGap], int]:
     )
     rivals = _rival_aliases(run)
     named_by_domain: dict[str, set[str]] = {}
+    engines_by_domain: dict[str, set[str]] = {}
+    competitor_domains: set[str] = set()
     prompt_text: dict[int, str] = {}
 
     for track in tracks:
@@ -216,6 +225,9 @@ def _scan(run) -> tuple[list[CitationGap], int]:
                 named_by_domain.setdefault(domain, set()).update(named)
                 citations_by_domain[domain] = citations_by_domain.get(domain, 0) + 1
                 example_url.setdefault(domain, citation.url or "")
+                engines_by_domain.setdefault(domain, set()).add(result.engine)
+                if citation.is_competitor:
+                    competitor_domains.add(domain)
 
     gaps = [
         CitationGap(
@@ -225,6 +237,8 @@ def _scan(run) -> tuple[list[CitationGap], int]:
             example_prompts=[prompt_text.get(t, "") for t in sorted(track_ids)][:3],
             example_url=example_url.get(domain, ""),
             competitors_named=sorted(named_by_domain.get(domain, set()), key=str.lower),
+            engines=sorted(engines_by_domain.get(domain, set())),
+            is_competitor=domain in competitor_domains,
         )
         for domain, track_ids in prompts_by_domain.items()
         if len(track_ids) >= MIN_PROMPTS
@@ -301,6 +315,18 @@ def _attach_categories(run, gaps: list) -> int:
     return pending
 
 
+def _attach_requests(org, gaps: list) -> dict:
+    """Backlink requests on each gap, and what is left this month. Never raises."""
+    from . import backlink_requests
+
+    try:
+        backlink_requests.attach(org, gaps)
+        return backlink_requests.allowance(org)
+    except Exception:
+        logger.exception("citation_gaps: backlink requests unavailable")
+        return {"limit": backlink_requests.MONTHLY_LIMIT, "used": 0}
+
+
 def report_for_run(run, *, verify: bool = True) -> dict:
     """Ranked citation-gap outreach list for a run. Never raises.
 
@@ -330,9 +356,11 @@ def report_for_run(run, *, verify: bool = True) -> dict:
     _verify_all(brand, pending)
     _attach_offers(gaps)
     pending_categories = _attach_categories(run, gaps)
+    requests = _attach_requests(org, gaps)
 
     return {
         "targets": [g.as_dict() for g in gaps],
+        "requests": requests,
         "summary": {
             "total": len(gaps),
             "prompts_lost": lost,

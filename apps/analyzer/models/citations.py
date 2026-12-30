@@ -40,6 +40,38 @@ class CitationOutreach(models.Model):
         return f"{self.domain} ({self.status})"
 
 
+class BacklinkRequest(models.Model):
+    """A customer asking us to get them onto a cited site we don't sell yet.
+
+    Free: nothing is charged here. When staff can get the site they list it in the
+    marketplace, and the customer orders it there at the shown price. So there is no
+    "available" status: whether the site is for sale is read from the catalogue.
+    """
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        WORKING = "working", "Working on it"
+        DECLINED = "declined", "Not possible"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="backlink_requests"
+    )
+    domain = models.CharField(max_length=255, db_index=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    requested_by = models.EmailField(blank=True, default="")
+    # How many of the brand's prompts the site was cited for when it was requested.
+    prompts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("organization", "domain")]
+        indexes = [models.Index(fields=["status", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.domain} ({self.status})"
+
+
 class DomainCategory(models.Model):
     """What kind of site a domain is (Domain analysis on the Overview).
 
