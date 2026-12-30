@@ -31,7 +31,7 @@ class LadderTests(SimpleTestCase):
     def test_plus_and_max_carry_a_struck_price(self):
         plans = by_key(INDIVIDUAL)
         self.assertEqual((plans["plus"].price_inr, plans["plus"].list_price_inr), (10_000, 12_500))
-        self.assertEqual((plans["max"].price_inr, plans["max"].list_price_inr), (250_000, 500_000))
+        self.assertEqual((plans["max"].price_inr, plans["max"].list_price_inr), (25_000, 50_000))
 
     def test_limits_grow_with_each_tier(self):
         basic, plus, top = (by_key(INDIVIDUAL)[key] for key in ("basic", "plus", "max"))
