@@ -5,7 +5,7 @@ DataForSEO is never called: the client functions are patched. What matters:
 1. **Filters are whitelisted.** Only known keys reach DataForSEO, with checked values;
    a bad value is a 400 and costs nothing.
 2. **Only the brand and its tracked competitors can be explored or compared.**
-3. **Each distinct query is cached for a day**, so paging back or reopening is free.
+3. **Each distinct query is cached for a month**, so paging back or reopening is free.
 4. **A verified stranger gets 404.**
 """
 
