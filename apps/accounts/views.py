@@ -516,6 +516,10 @@ class CancelSubscriptionView(APIView):
         )
 
 
+# Account types that need a company address, so personal mail (Gmail and the like) is refused.
+WORK_EMAIL_ACCOUNT_TYPES = frozenset({"brand", "agency"})
+
+
 class AccountTypeView(APIView):
     """GET/POST /api/account/type/ — read or set an email's account type.
 
@@ -569,23 +573,20 @@ class AccountTypeView(APIView):
         if account_type not in AccountProfile.AccountType.values:
             return Response({"error": "Invalid account_type."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Agency accounts require a work email. Personal/free providers are
+        # Brand and agency accounts require a work email. Personal/free providers are
         # rejected here as defense-in-depth — the client enforces the same rule
         # on both the typed-email and Google paths, but never trust the client.
         # Internal (@optiminastic) emails are exempt for testing.
-        if (
-            account_type == AccountProfile.AccountType.AGENCY
-            and not is_internal_email(email)
-            and is_free_email(email)
-        ):
+        if account_type in WORK_EMAIL_ACCOUNT_TYPES and not is_internal_email(email) and is_free_email(email):
+            label = AccountProfile.AccountType(account_type).label
             return Response(
-                {"error": "Agency accounts require a work email."},
+                {"error": f"{label} accounts require a work email."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Optional agency name + role, captured on the dedicated agency sign-up
-        # step. Trimmed and length-capped; only stored for agency accounts
-        # (ignored for individuals, who have no agency name/role).
+        # Optional company name + role, captured on the details step of a brand or
+        # agency sign-up. Trimmed and length-capped; only stored for those accounts
+        # (ignored for individuals, who have no company name/role).
         agency_name = (request.data.get("agency_name") or "").strip()[:255]
         role = (request.data.get("role") or "").strip()[:100]
 
@@ -600,7 +601,7 @@ class AccountTypeView(APIView):
         if profile.account_type != account_type:
             profile.account_type = account_type
             update_fields.append("account_type")
-        if account_type == AccountProfile.AccountType.AGENCY:
+        if account_type in WORK_EMAIL_ACCOUNT_TYPES:
             if agency_name and profile.agency_name != agency_name:
                 profile.agency_name = agency_name
                 update_fields.append("agency_name")

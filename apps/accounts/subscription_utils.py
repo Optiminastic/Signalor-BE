@@ -350,6 +350,11 @@ def get_account_type(email: str | None) -> str:
     return row.account_type if row else "individual"
 
 
+# One brand per account, on the individual plan ladder: what the free analysis is for.
+# Agencies manage many brands and are treated separately.
+SELF_SERVE_ACCOUNT_TYPES = frozenset({"individual", "brand"})
+
+
 def is_agency(email: str | None) -> bool:
     return get_account_type(email) == "agency"
 

@@ -8,7 +8,7 @@ may an unpaid account start one more analysis, and how many pages beyond the hom
 from __future__ import annotations
 
 from apps.accounts import result_access
-from apps.accounts.subscription_utils import get_account_type
+from apps.accounts.subscription_utils import SELF_SERVE_ACCOUNT_TYPES, get_account_type
 
 from .models import AnalysisRun
 
@@ -29,7 +29,7 @@ def free_analysis_block(email: str | None, url: str = "") -> str | None:
     normalized = (email or "").strip().lower()
     if not normalized:
         return FREE_USED_MESSAGE
-    if get_account_type(normalized) != "individual":
+    if get_account_type(normalized) not in SELF_SERVE_ACCOUNT_TYPES:
         return AGENCY_MESSAGE
     used = (
         AnalysisRun.objects.filter(email__iexact=normalized).exclude(status=AnalysisRun.Status.FAILED).count()

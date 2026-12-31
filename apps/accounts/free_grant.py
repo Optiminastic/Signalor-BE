@@ -18,7 +18,12 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from .models import Subscription
-from .subscription_utils import get_account_type, is_internal_email, is_subscription_enforcement_enabled
+from .subscription_utils import (
+    SELF_SERVE_ACCOUNT_TYPES,
+    get_account_type,
+    is_internal_email,
+    is_subscription_enforcement_enabled,
+)
 
 GRANT_DAYS = 90
 # New accounts no longer get the 90 days: they run one free analysis instead (apps.analyzer.free_analysis).
@@ -46,7 +51,7 @@ def is_free_grant_eligible(email: str) -> bool:
         or not is_subscription_enforcement_enabled()
     ):
         return False
-    if get_account_type(email) != "individual":
+    if get_account_type(email) not in SELF_SERVE_ACCOUNT_TYPES:
         return False
     return not Subscription.objects.filter(email=email).exists()
 
