@@ -190,3 +190,24 @@ class BrandKeyword(models.Model):
 
     def __str__(self):
         return f"BrandKeyword<{self.organization_id}:{self.keyword}>"
+
+
+class KeywordRank(models.Model):
+    """One Google check of a tracked keyword: where the brand's domain ranked that day.
+
+    `position` is null when the brand was not in the results read. History is kept so the
+    dashboard can show the change since the last check.
+    """
+
+    keyword = models.ForeignKey(BrandKeyword, on_delete=models.CASCADE, related_name="ranks")
+    position = models.PositiveSmallIntegerField(null=True, blank=True)
+    url = models.CharField(max_length=2048, blank=True, default="")
+    title = models.CharField(max_length=300, blank=True, default="")
+    checked_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-checked_at", "-id"]
+        indexes = [models.Index(fields=["keyword", "-checked_at"], name="keyword_rank_latest_idx")]
+
+    def __str__(self):
+        return f"KeywordRank<{self.keyword_id}:{self.position}>"
