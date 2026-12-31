@@ -107,7 +107,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "STARTER", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "STARTER", 8),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "STARTER", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "STARTER", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "1 brand / domain",
@@ -134,7 +134,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "AGENCY", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "AGENCY", 8),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "AGENCY", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "AGENCY", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "Multiple client brands",
@@ -159,7 +159,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "PRO", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "PRO", 20),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "PRO", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "PRO", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "1 brand / domain",
@@ -309,7 +309,8 @@ class AccountProfile(models.Model):
     """
 
     class AccountType(models.TextChoices):
-        INDIVIDUAL = "individual", "Individual / Brand"
+        INDIVIDUAL = "individual", "Individual"
+        BRAND = "brand", "Brand"
         AGENCY = "agency", "Agency"
 
     email = models.EmailField(unique=True, db_index=True)
@@ -318,7 +319,8 @@ class AccountProfile(models.Model):
         choices=AccountType.choices,
         default=AccountType.INDIVIDUAL,
     )
-    # The agency's own name, captured on the dedicated agency sign-up step.
+    # The agency's (or, for a brand account, the company's) own name, captured on the
+    # details step of sign-up.
     # Distinct from the brand/project name entered during onboarding. Blank for
     # individuals (and agencies created before this field existed).
     agency_name = models.CharField(max_length=255, blank=True, default="")

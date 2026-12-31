@@ -11,6 +11,6 @@ Usage:
     ver = current_version("brand_prompts")  # -> "v1"
 """
 
-from .registry import current_version, list_prompts, render
+from .registry import current_version, current_year, list_prompts, render
 
-__all__ = ["render", "current_version", "list_prompts"]
+__all__ = ["render", "current_version", "current_year", "list_prompts"]

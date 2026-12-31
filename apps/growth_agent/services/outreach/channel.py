@@ -83,8 +83,10 @@ def linkedin_lead(organization, domain: str) -> dict:
 
 class OutreachEmailChannel:
     def readiness(self, program: GrowthProgram) -> str:
-        """Drafting needs no mailbox: the owner can review pitches before connecting Gmail."""
-        return ""
+        """Drafting needs no mailbox: the owner can review pitches before connecting Gmail.
+        With the month's drafts used up the task waits, and is written when the allowance renews."""
+        current = allowance(program.organization)
+        return limit_message(current) if current.exhausted else ""
 
     def send_blocker(self, program: GrowthProgram) -> str:
         """Sending does: an approved email waits until Gmail is connected."""

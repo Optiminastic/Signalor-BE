@@ -5,8 +5,8 @@ the suggested Reddit and Quora replies. It is a plan limit
 (``max_outreach_drafts_per_month``), counted over the trailing 30 days like the other
 count quotas, so unused drafts never roll over.
 
-0 means uncapped, and it is 0 for every plan until a plan sets it (for example
-``OUTREACH_DRAFTS_MONTHLY_STARTER=5``), so adding this changes nothing by itself.
+Every plan on sale allows 5 (change one with ``OUTREACH_DRAFTS_MONTHLY_<PLAN>``). 0 means
+uncapped: internal accounts and the retired "business" plan.
 """
 
 from __future__ import annotations

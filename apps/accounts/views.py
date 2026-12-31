@@ -516,6 +516,10 @@ class CancelSubscriptionView(APIView):
         )
 
 
+# Account types that need a company address, so personal mail (Gmail and the like) is refused.
+WORK_EMAIL_ACCOUNT_TYPES = frozenset({"brand", "agency"})
+
+
 class AccountTypeView(APIView):
     """GET/POST /api/account/type/ — read or set an email's account type.
 
@@ -569,23 +573,20 @@ class AccountTypeView(APIView):
         if account_type not in AccountProfile.AccountType.values:
             return Response({"error": "Invalid account_type."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Agency accounts require a work email. Personal/free providers are
+        # Brand and agency accounts require a work email. Personal/free providers are
         # rejected here as defense-in-depth — the client enforces the same rule
         # on both the typed-email and Google paths, but never trust the client.
         # Internal (@optiminastic) emails are exempt for testing.
-        if (
-            account_type == AccountProfile.AccountType.AGENCY
-            and not is_internal_email(email)
-            and is_free_email(email)
-        ):
+        if account_type in WORK_EMAIL_ACCOUNT_TYPES and not is_internal_email(email) and is_free_email(email):
+            label = AccountProfile.AccountType(account_type).label
             return Response(
-                {"error": "Agency accounts require a work email."},
+                {"error": f"{label} accounts require a work email."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Optional agency name + role, captured on the dedicated agency sign-up
-        # step. Trimmed and length-capped; only stored for agency accounts
-        # (ignored for individuals, who have no agency name/role).
+        # Optional company name + role, captured on the details step of a brand or
+        # agency sign-up. Trimmed and length-capped; only stored for those accounts
+        # (ignored for individuals, who have no company name/role).
         agency_name = (request.data.get("agency_name") or "").strip()[:255]
         role = (request.data.get("role") or "").strip()[:100]
 
@@ -600,7 +601,7 @@ class AccountTypeView(APIView):
         if profile.account_type != account_type:
             profile.account_type = account_type
             update_fields.append("account_type")
-        if account_type == AccountProfile.AccountType.AGENCY:
+        if account_type in WORK_EMAIL_ACCOUNT_TYPES:
             if agency_name and profile.agency_name != agency_name:
                 profile.agency_name = agency_name
                 update_fields.append("agency_name")
@@ -1408,7 +1409,7 @@ class VerifyCheckoutView(APIView):
 
         sub = Subscription.objects.filter(email=email).first()
         if sub and sub.is_active:
-            return Response({"is_active": True, "status": sub.status})
+            return Response(_active_response(sub, subscription_id))
 
         if not subscription_id:
             # Nothing to reconcile against — report current state; the client
@@ -1459,7 +1460,60 @@ class VerifyCheckoutView(APIView):
             return Response({"is_active": False, "status": sub.status if sub else "none"})
 
         sub = Subscription.objects.filter(email=email).first()
-        return Response({"is_active": bool(sub and sub.is_active), "status": sub.status if sub else "none"})
+        if sub and sub.is_active:
+            return Response(_active_response(sub, subscription_id, remote))
+        return Response({"is_active": False, "status": sub.status if sub else "none"})
+
+
+# A payment recorded this recently is the one the customer just made at checkout.
+_PURCHASE_RECENT = timedelta(days=1)
+
+
+def _paid_amount(email: str, remote=None) -> tuple[float | None, str | None]:
+    """What the checkout just charged, as (amount, ISO currency), or (None, None).
+
+    Prefers the payment the webhook recorded (the real total, with quantity,
+    tax and discounts); falls back to Dodo's recurring amount (minor units)
+    when verify-checkout activated the subscription before the webhook landed.
+    """
+    since = timezone.now() - _PURCHASE_RECENT
+    record = (
+        InvoiceRecord.objects.filter(email=email, created_at__gte=since, amount__isnull=False)
+        .order_by("-created_at")
+        .first()
+    )
+    if record and record.amount > 0:
+        return float(record.amount), record.currency.upper()
+    if remote is None:
+        return None, None
+    minor = getattr(remote, "recurring_pre_tax_amount", None)
+    currency = str(getattr(remote, "currency", "") or "").upper()
+    if isinstance(minor, int) and minor > 0 and currency:
+        return minor / 100.0, currency
+    return None, None
+
+
+def _active_response(sub: Subscription, subscription_id: str, remote=None) -> dict:
+    """Body for an active subscription, plus what the Ads "Purchase" conversion needs.
+
+    ``purchase`` is only returned to a caller who already holds this
+    subscription's id (Dodo puts it in the return URL), so this AllowAny
+    endpoint never reveals someone's plan or payment from an email alone.
+    A trial has not paid anything yet, so it is marked and carries no amount.
+    """
+    body = {"is_active": True, "status": sub.status}
+    if not subscription_id or subscription_id != sub.payment_subscription_id:
+        return body
+    trial = sub.status == Subscription.Status.TRIALING
+    value, currency = (None, None) if trial else _paid_amount(sub.email, remote)
+    body["purchase"] = {
+        "transaction_id": subscription_id,
+        "plan": sub.plan,
+        "trial": trial,
+        "value": value,
+        "currency": currency,
+    }
+    return body
 
 
 class UsageView(APIView):

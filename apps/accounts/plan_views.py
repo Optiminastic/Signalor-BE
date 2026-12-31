@@ -14,9 +14,12 @@ from .work_email import is_work_email
 
 
 def account_kind(email: str) -> str:
-    """Agency from the server's own profile row, otherwise brand for a work email, else individual."""
-    if get_account_type(email) == AccountProfile.AccountType.AGENCY:
+    """Agency or brand from the server's own profile row, otherwise brand for a work email, else individual."""
+    account_type = get_account_type(email)
+    if account_type == AccountProfile.AccountType.AGENCY:
         return plan_catalogue.AGENCY
+    if account_type == AccountProfile.AccountType.BRAND:
+        return plan_catalogue.BRAND
     return plan_catalogue.BRAND if is_work_email(email) else plan_catalogue.INDIVIDUAL
 
 

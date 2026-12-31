@@ -609,7 +609,7 @@ def generate_brand_prompts(
         country=country,
     )
 
-    from apps.analyzer.prompts import render
+    from apps.analyzer.prompts import current_year, render
 
     prompt = render(
         "brand_prompts",
@@ -653,7 +653,7 @@ def generate_brand_prompts(
     return [
         f"What are the best {niche} available today?",
         f"Compare the top {niche} platforms for businesses",
-        f"Which {niche} do experts recommend in 2026?",
+        f"Which {niche} do experts recommend in {current_year()}?",
         f"How do I choose the right {niche} provider?",
         f"What should I look for in a {niche} platform?",
     ]

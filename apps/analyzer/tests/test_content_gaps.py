@@ -41,16 +41,29 @@ class GapFixture(TestCase):
 
 
 class UncoveredTests(GapFixture):
-    def test_only_answered_never_named_live_prompts_are_uncovered(self):
-        gap = self.track("boutique hotels near BKC", mentioned=[False, False])
-        self.track("hotels in Bandra", mentioned=[False, True])  # named once: covered
+    def test_prompts_the_brand_is_left_out_of_come_worst_covered_first(self):
+        never = self.track("boutique hotels near BKC", mentioned=[False, False])
+        partly = self.track("hotels in Bandra", mentioned=[False, True, True])  # named 2 of 3
+        self.track("always named", mentioned=[True, True])  # covered everywhere
         self.track("not checked yet")  # no answers: unknown, not a gap
         self.track("old answers only", mentioned=[False], days_ago=60)  # stale
         self.track("removed prompt", mentioned=[False], deleted=True)
-        self.assertEqual(
-            content_gaps.uncovered_prompts(self.run),
-            [{"id": gap.id, "text": gap.prompt_text, "volume": gap.search_volume}],
-        )
+        self.assertEqual([p["id"] for p in content_gaps.uncovered_prompts(self.run)], [never.id, partly.id])
+
+    def test_a_brand_named_everywhere_still_gets_its_tracked_prompts(self):
+        a = self.track("best brokers in India", mentioned=[True, True])
+        b = self.track("zero brokerage apps")
+        result = [
+            {"topic": "Brokers", "prompts": [{"id": a.id, "text": a.prompt_text, "volume": a.search_volume}]},
+            {
+                "topic": "Other questions",
+                "prompts": [{"id": b.id, "text": b.prompt_text, "volume": b.search_volume}],
+            },
+        ]
+        with mock.patch(f"{GAPS}.group_into_topics", return_value=result) as group:
+            gaps = content_gaps.refresh_gaps(self.run)
+        self.assertEqual({p["id"] for p in group.call_args.args[0]}, {a.id, b.id})
+        self.assertEqual([g.topic for g in gaps], ["Brokers", "Other questions"])
 
 
 class GroupingTests(GapFixture):
