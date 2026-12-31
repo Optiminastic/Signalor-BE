@@ -54,6 +54,24 @@ class NextRunAfterTests(TestCase):
         )
         self.assertEqual(nxt, _utc(2026, 8, 5, 3, 0))
 
+    def test_every_four_weeks_is_28_days(self):
+        nxt = next_run_after(
+            _utc(2026, 7, 6, 3, 0), ScheduledAnalysis.Frequency.FOUR_WEEKS, _utc(2026, 7, 6, 3, 5)
+        )
+        self.assertEqual(nxt, _utc(2026, 8, 3, 3, 0))
+
+    def test_quarterly_is_90_days(self):
+        nxt = next_run_after(
+            _utc(2026, 7, 6, 3, 0), ScheduledAnalysis.Frequency.QUARTERLY, _utc(2026, 7, 6, 3, 5)
+        )
+        self.assertEqual(nxt, _utc(2026, 10, 4, 3, 0))
+
+    def test_every_choice_has_an_interval(self):
+        from apps.analyzer.scheduled_runs import FREQUENCY_INTERVAL
+
+        repeating = set(ScheduledAnalysis.Frequency.values) - {ScheduledAnalysis.Frequency.ONCE}
+        self.assertEqual(set(FREQUENCY_INTERVAL), repeating)
+
 
 class ClaimTests(TestCase):
     def setUp(self):

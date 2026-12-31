@@ -30,7 +30,9 @@ logger = logging.getLogger("apps")
 
 FREQUENCY_INTERVAL = {
     ScheduledAnalysis.Frequency.WEEKLY: timedelta(days=7),
+    ScheduledAnalysis.Frequency.FOUR_WEEKS: timedelta(days=28),
     ScheduledAnalysis.Frequency.MONTHLY: timedelta(days=30),
+    ScheduledAnalysis.Frequency.QUARTERLY: timedelta(days=90),
 }
 
 

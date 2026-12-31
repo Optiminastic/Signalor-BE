@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.analyzer.enrollment import enroll_organization, initial_next_run_at
 from apps.analyzer.models import ScheduledAnalysis
@@ -64,6 +65,29 @@ class ScheduleAuthorizationTests(TestCase):
 
     def test_missing_params_rejected(self):
         self.assertEqual(self.client.get(self.url, {"email": OWNER}).status_code, 400)
+
+    def _post(self, frequency):
+        return self.client.post(
+            self.url,
+            {"email": OWNER, "org_id": self.org.id, "url": "https://acme.example", "frequency": frequency},
+            content_type="application/json",
+        )
+
+    def test_owner_can_choose_every_report_cadence(self):
+        for frequency, days in (("weekly", 7), ("four_weeks", 28), ("quarterly", 90)):
+            with self.subTest(frequency=frequency):
+                before = timezone.now()
+                res = self._post(frequency)
+                self.assertEqual(res.status_code, 200)
+                schedule = ScheduledAnalysis.objects.get(organization=self.org)
+                self.assertEqual(schedule.frequency, frequency)
+                gap = schedule.next_run_at - before
+                self.assertAlmostEqual(gap.total_seconds(), days * 86400, delta=60)
+
+    def test_unknown_cadence_is_rejected_and_nothing_changes(self):
+        res = self._post("every_day")
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(ScheduledAnalysis.objects.get(organization=self.org).frequency, "weekly")
 
 
 class AutoEnrollmentTests(TestCase):
