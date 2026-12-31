@@ -638,6 +638,12 @@ LIGHTHOUSE_PAGES = 6  # must match scanner.maxRoutes in unlighthouse.config.js
 RUNNING_CAP = 0.95  # a running engine never shows as finished
 
 
+def _lighthouse_done(folder: Path) -> int | None:
+    """Pages Lighthouse has finished; None before it writes anything."""
+    reports = folder / "unlighthouse" / "reports"
+    return sum(1 for _ in reports.rglob("lighthouse.html")) if reports.exists() else None
+
+
 def _measured_fraction(name: str, part: dict, folder: Path, opts: dict) -> float | None:
     """Real progress, for engines that expose a count; None when there is nothing to count."""
     prog = part.get("progress") or {}
@@ -646,10 +652,8 @@ def _measured_fraction(name: str, part: dict, folder: Path, opts: dict) -> float
     if name == "prompts" and prog.get("total"):
         return (prog.get("done") or 0) / prog["total"]
     if name == "lighthouse":
-        reports = folder / "unlighthouse" / "reports"
-        return (
-            sum(1 for _ in reports.rglob("lighthouse.html")) / LIGHTHOUSE_PAGES if reports.exists() else None
-        )
+        done = _lighthouse_done(folder)
+        return None if done is None else done / LIGHTHOUSE_PAGES
     return None
 
 
@@ -662,6 +666,27 @@ def fraction(name: str, part: dict, folder: Path, opts: dict) -> float:
     by_time = (time.time() - part["started_at"]) / EXPECTED_SEC[name]
     measured = _measured_fraction(name, part, folder, opts)
     return min(RUNNING_CAP, by_time if measured is None else measured)
+
+
+def live(job: dict, folder: Path) -> dict[str, dict]:
+    """Each engine's own progress, for the analysing screen.
+
+    `done` and `total` only when they are really counted: an engine that reports nothing
+    has a time-based `fraction` and no counts.
+    """
+    out = {}
+    for name in job["engines"]:
+        part = job[name]
+        entry = {"fraction": round(fraction(name, part, folder, job["options"]), 2)}
+        counted = part.get("progress") or {}
+        if name == "librecrawl" and counted.get("urls") is not None:
+            entry["done"] = counted["urls"]
+        elif name == "prompts" and counted.get("total"):
+            entry.update(done=counted.get("done") or 0, total=counted["total"])
+        elif name == "lighthouse":
+            entry["done"] = _lighthouse_done(folder)
+        out[name] = entry
+    return out
 
 
 def overall_percent(job: dict, folder: Path) -> int:
