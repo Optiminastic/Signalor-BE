@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("admin_console", "0011_merge_vendor_requests"),
+        ("admin_console", "0012_audit_account_deleted"),
     ]
 
     operations = [
@@ -36,6 +36,7 @@ class Migration(migrations.Migration):
                     ("backlink_request_status_changed", "Changed a backlink request's status"),
                     ("credits_adjusted", "Adjusted an account's credits"),
                     ("phone_revealed", "Revealed a customer's phone number"),
+                    ("account_deleted", "Deleted a customer account"),
                 ],
                 db_index=True,
                 max_length=32,
