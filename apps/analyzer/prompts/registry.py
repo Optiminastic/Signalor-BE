@@ -9,6 +9,7 @@ off because prompts are plain text, not HTML.
 from __future__ import annotations
 
 import functools
+from datetime import UTC, datetime
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -36,6 +37,11 @@ def _env() -> Environment:
     return env
 
 
+def current_year() -> int:
+    """The year in UTC. Models do not know it, so prompts that mention a year must be told."""
+    return datetime.now(UTC).year
+
+
 def current_version(name: str) -> str:
     """The pinned current version for ``name`` (e.g. ``"v1"``). Raises on unknown name."""
     try:
@@ -52,6 +58,7 @@ def render(name: str, *, version: str | None = None, **context) -> str:
     caller did not pass.
     """
     ver = version or current_version(name)
+    context.setdefault("CURRENT_YEAR", current_year())
     template = _env().get_template(f"{name}/{ver}.j2")
     return template.render(**context).strip()
 
