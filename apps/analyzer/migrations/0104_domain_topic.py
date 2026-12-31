@@ -6,7 +6,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('analyzer', '0102_backlink_request'),
+        ('analyzer', '0103_backlink_request'),
     ]
 
     operations = [

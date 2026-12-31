@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("analyzer", "0101_competitor_audit"),
+        ("analyzer", "0102_schedule_report_cadences"),
         ("organizations", "0011_brandkeyword"),
     ]
 
