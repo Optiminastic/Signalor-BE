@@ -40,7 +40,7 @@ MAX_WORDS = 90  # Reddit hard cap; the target is 40 to 70
 MAX_TOKENS = 400
 BRAND_FACTS_CHARS = 2500
 # Better prose than the cheap tier; drafts are owner-triggered and capped per day.
-TIER = "medium"
+TIER = "strong"  # few drafts a month, and each one is posted under a real name
 _URL = re.compile(r"https?://[^\s)\]>]+", re.I)
 
 

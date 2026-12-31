@@ -46,6 +46,10 @@ class AdminAuditLog(models.Model):
         INVITE_ACCEPTED = "invite_accepted", "Accepted a console invite"
         ACCESS_REMOVED = "access_removed", "Removed console access"
         LEAD_STATUS_CHANGED = "lead_status_changed", "Changed a lead's status"
+        BACKLINK_REQUEST_STATUS_CHANGED = (
+            "backlink_request_status_changed",
+            "Changed a backlink request's status",
+        )
         CREDITS_ADJUSTED = "credits_adjusted", "Adjusted an account's credits"
         PHONE_REVEALED = "phone_revealed", "Revealed a customer's phone number"
         ACCOUNT_DELETED = "account_deleted", "Deleted a customer account"

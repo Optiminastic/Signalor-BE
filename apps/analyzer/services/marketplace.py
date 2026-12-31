@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from urllib.parse import urlparse
 
 from django.db import transaction
@@ -26,6 +26,7 @@ MAX_PAGE_SIZE = 50
 SORTS = {"authority", "traffic", "price_low", "price_high", "domain"}
 CLOSED_WITHOUT_DELIVERY = {"rejected", "cancelled", "refunded"}
 CANCELLABLE = {"queued"}
+LINK_RELS = {"follow": "Follow", "nofollow": "NoFollow", "sponsored": "Sponsored", "ugc": "UGC"}
 _WORD = re.compile(r"[a-z]{3,}")
 
 
@@ -36,14 +37,17 @@ class OrderError(Exception):
 @dataclass(frozen=True)
 class Filters:
     q: str = ""
-    niche: str = ""
+    # Several values in one group mean "any of these"; groups are combined with "and".
+    niches: tuple[str, ...] = ()
+    countries: tuple[str, ...] = ()
+    spam: tuple[str, ...] = ()
+    cited_only: bool = False
     link_type: str = ""
     min_authority: int | None = None
     max_authority: int | None = None
     min_traffic: int | None = None
     max_credits: int | None = None
     dofollow: bool | None = None
-    country: str = ""
     sort: str = "authority"
 
 
@@ -80,8 +84,6 @@ def _priced_products(filters: Filters | None = None):
         qs = qs.filter(monthly_traffic__gte=filters.min_traffic)
     if filters.dofollow is not None:
         qs = qs.filter(do_follow=filters.dofollow)
-    if filters.country:
-        qs = qs.filter(country__iexact=filters.country)
     return qs
 
 
@@ -105,22 +107,31 @@ def _cheapest_per_domain(products) -> dict[str, tuple[object, int]]:
     return best
 
 
-def _has_niche(product, niche: str) -> bool:
-    wanted = niche.strip().lower()
-    return any(str(tag).strip().lower() == wanted for tag in (product.niche_tags or []))
+def link_rel(product) -> str:
+    """The link's real tag; listings saved before tags existed only know follow or nofollow."""
+    rel = (product.extras or {}).get("link_rel")
+    return rel if rel in LINK_RELS else ("follow" if product.do_follow else "nofollow")
+
+
+def _spam_score(product) -> int | None:
+    score = (product.extras or {}).get("spam_score")
+    return score if isinstance(score, int) and not isinstance(score, bool) else None
 
 
 def listing_row(product, price: int, *, ai_cited: bool = False) -> dict:
     return {
         "id": product.id,
         "domain": bare_domain(product.domain),
-        "niches": [str(t) for t in (product.niche_tags or [])][:6],
+        "niches": [str(t) for t in (product.niche_tags or [])][:12],
         "authority": product.domain_authority,
+        "domain_rating": product.domain_rank,
+        "spam_score": _spam_score(product),
         "traffic": product.monthly_traffic,
         "link_type": product.link_type,
         "link_type_label": product.get_link_type_display(),
         "dofollow": product.do_follow,
-        "country": product.country,
+        "link_rel_label": LINK_RELS[link_rel(product)],
+        "country": (product.country or "").upper(),
         "turnaround_days": product.lead_time_days,
         "credits": price,
         "ai_cited": ai_cited,
@@ -140,15 +151,17 @@ def _sort_key(sort: str):
 def browse(
     filters: Filters, *, page: int = 1, page_size: int = PAGE_SIZE, ai_cited: set[str] | None = None
 ) -> dict:
-    """One page of the catalogue, one row per domain."""
+    """One page of the catalogue, one row per domain, with the count behind every filter choice."""
+    from .marketplace_facets import apply_filters, facets
+
     cited = ai_cited or set()
-    best = _cheapest_per_domain(_priced_products(filters).only(*_LISTING_FIELDS))
-    rows = [
+    best = _cheapest_per_domain(_priced_products(replace(filters, link_type="")).only(*_LISTING_FIELDS))
+    everything = [
         listing_row(product, price, ai_cited=domain in cited)
         for domain, (product, price) in best.items()
-        if (not filters.niche or _has_niche(product, filters.niche))
-        and (filters.max_credits is None or price <= filters.max_credits)
+        if filters.max_credits is None or price <= filters.max_credits
     ]
+    rows = apply_filters(everything, filters)
     rows.sort(key=_sort_key(filters.sort))
     size = max(1, min(page_size, MAX_PAGE_SIZE))
     start = (max(1, page) - 1) * size
@@ -157,6 +170,7 @@ def browse(
         "total": len(rows),
         "page": max(1, page),
         "page_size": size,
+        "facets": facets(everything, filters),
     }
 
 
@@ -165,6 +179,7 @@ _LISTING_FIELDS = (
     "domain",
     "niche_tags",
     "domain_authority",
+    "domain_rank",
     "monthly_traffic",
     "link_type",
     "do_follow",
@@ -172,7 +187,13 @@ _LISTING_FIELDS = (
     "lead_time_days",
     "retail_price_cents",
     "currency",
+    "extras",
 )
+
+
+def catalogue() -> dict[str, tuple[object, int]]:
+    """Every site for sale: {domain: (cheapest listing, credits)}."""
+    return _cheapest_per_domain(_priced_products().only(*_LISTING_FIELDS))
 
 
 def niches() -> list[str]:

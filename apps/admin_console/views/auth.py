@@ -103,6 +103,7 @@ class MeView(ConsoleAPIView):
         from django.db.models import Count
 
         from ..models import AdminAlert
+        from ..selectors import backlink_requests
         from ..selectors.leads import new_counts
 
         open_alerts = dict(
@@ -117,5 +118,6 @@ class MeView(ConsoleAPIView):
                 "is_admin": is_admin(request.user),
                 "open_alerts": open_alerts,
                 "new_leads": sum(new_counts().values()),
+                "new_backlink_requests": backlink_requests.new_count(),
             }
         )

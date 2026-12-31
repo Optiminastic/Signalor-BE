@@ -107,7 +107,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "STARTER", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "STARTER", 8),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "STARTER", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "STARTER", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "1 brand / domain",
@@ -134,7 +134,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "AGENCY", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "AGENCY", 8),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "AGENCY", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "AGENCY", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "Multiple client brands",
@@ -159,7 +159,7 @@ PLAN_LIMITS = {
         "max_autofix_regens": _plan_count("AUTOFIX_REGENS", "PRO", 3),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", "PRO", 20),
         # AI outreach pitches + forum-reply drafts per brand, trailing 30 days. 0 = uncapped.
-        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "PRO", 0),
+        "max_outreach_drafts_per_month": _plan_count("OUTREACH_DRAFTS_MONTHLY", "PRO", 5),
         "engines": _ALL_ENGINES,
         "features": [
             "1 brand / domain",

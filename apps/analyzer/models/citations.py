@@ -40,6 +40,38 @@ class CitationOutreach(models.Model):
         return f"{self.domain} ({self.status})"
 
 
+class BacklinkRequest(models.Model):
+    """A customer asking us to get them onto a cited site we don't sell yet.
+
+    Free: nothing is charged here. When staff can get the site they list it in the
+    marketplace, and the customer orders it there at the shown price. So there is no
+    "available" status: whether the site is for sale is read from the catalogue.
+    """
+
+    class Status(models.TextChoices):
+        NEW = "new", "New"
+        WORKING = "working", "Working on it"
+        DECLINED = "declined", "Not possible"
+
+    organization = models.ForeignKey(
+        "organizations.Organization", on_delete=models.CASCADE, related_name="backlink_requests"
+    )
+    domain = models.CharField(max_length=255, db_index=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.NEW)
+    requested_by = models.EmailField(blank=True, default="")
+    # How many of the brand's prompts the site was cited for when it was requested.
+    prompts = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = [("organization", "domain")]
+        indexes = [models.Index(fields=["status", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.domain} ({self.status})"
+
+
 class DomainCategory(models.Model):
     """What kind of site a domain is (Domain analysis on the Overview).
 
@@ -71,3 +103,20 @@ class DomainCategory(models.Model):
     source = models.CharField(max_length=10, choices=Source.choices)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+
+class DomainTopic(models.Model):
+    """What a website is about, as marketplace niches ("Health", "Software").
+
+    Used to suggest a site we sell for a cited one we don't. Shared by every brand, like
+    DomainCategory: public facts only. An empty list means the model saw no clear topic."""
+
+    domain = models.CharField(max_length=255, unique=True)
+    topics = models.JSONField(default=list, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "analyzer_domain_topic"
+
+    def __str__(self) -> str:
+        return f"{self.domain}: {', '.join(self.topics) or 'no clear topic'}"

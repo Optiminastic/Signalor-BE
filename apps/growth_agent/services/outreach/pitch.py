@@ -18,7 +18,7 @@ from ...models import GrowthTask
 from ..execution.brand import brand_card, display_name
 from ..execution.safety import BANNED_PHRASES, SafetyVerdict, fact_check_text
 
-WRITER_TIER = "medium"
+WRITER_TIER = "strong"  # few drafts a month, and each one goes to a real person
 WRITER_MAX_TOKENS = 900
 PURPOSE = "growth-outreach-pitch"
 MIN_WORDS = 50
