@@ -52,6 +52,7 @@ class AdminAuditLog(models.Model):
         )
         CREDITS_ADJUSTED = "credits_adjusted", "Adjusted an account's credits"
         PHONE_REVEALED = "phone_revealed", "Revealed a customer's phone number"
+        ACCOUNT_DELETED = "account_deleted", "Deleted a customer account"
 
     actor_email = models.EmailField(blank=True, default="", db_index=True)
     action = models.CharField(max_length=32, choices=Action.choices, db_index=True)
