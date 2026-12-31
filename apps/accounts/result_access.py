@@ -42,7 +42,9 @@ SECTION_STATES: dict[str, str] = {
 # Rows an unpaid account still sees for real in a blurred list, such as the first 3 actions.
 BLURRED_KEEP_ROWS = 3
 
-MASKED_TEXT = "xxxxxxxx"
+# Plain words, not filler characters: under the blur it reads as ordinary text, and if a row
+# ever shows through the blur it says what it is.
+MASKED_TEXT = "Upgrade to see this"
 
 FEATURE_LOCKED_CODE = "feature_locked"
 
