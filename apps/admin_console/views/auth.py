@@ -10,6 +10,7 @@ from shared.exceptions import AppError
 from ..models import AdminAuditLog
 from ..serializers import GoogleLoginRequestSerializer, LoginRequestSerializer
 from ..services import audit, google_login
+from ..services.team import is_admin
 from ..services.tokens import authenticate_staff, issue_token, mark_signed_in, token_ttl_seconds
 from ..throttling import AdminLoginThrottle
 from .base import ConsoleAPIView
@@ -113,6 +114,7 @@ class MeView(ConsoleAPIView):
             {
                 "username": request.user.get_username(),
                 "email": request.user.email,
+                "is_admin": is_admin(request.user),
                 "open_alerts": open_alerts,
                 "new_leads": sum(new_counts().values()),
             }

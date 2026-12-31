@@ -3,7 +3,7 @@ plus the comparison Overview (the brand against up to four competitors).
 
 Each page is one filtered, sorted, paged DataForSEO query. Filters arrive as plain query
 parameters; ``parse_query`` keeps only known keys with checked values, so the canonical
-query is both the DataForSEO task and the cache key. Answers are cached for a day per
+query is both the DataForSEO task and the cache key. Answers are cached for a month per
 domain and query in ``BacklinkProfileCache`` (see ``backlink_profile._cached``).
 
 The view decides which domains a caller may look at; this module fetches and shapes.
@@ -319,7 +319,7 @@ def shape_rows(section: str, items: list[dict], tokens: set[str]) -> list[dict]:
 
 
 def explore(target: dict, query: Query) -> dict:
-    """One page of one section for ``target`` ({domain, name}), cached for a day."""
+    """One page of one section for ``target`` ({domain, name}), cached for a month."""
     domain = target["domain"]
 
     def fetch() -> dict:

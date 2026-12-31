@@ -1,7 +1,7 @@
 """Backlink strength for every catalog domain, from DataForSEO.
 
 The vendors' own DA/DR are their claims. This fills ``BacklinkSnapshot`` (the
-same 7-day cache the customer Citation Authority panel reads) with DataForSEO's
+same 30-day cache the customer Citation Authority panel reads) with DataForSEO's
 referring domains, total backlinks and rank for each domain the vendors sell,
 so staff can judge a domain on independent numbers.
 
