@@ -174,6 +174,8 @@ class ScheduledAnalysis(models.Model):
         ONCE = "once"
         WEEKLY = "weekly"
         MONTHLY = "monthly"
+        FOUR_WEEKS = "four_weeks"
+        QUARTERLY = "quarterly"
 
     organization = models.ForeignKey(
         "organizations.Organization",

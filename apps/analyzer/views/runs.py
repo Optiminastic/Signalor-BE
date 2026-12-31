@@ -1,7 +1,5 @@
 """The analysis run lifecycle: start, read, list, export, schedule."""
 
-from datetime import timedelta
-
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework import status
@@ -809,9 +807,12 @@ class ScheduledAnalysisView(APIView):
         if not org_id or not url:
             return Response({"error": "org_id and url required."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if frequency not in ("once", "weekly", "monthly"):
+        from ..models import ScheduledAnalysis
+
+        if frequency not in ScheduledAnalysis.Frequency.values:
             return Response(
-                {"error": "frequency must be once/weekly/monthly."}, status=status.HTTP_400_BAD_REQUEST
+                {"error": f"frequency must be one of {', '.join(ScheduledAnalysis.Frequency.values)}."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
         # Enrolling a brand in recurring analysis spends the owner's quota and
@@ -845,10 +846,9 @@ class ScheduledAnalysisView(APIView):
                 return Response(
                     {"error": "run_at is required when frequency=once."}, status=status.HTTP_400_BAD_REQUEST
                 )
-            delta = timedelta(days=7) if frequency == "weekly" else timedelta(days=30)
-            next_run_at = timezone.now() + delta
+            from ..scheduled_runs import FREQUENCY_INTERVAL
 
-        from ..models import ScheduledAnalysis
+            next_run_at = timezone.now() + FREQUENCY_INTERVAL[frequency]
 
         schedule, created = ScheduledAnalysis.objects.update_or_create(
             organization=org,
