@@ -13,6 +13,8 @@ from core.permissions.throttling import ExpensiveThrottle
 
 from ..onboarding_security import verify_token as _verify_onboarding_token
 from ..pipeline.brand_keywords import normalize_keywords
+from ..services import keyword_ranks
+from ._shared import _scoped_run
 from .onboarding_profile import _writable_org
 from .prompts import _approved_profile_context, site_snapshot
 
@@ -88,3 +90,73 @@ class OnboardingKeywordsView(APIView):
             for keyword in keywords:
                 org.keywords.get_or_create(keyword=keyword)
         return Response({"keywords": keywords})
+
+
+def _keywords_payload(org) -> Response:
+    rows = keyword_ranks.keyword_rows(org)
+    return Response({"keywords": rows, "summary": keyword_ranks.summarize(rows)})
+
+
+class KeywordRanksView(APIView):
+    """GET/POST/DELETE /api/analyzer/runs/s/<slug>/keywords/ - the brand's tracked keywords.
+
+    GET lists each keyword with its Google position and the change since the last check.
+    POST ``{"keyword": "..."}`` starts tracking one, DELETE ``{"keyword": "..."}`` stops and
+    drops its history. Access follows the run slug like every other dashboard route.
+    """
+
+    permission_classes = [AllowAny]
+
+    def _org(self, request, slug):
+        run, err = _scoped_run(request, slug)
+        if err:
+            return None, err
+        if run.organization is None:
+            return None, Response({"error": "Brand not found."}, status=status.HTTP_404_NOT_FOUND)
+        return run.organization, None
+
+    def get(self, request, slug):
+        org, err = self._org(request, slug)
+        return err or _keywords_payload(org)
+
+    def post(self, request, slug):
+        org, err = self._org(request, slug)
+        if err:
+            return err
+        if keyword_ranks.add_keyword(org, request.data.get("keyword", "")) is None:
+            return Response(
+                {"error": f"Enter a keyword. You can track up to {keyword_ranks.MAX_TRACKED}."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return _keywords_payload(org)
+
+    def delete(self, request, slug):
+        org, err = self._org(request, slug)
+        if err:
+            return err
+        keyword = " ".join(str(request.data.get("keyword", "")).lower().split())
+        org.keywords.filter(keyword=keyword).delete()
+        return _keywords_payload(org)
+
+
+class KeywordRanksRefreshView(KeywordRanksView):
+    """POST /api/analyzer/runs/s/<slug>/keywords/refresh/ - check Google now.
+
+    Skipped, returning the saved rows, when every keyword was checked within the last hour.
+    """
+
+    throttle_classes = [ExpensiveThrottle]
+
+    def get(self, request, slug):
+        return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def delete(self, request, slug):
+        return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+    def post(self, request, slug):
+        org, err = self._org(request, slug)
+        if err:
+            return err
+        if keyword_ranks.needs_refresh(org):
+            keyword_ranks.refresh_keywords(org)
+        return _keywords_payload(org)
