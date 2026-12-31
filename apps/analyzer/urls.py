@@ -184,7 +184,12 @@ from .views import (
     WorkerHealthView,
 )
 from .views.cited_urls import CitedPageInspectView, CitedUrlsView
-from .views.keywords import OnboardingKeywordsView, SuggestKeywordsView
+from .views.keywords import (
+    KeywordRanksRefreshView,
+    KeywordRanksView,
+    OnboardingKeywordsView,
+    SuggestKeywordsView,
+)
 from .views.marketplace import MarketplaceOrderCancelView, MarketplaceOrdersView, MarketplaceView
 from .views.notifications import NotificationsView
 from .views.onboarding_profile import (
@@ -274,6 +279,12 @@ urlpatterns = [
         name="visibility-series",
     ),
     path("runs/s/<str:slug>/rankings/", RankingsView.as_view(), name="rankings"),
+    path("runs/s/<str:slug>/keywords/", KeywordRanksView.as_view(), name="keyword-ranks"),
+    path(
+        "runs/s/<str:slug>/keywords/refresh/",
+        KeywordRanksRefreshView.as_view(),
+        name="keyword-ranks-refresh",
+    ),
     path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
     path("runs/s/<str:slug>/report/qbr/", QbrReportView.as_view(), name="qbr-report"),
     path("runs/s/<str:slug>/plan/", PlanView.as_view(), name="plan"),
