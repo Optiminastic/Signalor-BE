@@ -223,7 +223,7 @@ def filter_and_sort(
         out = [r for r in out if r.plan == plan]
     if status in STATUS_FILTERS:
         out = [r for r in out if r.subscription_status == status]
-    if account_type in {"individual", "agency"}:
+    if account_type in {"individual", "brand", "agency"}:
         out = [r for r in out if r.account_type == account_type]
     if flag == "near_limit":
         out = [r for r in out if r.near_limit]
