@@ -59,6 +59,8 @@ HARD RULES:
 - Vary the shapes above. Do not return {{ count }} variations of one question.
 - Where a platform, integration, year, or number is genuinely implied by the
   context, include it — specificity is what makes a prompt findable.
+- The current year is {{ CURRENT_YEAR }}. Never write an earlier year such as
+  {{ CURRENT_YEAR - 1 }} or {{ CURRENT_YEAR - 2 }}; most prompts need no year at all.
 
 SELF-CHECK before returning — for each prompt ask:
 1. Could someone who has never heard of {{ brand_name }} plausibly type this?

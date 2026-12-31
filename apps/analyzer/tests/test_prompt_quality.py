@@ -127,3 +127,30 @@ class FallbackTests(SimpleTestCase):
             with patch("core.llm.structured.ask_structured", return_value=None):
                 out = prompt_tracker.generate_brand_prompts(brand_name=BRAND, brand_url="https://signalor.ai")
         self.assertEqual(out, [])
+
+
+class PromptCurrentYearTests(SimpleTestCase):
+    """The model does not know the date, so it wrote last year into buyer prompts."""
+
+    def test_template_tells_the_model_the_year_and_bans_earlier_ones(self):
+        from apps.analyzer.prompts import current_year, render
+
+        text = " ".join(
+            render("brand_prompts", count=5, context="Acme sells CRM.", brand_name="Acme").split()
+        )
+        year = current_year()
+        self.assertIn(f"The current year is {year}", text)
+        self.assertIn(f"Never write an earlier year such as {year - 1}", text)
+
+    def test_fallback_prompts_use_the_current_year(self):
+        from unittest import mock
+
+        from apps.analyzer.pipeline import prompt_tracker
+        from apps.analyzer.prompts import current_year
+
+        with mock.patch("core.llm.structured.ask_structured", return_value=None):
+            prompts = prompt_tracker.generate_brand_prompts(
+                brand_name="Acme", brand_url="https://acme.test", industry="CRM software"
+            )
+        self.assertTrue(any(f"in {current_year()}?" in p for p in prompts))
+        self.assertFalse(any("2025" in p for p in prompts))

@@ -29,6 +29,7 @@ from ..models import (
 from ..onboarding_security import (
     verify_token as _verify_onboarding_token,
 )
+from ..prompts import current_year
 from ..serializers import (
     AddPromptSerializer,
     PromptTrackSerializer,
@@ -151,7 +152,7 @@ class GeneratePromptsView(APIView):
             return Response(
                 {
                     "prompts": [
-                        "What are the best tools for this in 2026?",
+                        f"What are the best tools for this in {current_year()}?",
                         "How do I choose between the options in this category?",
                         "What should I look for when evaluating a provider?",
                         "Which platform do experts recommend for a small team?",
