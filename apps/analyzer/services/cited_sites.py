@@ -41,14 +41,18 @@ def _group(gaps: list[CitationGap]) -> dict:
     return {"count": len(gaps), "sites": [_site(g) for g in gaps[:SHOWN]]}
 
 
-def summary(run) -> dict:
-    """The sites split into those we sell and those we could ask for, most used first."""
+def placeable_gaps(run) -> list[CitationGap]:
+    """Cited sites the brand could get on: no shops, and not a competitor's own site."""
     listed = collect_gaps(run)
     domains = [g.domain for g in listed]
-    for_sale = marketplace.offers_for(domains)
-    # Shops and competitors' own sites are never somewhere we can place the brand.
-    shops = backlink_requests.shops(domains) - set(for_sale)
-    gaps = [g for g in listed if not g.is_competitor and g.domain not in shops]
+    shops = backlink_requests.shops(domains) - set(marketplace.offers_for(domains))
+    return [g for g in listed if not g.is_competitor and g.domain not in shops]
+
+
+def summary(run) -> dict:
+    """The sites split into those we sell and those we could ask for, most used first."""
+    gaps = placeable_gaps(run)
+    for_sale = marketplace.offers_for([g.domain for g in gaps])
     return {
         "first_analysis": _first_analysis(run),
         "total": len(gaps),

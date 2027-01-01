@@ -72,6 +72,8 @@ ROUTE_SECTIONS: dict[str, str] = {
     "cited-page-inspect": "cited_urls",
     "citation-sources": "cited_urls",
     "citation-gaps": "cited_urls",
+    # The first-visit popup: a taste of the sites, unlike the rest of `backlink-`.
+    "backlink-cited-sites": "cited_urls",
     "top-sources": "cited_urls",
     "share-of-voice": "trends",
     "share-of-voice-competitors": "trends",

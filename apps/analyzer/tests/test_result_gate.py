@@ -110,3 +110,19 @@ class VisibleSectionTests(ResultGateCase):
         with self.enforced():
             response = self.client.get(reverse("analyzer:content-pages", kwargs={"slug": "no-such-run"}))
         assert response.status_code == 404
+
+
+class CitedSitesPopupTests(ResultGateCase):
+    """The first-visit popup gives an unpaid account a taste, unlike the other backlink pages."""
+
+    def test_unpaid_account_gets_the_first_sites_and_the_real_count(self):
+        names = [f"site{n}.com" for n in range(4)]
+        group = {"count": 8, "sites": [{"domain": n, "prompts": 1, "engines": ["claude"]} for n in names]}
+        body = {"first_analysis": True, "total": 8, "top": group["sites"], "on_request": group}
+        with self.enforced(), mock.patch("apps.analyzer.services.cited_sites.summary", return_value=body):
+            response = self.get("backlink-cited-sites")
+        assert response.status_code == 200
+        seen = response.json()["on_request"]
+        assert seen["count"] == 8
+        assert [s["domain"] for s in seen["sites"][:3]] == names[:3]
+        assert "site3.com" not in response.content.decode()

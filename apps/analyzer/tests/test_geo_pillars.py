@@ -331,6 +331,7 @@ class RunnerTests(TestCase):
         score, _ = self._score()
         data = APIClient().get(self.url).json()
         self.assertEqual((data["status"], data["value"]), ("ready", score.value))
+        self.assertEqual(data["pages_read"], 1)
         self.assertEqual(data["mentions"]["pages"], [])
         self.assertIn({"place": "Reddit", "count": 0}, data["mentions"]["places"])
         # A score from before pages were kept says "not looked up", not "no mentions".
@@ -348,6 +349,7 @@ class RunnerTests(TestCase):
         self.run_.save(update_fields=["site_audit"])
         data = APIClient().get(self.url).json()
         self.assertIsNone(data["value"])
+        self.assertEqual(data["pages_read"], 0)  # a page that refused us was not scanned
         self.assertEqual((data["bots"][0]["access"], data["llms_txt"]), ("ok", True))
 
     def test_an_unread_sites_brand_is_known_by_its_prompts(self):

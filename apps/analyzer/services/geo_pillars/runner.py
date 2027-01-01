@@ -254,6 +254,7 @@ def payload(run: AnalysisRun) -> dict:
             "status": "measuring" if recent and settings.GEO_PILLARS_ENABLED else "none",
             "value": None,
             "measured_points": 0,
+            "pages_read": 0,
             "pillars": [{**p, "reason": "Measured at your next analysis."} for p in blank["pillars"]],
             "mentions": None,
             "cited": None,
@@ -270,6 +271,7 @@ def payload(run: AnalysisRun) -> dict:
         # A few points from outside the site are not a score for the site.
         "value": saved.value if any(p.get("loads") for p in saved.pages) else None,
         "measured_points": saved.measured_points,
+        "pages_read": sum(1 for p in saved.pages if p.get("loads")),
         "pillars": saved.pillars,
         "mentions": _mentions(saved.offsite),
         "cited": {k: v for k, v in saved.cited.items() if k != "naming"} or None,
