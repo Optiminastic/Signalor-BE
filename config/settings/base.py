@@ -760,7 +760,6 @@ PLAN_MONTHLY_CREDITS = {
     # The ladder plans grant what the catalogue says; CREDITS_PLAN_<PLAN> overrides it.
     **{
         plan.key: int(os.getenv(f"CREDITS_PLAN_{plan.key.upper()}", plan.credits or 0))
-        for plan in (*_plan_catalogue.LADDER, *_plan_catalogue.AGENCY_PLANS)
-        if plan.price_inr
+        for plan in _plan_catalogue.PAID_PLANS
     },
 }

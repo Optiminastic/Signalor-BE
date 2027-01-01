@@ -8,7 +8,9 @@ SITE = {"url": "https://the3dprintingstore.in", "title": "3D printing store"}
 
 
 def test_clean_prompts_trims_dedupes_and_caps():
-    raw = ["  Best store ", "best store", "", 5, "x" * 400] + [f"q{i}" for i in range(20)]
+    raw = ["  Best store ", "best store", "", 5, "x" * 400] + [
+        f"q{i}" for i in range(prompt_rank.MAX_PROMPTS + 8)
+    ]
     out = prompt_rank.clean_prompts(raw)
     assert out[0] == "Best store" and len(out[1]) == prompt_rank.PROMPT_MAX_CHARS
     assert len(out) == prompt_rank.MAX_PROMPTS

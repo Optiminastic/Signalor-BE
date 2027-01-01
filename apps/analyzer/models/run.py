@@ -172,7 +172,9 @@ class BrandVisibility(models.Model):
 class ScheduledAnalysis(models.Model):
     class Frequency(models.TextChoices):
         ONCE = "once"
+        DAILY = "daily"
         WEEKLY = "weekly"
+        BIWEEKLY = "biweekly"
         MONTHLY = "monthly"
         FOUR_WEEKS = "four_weeks"
         QUARTERLY = "quarterly"

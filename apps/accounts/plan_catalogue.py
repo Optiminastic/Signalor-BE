@@ -3,12 +3,9 @@
 Three kinds of account see a ladder:
 
 - ``individual``: any email address, one brand.
-- ``brand``: the same ladder as an individual, but a work email is required.
+- ``brand``: one brand, work email required. The same Free, Basic and Plus as an
+  individual, but its own Max: a whole site of up to 1,000 pages at ten times the price.
 - ``agency``: many brands, work email required.
-
-An individual and a brand are one account type in the database
-(``AccountProfile.AccountType.INDIVIDUAL``) and differ only by whether the email is a
-work address, so the ladder is shared and only ``requires_work_email`` differs.
 
 This module is data only. It does not touch ``PLAN_LIMITS`` or ``Subscription.Plan``
 (the stable Dodo contract); wiring a plan to a payment product is a separate step, so a
@@ -101,13 +98,26 @@ _MAX = PlanSpec(
     label="Max",
     price_inr=25_000,
     list_price_inr=50_000,
+    pages=100,
+    prompts=50,
+    cadence=CADENCE_DAILY,
+    credits=5_000,
+)
+# A brand's Max is a different product from an individual's, so it has its own key: the two
+# are sold at different prices and must never share a payment product.
+_BRAND_MAX = PlanSpec(
+    key="brand_max",
+    label="Max",
+    price_inr=250_000,
+    list_price_inr=500_000,
     pages=1_000,
     prompts=50,
     cadence=CADENCE_DAILY,
     credits=50_000,
 )
 
-LADDER = (_FREE, _BASIC, _PLUS, _MAX)
+INDIVIDUAL_LADDER = (_FREE, _BASIC, _PLUS, _MAX)
+BRAND_LADDER = (_FREE, _BASIC, _PLUS, _BRAND_MAX)
 
 
 def _agency(tier: PlanSpec, *, price_inr: int, brands: int) -> PlanSpec:
@@ -141,9 +151,25 @@ def plans_for(kind: str) -> tuple[PlanSpec, ...]:
     """The plans shown to this kind of account."""
     if kind == AGENCY:
         return AGENCY_PLANS
-    if kind in (INDIVIDUAL, BRAND):
-        return LADDER
+    if kind == BRAND:
+        return BRAND_LADDER
+    if kind == INDIVIDUAL:
+        return INDIVIDUAL_LADDER
     raise ValueError(f"Unknown account kind: {kind!r}")
+
+
+def _each_once(plans: tuple[PlanSpec, ...]) -> tuple[PlanSpec, ...]:
+    return tuple({plan.key: plan for plan in plans}.values())
+
+
+# Every plan that exists, once each, and the ones with a price.
+ALL_PLANS = _each_once((*INDIVIDUAL_LADDER, *BRAND_LADDER, *AGENCY_PLANS))
+PAID_PLANS = tuple(plan for plan in ALL_PLANS if plan.price_inr)
+
+
+def spec_for(plan_key: str) -> PlanSpec | None:
+    """The plan with this key, or None for a plan from before this catalogue."""
+    return next((plan for plan in ALL_PLANS if plan.key == plan_key), None)
 
 
 def catalogue_for(kind: str) -> dict:

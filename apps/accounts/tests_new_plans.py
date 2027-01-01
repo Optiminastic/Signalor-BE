@@ -12,7 +12,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from apps.accounts import plan_products
-from apps.accounts.models import PLAN_LIMITS, Subscription
+from apps.accounts.models import PLAN_LIMITS, AccountProfile, Subscription
 from apps.accounts.tests_payments import BUYER, _fake_dodo_with_checkout
 from apps.accounts.views import KNOWN_PLANS, SELLABLE_PLANS
 
@@ -76,9 +76,17 @@ class NewPlanLimitTests(SimpleTestCase):
         self.assertEqual(PLAN_LIMITS["agency_plus"]["max_agency_projects"], 5)
         self.assertEqual(PLAN_LIMITS["plus"]["max_projects"], 1)
 
+    def test_the_ai_budget_covers_the_plan_used_in_full(self):
+        # 50 prompts checked every day cost about $115 a month; the old flat $25 stopped Max in a week.
+        for plan, at_least in (("max", 115), ("brand_max", 115), ("agency_plus", 60)):
+            self.assertGreaterEqual(PLAN_LIMITS[plan]["max_llm_spend_usd"], at_least, plan)
+        for plan in ("basic", "plus", "agency_basic"):
+            self.assertEqual(PLAN_LIMITS[plan]["max_llm_spend_usd"], 25.0, plan)
+
     def test_credits_come_from_the_catalogue(self):
         credits = settings.PLAN_MONTHLY_CREDITS
-        self.assertEqual((credits["basic"], credits["plus"], credits["max"]), (500, 3_000, 50_000))
+        self.assertEqual((credits["basic"], credits["plus"], credits["max"]), (500, 3_000, 5_000))
+        self.assertEqual(credits["brand_max"], 50_000)
         self.assertEqual((credits["agency_basic"], credits["agency_plus"]), (500, 3_000))
 
     def test_the_webhook_and_checkout_know_the_new_plans(self):
@@ -92,6 +100,7 @@ class NewPlanCheckoutTests(TestCase):
     def setUp(self):
         self.url = reverse("accounts:create-checkout")
         self.dodo = _fake_dodo_with_checkout()
+        AccountProfile.objects.create(email=AGENCY_OWNER, account_type="agency")
 
     def _checkout(self, **payload):
         with mock.patch("apps.accounts.views._get_dodo", return_value=self.dodo):
@@ -121,7 +130,7 @@ class NewPlanCheckoutTests(TestCase):
         self.assertEqual(meta["plan"], "plus")
 
     def test_a_plan_without_a_product_is_not_on_sale_yet(self):
-        resp = self._checkout(email=BUYER, plan="max", currency="USD")
+        resp = self._checkout(email=BUYER, plan="brand_max", currency="USD")
         self.assertEqual(resp.status_code, 400)
         self.assertIn("not on sale", resp.json()["error"])
         self.dodo.checkout_sessions.create.assert_not_called()
@@ -135,6 +144,29 @@ class NewPlanCheckoutTests(TestCase):
     def test_the_ladder_plans_may_be_bought_with_any_email(self):
         resp = self._checkout(email=FREE_MAIL, plan="plus", currency="USD")
         self.assertEqual(resp.status_code, 200)
+
+    def test_a_brand_cannot_buy_the_individual_max_at_a_tenth_of_its_own(self):
+        with mock.patch.dict(os.environ, {"DODO_PRODUCT_ID_MAX_USD": "pdt_max_usd"}):
+            resp = self._checkout(email=BUYER, plan="max", currency="USD")
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("not for brand accounts", resp.json()["error"])
+        self.dodo.checkout_sessions.create.assert_not_called()
+
+    def test_an_individual_buys_the_individual_max(self):
+        with mock.patch.dict(os.environ, {"DODO_PRODUCT_ID_MAX_USD": "pdt_max_usd"}):
+            resp = self._checkout(email=FREE_MAIL, plan="max", currency="USD")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_an_account_that_is_not_an_agency_cannot_buy_an_agency_plan(self):
+        resp = self._checkout(email=BUYER, plan="agency_basic", currency="USD")
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("not for brand accounts", resp.json()["error"])
+        self.dodo.checkout_sessions.create.assert_not_called()
+
+    def test_an_agency_cannot_buy_a_single_brand_plan(self):
+        resp = self._checkout(email=AGENCY_OWNER, plan="plus", currency="USD")
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn("not for agency accounts", resp.json()["error"])
 
     def test_checkout_still_never_writes_the_plan(self):
         self._checkout(email=BUYER, plan="plus", currency="USD")

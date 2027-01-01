@@ -18,9 +18,7 @@ DEFAULT_CURRENCY = "USD"
 _COUNTRY_CURRENCY = {"IN": "INR", "GB": "GBP"}
 
 # The plans with a price: everything in the ladder except Free and Custom.
-PAID_PLAN_KEYS = tuple(
-    plan.key for plan in (*plan_catalogue.LADDER, *plan_catalogue.AGENCY_PLANS) if plan.price_inr
-)
+PAID_PLAN_KEYS = tuple(plan.key for plan in plan_catalogue.PAID_PLANS)
 AGENCY_PLAN_KEYS = tuple(key for key in PAID_PLAN_KEYS if key.startswith("agency_"))
 
 

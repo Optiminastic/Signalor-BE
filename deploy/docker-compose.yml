@@ -218,6 +218,19 @@ services:
       rabbitmq: {condition: service_healthy}
       web: {condition: service_started}
 
+  analysis-scheduler:
+    <<: *app
+    # Exactly one per deployment: every 15 minutes, sends each brand's due analysis to the
+    # analysis worker, at the cadence its plan sells (daily, weekly or every two weeks).
+    command: ["python", "manage.py", "run_scheduled_analyses", "--every", "900"]
+    environment:
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672//
+    depends_on:
+      db: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+      web: {condition: service_started}
+
   # Site Audit: the analysis engine (docs/site-audit/PLAN.md). Internal only: the
   # backend calls http://site-audit:8040 with SITE_AUDIT_TOKEN; no port is published.
   # Images are built by GitHub Actions and pulled by the deploy job, like the app.
