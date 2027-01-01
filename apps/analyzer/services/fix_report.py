@@ -158,7 +158,7 @@ def sheet_context(run) -> dict:
     return {
         **report,
         "brand": run.brand_name or (run.organization.name if run.organization else run.url),
-        "site": re.sub(r"^https?://|/$", "", run.url or ""),
+        "site": re.sub(r"^https?://", "", run.url or "").removesuffix("/"),
         "checked": run.created_at,
         "sites": [
             {
