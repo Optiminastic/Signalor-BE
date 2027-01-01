@@ -1,16 +1,20 @@
-"""POST /api/admin/users/<email>/delete/ {confirm, reason}: delete a customer account for good."""
+"""Delete a customer account for good. The delete runs in the background.
+
+POST /api/admin/users/<email>/delete/ {confirm, reason}: check and start it
+GET  /api/admin/users/<email>/deletion/: how it is going"""
 
 from __future__ import annotations
 
 from rest_framework import serializers
 from rest_framework.response import Response
 
-from ..models import AdminAuditLog
-from ..services import audit
-from ..services.delete_user import delete_customer
+from shared.exceptions import ForbiddenError
+
+from ..services.audit import client_ip
+from ..services.delete_user import deletion_state, start_deletion
+from ..services.team import is_admin
 from ..throttling import AdminConsoleActionThrottle
 from .base import ConsoleAPIView, parse_email
-from .console import _actor
 
 
 class DeleteRequest(serializers.Serializer):
@@ -25,15 +29,14 @@ class UserDeleteView(ConsoleAPIView):
         email = parse_email(email)
         body = DeleteRequest(data=request.data)
         body.is_valid(raise_exception=True)
-        counts = delete_customer(request.user, email, body.validated_data["confirm"])
-        audit.record(
-            actor_email=_actor(request),
-            action=AdminAuditLog.Action.ACCOUNT_DELETED,
-            target=email,
-            detail={
-                "reason": body.validated_data["reason"],
-                "deleted": {k: v for k, v in counts.items() if v},
-            },
-            request=request,
-        )
-        return Response({"ok": True, "staff_account_kept": bool(counts.get("staff_account_kept"))})
+        state = start_deletion(request.user, email, ip=client_ip(request), **body.validated_data)
+        return Response(state, status=202)
+
+
+class UserDeletionStateView(ConsoleAPIView):
+    """Polled by the page while a delete runs, so only the general rate limit applies."""
+
+    def get(self, request, email: str):
+        if not is_admin(request.user):
+            raise ForbiddenError("Only admins can delete accounts.")
+        return Response(deletion_state(parse_email(email)))
