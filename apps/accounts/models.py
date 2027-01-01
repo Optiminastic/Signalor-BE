@@ -1,3 +1,5 @@
+import math
+import os
 import uuid
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
@@ -210,6 +212,27 @@ _ANALYSES_BY_CADENCE = {
 }
 
 
+# What it costs to ask one prompt on every AI engine, measured in production (an analysis of
+# 6 prompts averaged $0.45 over 161 runs in December 2026). Set PROMPT_CHECK_COST_USD when
+# the engines or their prices change.
+PROMPT_CHECK_COST_USD = float(os.getenv("PROMPT_CHECK_COST_USD", "0.075"))
+MIN_AI_BUDGET_USD = 25.0
+AI_BUDGET_HEADROOM = 1.25
+AI_BUDGET_STEP_USD = 5
+
+
+def _ai_budget_usd(spec: "plan_catalogue.PlanSpec", analyses: int) -> float:
+    """A month's AI budget that the plan, used in full, fits inside.
+
+    The flat $25 every plan had stopped a Max customer in their first week: 50 prompts checked
+    every day cost about $115 a month. The budget is what the plan promises (prompts x analyses
+    x brands) at the measured price, plus headroom, and never below the old floor.
+    """
+    full_use = (spec.prompts or 0) * analyses * (spec.brands or 1) * PROMPT_CHECK_COST_USD
+    stepped = math.ceil(full_use * AI_BUDGET_HEADROOM / AI_BUDGET_STEP_USD) * AI_BUDGET_STEP_USD
+    return max(MIN_AI_BUDGET_USD, float(stepped))
+
+
 def _ladder_limits(spec: "plan_catalogue.PlanSpec") -> dict:
     """Limits for a paid plan of the ladder, from the catalogue so there is one source of truth.
 
@@ -227,7 +250,7 @@ def _ladder_limits(spec: "plan_catalogue.PlanSpec") -> dict:
         "max_projects": 1,
         "max_agency_projects": spec.brands if agency else 1,
         "max_prompts": spec.prompts,
-        "max_llm_spend_usd": _plan_budget(key, 25.0),
+        "max_llm_spend_usd": _plan_budget(key, _ai_budget_usd(spec, analyses)),
         "max_analyses_per_month": _plan_count("ANALYSES_MONTHLY", key, analyses),
         "features": [
             f"{spec.brands} client brands" if agency else "1 brand / domain",
@@ -238,13 +261,7 @@ def _ladder_limits(spec: "plan_catalogue.PlanSpec") -> dict:
     }
 
 
-PLAN_LIMITS.update(
-    {
-        spec.key: _ladder_limits(spec)
-        for spec in (*plan_catalogue.LADDER, *plan_catalogue.AGENCY_PLANS)
-        if spec.price_inr
-    }
-)
+PLAN_LIMITS.update({spec.key: _ladder_limits(spec) for spec in plan_catalogue.PAID_PLANS})
 
 
 class UserManager(BaseUserManager):
@@ -391,6 +408,7 @@ class Subscription(models.Model):
         BASIC = "basic", "Basic"
         PLUS = "plus", "Plus"
         MAX = "max", "Max"
+        BRAND_MAX = "brand_max", "Brand Max"
         AGENCY_BASIC = "agency_basic", "Agency Basic"
         AGENCY_PLUS = "agency_plus", "Agency Plus"
 

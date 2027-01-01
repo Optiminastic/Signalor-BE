@@ -40,10 +40,14 @@ ENGINES = {
     "Perplexity": {"model": "perplexity/sonar", "search": None},
 }
 DEFAULT_PROMPTS = 6
-MAX_PROMPTS = 12
+# The most prompts one run asks: the largest plan tracks 50. It was 12, so a plan that sells 20
+# or 50 prompts could never have them all asked.
+MAX_PROMPTS = 50
 FANOUT_PER_PROMPT = 4
 ANSWER_TIMEOUT = 60
-PARALLEL = 8
+# Answers asked at once. 50 prompts on 4 engines is 200 answers; at 8 at a time that ran past the
+# backend's 10-minute wait, so more go side by side. They are network calls and cost no memory.
+PARALLEL = 16
 ANSWER_TEXT_MAX = 6000  # the answer as signalor.ai's Prompt Tracker shows it ("read every answer")
 # Serper bills per credit; one 10-result search is 1 credit. This is the per-credit price of
 # Serper's standard pack ($50 for 50,000). Set SERPER_USD_PER_CREDIT to your plan's price.

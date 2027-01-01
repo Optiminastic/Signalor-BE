@@ -81,10 +81,17 @@ class PlanCatalogueEndpointTests(TestCase):
         self.assertFalse(body["requires_work_email"])
         self.assertEqual([p["key"] for p in body["plans"]], ["free", "basic", "plus", "max"])
 
-    def test_a_brand_sees_the_same_ladder_with_the_work_email_rule(self):
+    def test_a_brand_sees_its_own_max_with_the_work_email_rule(self):
         body = self.get(WORK).json()
         self.assertEqual(body["kind"], "brand")
         self.assertTrue(body["requires_work_email"])
+        self.assertEqual([p["key"] for p in body["plans"]], ["free", "basic", "plus", "brand_max"])
+        self.assertEqual(body["plans"][-1]["price_inr"], 250_000)
+
+    def test_an_account_that_chose_individual_keeps_the_individual_plans_on_a_work_email(self):
+        AccountProfile.objects.create(email=WORK, account_type=AccountProfile.AccountType.INDIVIDUAL)
+        body = self.get(WORK).json()
+        self.assertEqual(body["kind"], "individual")
         self.assertEqual([p["key"] for p in body["plans"]], ["free", "basic", "plus", "max"])
 
     def test_an_agency_sees_the_agency_plans(self):

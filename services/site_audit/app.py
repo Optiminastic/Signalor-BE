@@ -44,6 +44,7 @@ UNAUTHORIZED = b'{"error":"unauthorized"}'
 DEFAULT_MAX_PAGES = 100
 MAX_PAGES_LIMIT = 500
 DEFAULT_PROMPTS = 4
+MAX_PROMPTS = 50  # as prompt_rank.MAX_PROMPTS: the largest plan tracks 50
 JOBS: dict[str, dict] = {}
 JOB_ID = re.compile(r"[0-9a-f]{10}")
 PREVIOUS: dict[str, dict | None] = {}  # job id -> previous run's Prompt Rank results
@@ -196,9 +197,11 @@ class Handler(BaseHTTPRequestHandler):
         selected = [e for e in body.get("engines") or [] if e in engines.RUNNERS] or list(engines.RUNNERS)
         opts = {
             "max_pages": max(10, min(int(body.get("max_pages") or DEFAULT_MAX_PAGES), MAX_PAGES_LIMIT)),
-            "prompts": max(1, min(int(body.get("prompts") or DEFAULT_PROMPTS), 12)),
+            "prompts": max(1, min(int(body.get("prompts") or DEFAULT_PROMPTS), MAX_PROMPTS)),
             # The user's own prompts (onboarding); Prompt Rank asks these instead of writing new ones.
-            "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][:12],
+            "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][
+                :MAX_PROMPTS
+            ],
             # The brand's previous job, for the changes columns; a job id or nothing.
             "previous_job": previous_job_id(body.get("previous_job")),
             # What the owner set for the brand: its market and the competitors to measure.
