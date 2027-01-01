@@ -644,6 +644,9 @@ CACHES = {
     }
 }
 
+# The commit the running image was built from (Dockerfile GIT_SHA); empty outside an image.
+APP_VERSION = os.getenv("APP_VERSION", "")
+
 # ── Celery ───────────────────────────────────────────────────────────────
 # Today only the sitemap audit task (workers.crawling.tasks) is on
 # Celery; everything else still uses threading.Thread. When CELERY_BROKER_URL

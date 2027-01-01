@@ -14,6 +14,7 @@ from ..selectors import users as users_selector
 from ..serializers import OverrideRequestSerializer, UserRowSerializer
 from ..services import audit
 from ..services import overrides as overrides_service
+from ..services.delete_user import unfinished_deletions
 from .base import ConsoleAPIView, parse_email, parse_page
 
 
@@ -47,13 +48,15 @@ class UserListView(ConsoleAPIView):
             descending=p.get("order", "desc") != "asc",
         )
         start = (page - 1) * size
+        shown = rows[start : start + size]
+        deletions = unfinished_deletions([r.email for r in shown])
         return Response(
             {
                 "count": len(rows),
                 "page": page,
                 "page_size": size,
                 "directory_connected": users_selector.directory_available(),
-                "results": UserRowSerializer(rows[start : start + size], many=True).data,
+                "results": UserRowSerializer(shown, many=True, context={"deletions": deletions}).data,
             }
         )
 

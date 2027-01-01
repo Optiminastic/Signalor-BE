@@ -119,6 +119,11 @@ COPY . .
 # container's runtime DJANGO_SETTINGS_MODULE stays production (ENV above).
 RUN DJANGO_SETTINGS_MODULE=config.settings.development python manage.py collectstatic --no-input
 
+# The commit this image was built from; /api/health/ reports it so a deploy can tell
+# whether the new version is really running. Last, so it never breaks the layer cache.
+ARG GIT_SHA=""
+ENV APP_VERSION=$GIT_SHA
+
 # Render injects $PORT; fall back to 10000 for a local `docker run`.
 CMD opentelemetry-instrument gunicorn config.wsgi:application \
     --bind 0.0.0.0:${PORT:-10000} \

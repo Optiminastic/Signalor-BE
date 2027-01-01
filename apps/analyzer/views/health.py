@@ -1,5 +1,6 @@
 """Liveness and worker-health probes."""
 
+from django.conf import settings
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.permissions import AllowAny
@@ -21,6 +22,7 @@ class HealthCheckView(APIView):
         health_status = {
             "status": "healthy",
             "service": "geo-be",
+            "version": settings.APP_VERSION,
             "timestamp": timezone.now().isoformat(),
         }
         try:
@@ -41,6 +43,7 @@ class HealthCheckView(APIView):
             health_status["cache"] = f"error: {str(e)}"
 
         return Response(health_status, status=status.HTTP_200_OK)
+
 
 class WorkerHealthView(APIView):
     """Readiness of the analysis worker — 503 when nothing is consuming.

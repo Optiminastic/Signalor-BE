@@ -51,6 +51,11 @@ class UserRowSerializer(serializers.Serializer):
     ai_budget_pct = serializers.FloatField(allow_null=True)
     near_limit = serializers.BooleanField()
     overrides = serializers.ListField(child=serializers.CharField())
+    deletion = serializers.SerializerMethodField()
+
+    def get_deletion(self, row) -> dict | None:
+        """Set while the account is being deleted, or when that just failed."""
+        return self.context.get("deletions", {}).get(row.email)
 
 
 # ── Backlink catalog (vendors and domains added by staff) ───────────────────
