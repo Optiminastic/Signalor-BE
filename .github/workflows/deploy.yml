@@ -10,9 +10,10 @@ name: Deploy backend (main)
 #   COOLIFY_TOKEN  — Coolify API token with the `deploy` ability.
 # Non-secret config is inlined in `env` below (URL + service uuid).
 #
-# The box must be able to pull the private GHCR image: run
-#   docker login ghcr.io  (with a read:packages token)
-# once on the server so Coolify's pull succeeds.
+# The box must be able to pull the private GHCR image: log it in once in Coolify
+# (Servers > signalor-nbg1 > Registries) with a read:packages token. Without that, or
+# once the token expires, Coolify accepts the deploy but keeps the old containers; the
+# last step here then fails.
 
 on:
   push:
@@ -35,6 +36,7 @@ env:
   LIBRECRAWL_IMAGE: ghcr.io/optiminastic/signalor-librecrawl
   COOLIFY_URL: https://deploy.optiminastic.com
   COOLIFY_SERVICE_UUID: ijsynrscylkfu6umdwsixb5i
+  HEALTH_URL: https://api.signalor.ai/api/health/
 
 jobs:
   build:
@@ -62,6 +64,7 @@ jobs:
         with:
           context: .
           file: ./Dockerfile
+          build-args: GIT_SHA=${{ github.sha }}
           push: true
           platforms: linux/amd64
           tags: |
@@ -103,11 +106,10 @@ jobs:
     # GitHub Environment to make the deploy step a one-click approval.
     environment: production
     steps:
-      # The server can't pull from GHCR on its own (no stored registry login), and
-      # Coolify silently reuses a cached image when its pull fails. So pull the exact
-      # image this run built, using this job's short-lived GITHUB_TOKEN (it expires
-      # when the job ends; nothing stays on the server), and tag it :latest there
-      # before Coolify recreates the containers. A failure here stops the deploy.
+      # Pull the exact image this run built, using this job's short-lived GITHUB_TOKEN,
+      # and tag it :latest there before Coolify recreates the containers. The login goes
+      # in a temporary DOCKER_CONFIG: logging in and out of the server's own one would
+      # remove the login Coolify pulls with. A failure here stops the deploy.
       - name: Pull the new image on the server
         env:
           SSH_HOST: ${{ secrets.SSH_HOST }}
@@ -122,12 +124,12 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          REMOTE="docker login ghcr.io -u $GHCR_USER --password-stdin >/dev/null"
+          REMOTE="DOCKER_CONFIG=\$(mktemp -d) && export DOCKER_CONFIG && trap 'rm -rf \"\$DOCKER_CONFIG\"' EXIT"
+          REMOTE="$REMOTE && docker login ghcr.io -u $GHCR_USER --password-stdin >/dev/null"
           REMOTE="$REMOTE && docker pull -q $IMAGE:$TAG && docker tag $IMAGE:$TAG $IMAGE:latest"
           for img in "$SITE_AUDIT_IMAGE" "$LIBRECRAWL_IMAGE"; do
             REMOTE="$REMOTE && docker pull -q $img:$TAG && docker tag $img:$TAG $img:latest"
           done
-          REMOTE="$REMOTE; rc=\$?; docker logout ghcr.io >/dev/null; exit \$rc"
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$SSH_USER@$SSH_HOST" "$REMOTE"
           echo "Pulled $IMAGE, $SITE_AUDIT_IMAGE and $LIBRECRAWL_IMAGE at $TAG on the server, tagged :latest."
 
@@ -142,3 +144,18 @@ jobs:
           echo "Coolify deploy HTTP ${code}"
           cat /tmp/coolify-resp; echo
           test "${code}" = "200"
+
+      # Coolify answers 200 as soon as it has the request, whether or not the restart works.
+      - name: Check the new version is live
+        env:
+          WANT: ${{ github.sha }}
+        run: |
+          set -uo pipefail
+          live=""
+          for _ in $(seq 1 60); do
+            live=$(curl -sS -m 10 "$HEALTH_URL" 2>/dev/null | jq -r '.version // empty' 2>/dev/null) || live=""
+            if [ "$live" = "$WANT" ]; then echo "Live is running $WANT."; exit 0; fi
+            sleep 10
+          done
+          echo "::error::Live did not switch to $WANT (it reports '${live:-no version}'). Open the service's startup log in Coolify; 'unauthorized' means the server's ghcr.io login is missing or expired."
+          exit 1
