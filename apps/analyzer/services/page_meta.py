@@ -30,18 +30,27 @@ def _text(value: str | None, limit: int = VALUE_MAX) -> str:
 
 def _meta(soup: BeautifulSoup, name: str) -> str:
     tag = soup.find("meta", attrs={"name": lambda v: bool(v) and v.strip().lower() == name})
-    return _text(tag.get("content")) if tag else ""
+    if tag is None:
+        return ""
+    return _text(tag.get("content"))
+
+
+def _inner(soup: BeautifulSoup, name: str) -> str:
+    """The text of the first such tag, or ''."""
+    tag = soup.find(name)
+    if tag is None:
+        return ""
+    return _text(tag.get_text(" "))
 
 
 def parse(html: str) -> dict:
     """The four fields, plus the first real paragraph so a writer knows what the page is about."""
     soup = BeautifulSoup(html, "html.parser")
-    heading = soup.find("h1")
     paragraphs = (_text(p.get_text(" "), INTRO_MAX) for p in soup.find_all("p"))
     return {
-        TITLE: _text(soup.title.get_text(" ")) if soup.title else "",
+        TITLE: _inner(soup, "title"),
         DESCRIPTION: _meta(soup, "description"),
-        HEADING: _text(heading.get_text(" ")) if heading else "",
+        HEADING: _inner(soup, "h1"),
         KEYWORDS: _meta(soup, "keywords"),
         "intro": next((p for p in paragraphs if len(p) >= MIN_PARAGRAPH), ""),
     }
