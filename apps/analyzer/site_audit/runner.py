@@ -12,6 +12,7 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from .. import plan_schedule
 from ..models import (
     AnalysisRun,
     Competitor,
@@ -31,7 +32,11 @@ from .client import SiteAuditClient, SiteAuditError
 logger = logging.getLogger("apps")
 
 START_PROGRESS = 2
-PROMPTS_PER_RUN = 6
+
+
+def _owner_email(run: AnalysisRun) -> str:
+    organization = run.organization
+    return (organization.owner_email if organization else run.email) or ""
 
 
 def _on_progress(run_id: int):
@@ -212,7 +217,7 @@ def run_site_audit_analysis(run_id: int) -> None:
         client = SiteAuditClient.from_settings()
         job_id = client.start(
             run.url,
-            prompts=PROMPTS_PER_RUN,
+            prompts=plan_schedule.prompts_for(_owner_email(run)),
             custom_prompts=_own_prompts(run),
             previous_job=_previous_job(run),
             market=brand_setup.market(run.organization),

@@ -15,8 +15,24 @@ def by_key(kind: str) -> dict:
 
 
 class LadderTests(SimpleTestCase):
-    def test_individual_and_brand_share_one_ladder(self):
-        self.assertEqual(catalogue.plans_for(INDIVIDUAL), catalogue.plans_for(BRAND))
+    def test_individual_and_brand_share_free_basic_and_plus(self):
+        self.assertEqual(catalogue.plans_for(INDIVIDUAL)[:3], catalogue.plans_for(BRAND)[:3])
+
+    def test_each_has_its_own_max_as_the_sheet_says(self):
+        own, brand = by_key(INDIVIDUAL)["max"], by_key(BRAND)["brand_max"]
+        self.assertEqual(
+            (own.price_inr, own.list_price_inr, own.pages, own.credits), (25_000, 50_000, 100, 5_000)
+        )
+        self.assertEqual(
+            (brand.price_inr, brand.list_price_inr, brand.pages, brand.credits),
+            (250_000, 500_000, 1_000, 50_000),
+        )
+        self.assertEqual((own.prompts, own.cadence), (brand.prompts, brand.cadence))
+
+    def test_every_plan_is_listed_once(self):
+        keys = [plan.key for plan in catalogue.ALL_PLANS]
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertIn("brand_max", [plan.key for plan in catalogue.PAID_PLANS])
 
     def test_the_ladder_runs_free_basic_plus_max(self):
         keys = [plan.key for plan in catalogue.plans_for(INDIVIDUAL)]
@@ -92,7 +108,7 @@ class CatalogueTests(SimpleTestCase):
         data = catalogue.catalogue_for(BRAND)
         self.assertEqual((data["kind"], data["currency"], data["period"]), (BRAND, "INR", "month"))
         self.assertTrue(data["requires_work_email"])
-        self.assertEqual([p["key"] for p in data["plans"]], ["free", "basic", "plus", "max"])
+        self.assertEqual([p["key"] for p in data["plans"]], ["free", "basic", "plus", "brand_max"])
 
     def test_the_payload_never_carries_a_payment_product_id(self):
         for kind in catalogue.ACCOUNT_KINDS:

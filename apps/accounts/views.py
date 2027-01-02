@@ -48,6 +48,7 @@ from .dodo_invoice import (
 )
 from .invoice_pdf import resolve_invoice_pdf
 from .models import AGENCY_MAX_PROJECTS, PLAN_LIMITS, InvoiceRecord, Subscription
+from .plan_views import plan_refusal
 from .subscription_utils import (
     effective_max_projects,
     get_account_type,
@@ -116,6 +117,9 @@ def _new_plan_product(email: str, plan: str, country: str, currency: str) -> tup
     if plan in plan_products.AGENCY_PLAN_KEYS and not is_work_email(email):
         message = "Agency plans need a work email address."
         return "", Response({"error": message}, status=status.HTTP_403_FORBIDDEN)
+    refusal = plan_refusal(email, plan)
+    if refusal:
+        return "", Response({"error": refusal}, status=status.HTTP_403_FORBIDDEN)
     product_id = plan_products.product_id_for(plan, plan_products.currency_for(country, currency))
     if not product_id:
         message = "This plan is not on sale yet."
@@ -956,6 +960,7 @@ class DodoWebhookView(APIView):
         self._save_invoice_record(data, sub)
         self._grant_plan_credits(data, sub)
         logger.info("Subscription activated for %s (plan=%s)", email, sub.plan)
+        self._move_brands_to_plan_cadence(email)
 
         # Post-payment email sequence (payment-success → invoice → welcome).
         # Runs in a background thread; idempotent on last_invoice_payment_id.
@@ -981,6 +986,15 @@ class DodoWebhookView(APIView):
             self._record_partner_commission(email, data)
         except Exception:
             logger.exception("partners: record_commission failed for %s", email)
+
+    def _move_brands_to_plan_cadence(self, email):
+        """Put the account's brands on the analysis schedule their new plan sells. Never breaks the webhook."""
+        try:
+            from apps.analyzer.plan_schedule import sync_owner_schedules
+
+            sync_owner_schedules(email)
+        except Exception:
+            logger.exception("plan schedule: could not move brands to the plan's cadence for %s", email)
 
     def _set_brand_quota(self, sub, data, previous_subscription_id):
         """Record how many brands the customer paid for.

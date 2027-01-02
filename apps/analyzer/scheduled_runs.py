@@ -24,16 +24,12 @@ from datetime import datetime, timedelta
 
 from django.utils import timezone
 
+from . import plan_schedule
 from .models import AnalysisRun, ScheduledAnalysis
 
 logger = logging.getLogger("apps")
 
-FREQUENCY_INTERVAL = {
-    ScheduledAnalysis.Frequency.WEEKLY: timedelta(days=7),
-    ScheduledAnalysis.Frequency.FOUR_WEEKS: timedelta(days=28),
-    ScheduledAnalysis.Frequency.MONTHLY: timedelta(days=30),
-    ScheduledAnalysis.Frequency.QUARTERLY: timedelta(days=90),
-}
+FREQUENCY_INTERVAL = plan_schedule.FREQUENCY_INTERVAL
 
 
 def next_run_after(previous_next_run_at: datetime, frequency: str, now: datetime) -> datetime:
@@ -168,6 +164,13 @@ def execute_scheduled_analysis(schedule_id: int) -> bool:
             active.id,
             schedule.organization_id,
         )
+        return False
+
+    # A recurring analysis is part of a paid plan. The claim above has already moved the next
+    # run on, so an account without a plan is simply looked at again next cycle.
+    owner = schedule.organization.owner_email if schedule.organization else schedule.email
+    if not plan_schedule.may_run_on_schedule(owner):
+        logger.info("schedule %s: skipping, the owner has no plan", schedule_id)
         return False
 
     prev_visibility = _previous_visibility(schedule)

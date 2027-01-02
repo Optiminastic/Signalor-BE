@@ -20,13 +20,20 @@ from datetime import datetime, timedelta
 
 from django.utils import timezone
 
+from . import plan_schedule
 from .models import ScheduledAnalysis
 
 WEEKLY_INTERVAL = timedelta(days=7)
 
 
-def initial_next_run_at(org_id: int, *, now: datetime | None = None, spread_days: int = 0) -> datetime:
-    """First run roughly a week out, jittered deterministically by ``org_id``.
+def initial_next_run_at(
+    org_id: int,
+    *,
+    now: datetime | None = None,
+    spread_days: int = 0,
+    interval: timedelta = WEEKLY_INTERVAL,
+) -> datetime:
+    """First run one interval out (a week unless the plan says otherwise), jittered by ``org_id``.
 
     The jitter is what keeps a bulk enrollment from stampeding: without it every
     backfilled brand lands in the same 30-minute cron tick and fires a full
@@ -34,7 +41,7 @@ def initial_next_run_at(org_id: int, *, now: datetime | None = None, spread_days
     organic signup burst — with ``spread_days`` widening it across the week for
     the backfill, where no brand is expecting a particular first-run time.
     """
-    base = (now or timezone.now()) + WEEKLY_INTERVAL
+    base = (now or timezone.now()) + interval
     jitter = timedelta(hours=org_id % 24)
     if spread_days > 0:
         jitter += timedelta(days=org_id % spread_days)
@@ -42,7 +49,7 @@ def initial_next_run_at(org_id: int, *, now: datetime | None = None, spread_days
 
 
 def enroll_organization(org, *, spread_days: int = 0) -> ScheduledAnalysis | None:
-    """Ensure ``org`` has a weekly schedule. Returns it, or None if not enrollable.
+    """Ensure ``org`` has a schedule at its owner's plan cadence. Returns it, or None if not enrollable.
 
     A brand with no URL has nothing to analyze — onboarding creates those, so
     skipping is normal rather than an error. It gets enrolled by the backfill
@@ -51,14 +58,18 @@ def enroll_organization(org, *, spread_days: int = 0) -> ScheduledAnalysis | Non
     if not (org.url or "").strip():
         return None
 
+    frequency = plan_schedule.frequency_for(org.owner_email)
+    first_run = initial_next_run_at(
+        org.id, spread_days=spread_days, interval=plan_schedule.interval_of(frequency)
+    )
     schedule, _created = ScheduledAnalysis.objects.get_or_create(
         organization=org,
         email=org.owner_email,
         defaults={
             "url": org.url,
             "brand_name": org.name or "",
-            "frequency": ScheduledAnalysis.Frequency.WEEKLY,
-            "next_run_at": initial_next_run_at(org.id, spread_days=spread_days),
+            "frequency": frequency,
+            "next_run_at": first_run,
             "is_active": True,
         },
     )
