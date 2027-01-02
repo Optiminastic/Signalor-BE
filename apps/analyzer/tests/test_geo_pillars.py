@@ -696,7 +696,7 @@ class CitedPagesTests(TestCase):
                 raise cited.page_preview.PreviewError("blocked")
             return f"<body>{self.TEXT} Glowbug {'Acme Lamps' if 'names' in url else ''}</body>"
 
-        with patch.object(cited.page_preview, "_fetch", side_effect=fetch):
+        with patch.object(cited.page_preview, "fetch_html", side_effect=fetch):
             found = cited.check(run, ACME)
         self.assertEqual([found[k] for k in ("total", "opened", "mentions", "unknown")], [3, 3, 1, 1])
         self.assertEqual(len(found["pages"]), 1)

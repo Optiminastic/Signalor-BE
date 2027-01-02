@@ -372,3 +372,46 @@ class CountOnlyFindingPagesTests(SimpleTestCase):
     def test_leaves_the_finding_alone_when_the_crawl_did_not_finish(self):
         pages = [{"url": "https://x.com/a", "status": 200, "meta_description": "", "issues": []}]
         self.assertEqual(self.affected(self.job(pages, crawl_status="failed")), [])
+
+
+class CountOnlyLengthTests(SimpleTestCase):
+    """SiteOne says "33 page(s) with a title outside the recommended 10-60 characters"."""
+
+    LONG = "A very long page title that goes on and on well past the sixty characters allowed"
+
+    def job(self, titles, librecrawl=()):
+        pages = [
+            {"url": f"https://x.com/{i}", "status": 200, "title": title, "issues": []}
+            for i, title in enumerate(titles)
+        ]
+        text = "33 page(s) with a title outside the recommended 10-60 characters"
+        return {
+            "codoseo": {"status": "done", "checks": {}, "pages": pages},
+            "siteone": {
+                "status": "done",
+                "findings": [{"aplCode": "title", "status": "NOTICE", "text": text}],
+            },
+            "librecrawl": {"status": "done", "issues": list(librecrawl)},
+        }
+
+    def found(self, job):
+        return {r["finding_code"]: r for r in mapping.recommendations(job)}
+
+    def test_lists_every_page_with_its_title_and_counts_the_same_pages(self):
+        rec = self.found(self.job([self.LONG] * 52 + ["Short", "A title that is fine", ""]))[
+            "sa:title_length"
+        ]
+        self.assertEqual(len(rec["affected_pages"]), 53)
+        self.assertEqual(rec["evidence"]["pages"], 53)
+        self.assertIn("Found on 53 pages.", rec["description"])
+        self.assertEqual(rec["evidence"]["values"][52]["value"], "Short")
+
+    def test_is_not_repeated_when_too_long_already_lists_the_pages(self):
+        pages = ["https://x.com/0"]
+        too_long = {"issue": "Title Too Long", "type": "warning", "pages": pages, "examples": []}
+        self.assertEqual(list(self.found(self.job([self.LONG], [too_long]))), ["sa:title_too_long"])
+        both = self.found(self.job([self.LONG, self.LONG], [too_long]))
+        self.assertEqual(set(both), {"sa:title_too_long", "sa:title_length"})
+
+    def test_is_left_out_when_the_crawl_shows_no_such_page(self):
+        self.assertEqual(self.found(self.job(["A title that is fine"])), {})

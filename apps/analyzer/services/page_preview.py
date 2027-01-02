@@ -69,7 +69,7 @@ def same_site(site_url: str, url: str) -> bool:
     return bool(_host(site_url)) and _host(site_url) == _host(url)
 
 
-def _fetch(url: str) -> str:
+def fetch_html(url: str) -> str:
     session = guarded_session()
     try:
         resp = session.get(url, timeout=FETCH_TIMEOUT, headers={"User-Agent": USER_AGENT}, stream=True)
@@ -97,7 +97,7 @@ def _fetch(url: str) -> str:
 def read_page(url: str) -> str:
     """The page as a browser shows it (headless Chromium), or a plain fetch in local dev."""
     if not renderer_configured():
-        return _fetch(url)
+        return fetch_html(url)
     try:
         return SiteAuditClient.from_settings().render(url)
     except SiteAuditBlocked as exc:

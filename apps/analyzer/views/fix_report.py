@@ -34,7 +34,7 @@ class FixListView(APIView):
 
 
 class FixRewritesView(APIView):
-    """POST runs/s/<slug>/fixes/<id>/rewrites/: a new title or summary for each page of one fix.
+    """POST runs/s/<slug>/fixes/<id>/rewrites/: ready texts for each page of one fix.
 
     Part of the paid content tools: the `content-` route name puts it behind the result gate.
     """
@@ -50,9 +50,13 @@ class FixRewritesView(APIView):
         if rec is None:
             return Response({"error": "Action not found."}, status=status.HTTP_404_NOT_FOUND)
         try:
-            return Response({"rewrites": page_rewrites.write_for(run, rec)})
+            pages = page_rewrites.write_for(run, rec)
         except page_rewrites.PageRewriteError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
+        lead = page_rewrites.lead_field(rec)
+        # `rewrites` is the older shape, for pages opened before the website was updated.
+        rewrites = {url: page["new"][lead] for url, page in pages.items() if lead in page["new"]}
+        return Response({"pages": pages, "rewrites": rewrites})
 
 
 class FixReportView(APIView):
