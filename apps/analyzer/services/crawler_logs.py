@@ -36,8 +36,15 @@ def activity(org, days: int = DEFAULT_DAYS) -> dict:
             {"bot": row["bot"], "label": BOT_LABELS.get(row["bot"], row["bot"]), "hits": row["n"]}
             for row in hits.values("bot").annotate(n=Count("id")).order_by("-n")
         ],
-        "pages": [
-            {"path": row["path"], "hits": row["n"]}
-            for row in hits.values("path").annotate(n=Count("id")).order_by("-n")[:TOP_PAGES]
-        ],
+        "pages": _top_pages(hits),
     }
+
+
+def _top_pages(hits) -> list[dict]:
+    """The most crawled pages, each with how often every bot read it."""
+    top = list(hits.values("path").annotate(n=Count("id")).order_by("-n", "path")[:TOP_PAGES])
+    by_path: dict[str, dict[str, int]] = defaultdict(dict)
+    on_top = hits.filter(path__in=[row["path"] for row in top])
+    for row in on_top.values("path", "bot").annotate(n=Count("id")):
+        by_path[row["path"]][row["bot"]] = row["n"]
+    return [{"path": row["path"], "hits": row["n"], "bots": by_path[row["path"]]} for row in top]

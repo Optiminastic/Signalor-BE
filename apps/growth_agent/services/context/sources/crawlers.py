@@ -27,7 +27,9 @@ def detail(scope: BrandScope, query: Query) -> dict:
         "days": crawler_logs.DEFAULT_DAYS,
         "visits": activity["total_hits"],
         "by_bot": _bots(activity),
-        "most_crawled_pages": activity["pages"][: query.limit],
+        "most_crawled_pages": [
+            {"path": page["path"], "hits": page["hits"]} for page in activity["pages"][: query.limit]
+        ],
         "active_days": len(activity["days"]),
     }
     if not activity["total_hits"]:
