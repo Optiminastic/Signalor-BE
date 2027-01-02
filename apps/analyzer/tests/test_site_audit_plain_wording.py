@@ -42,6 +42,19 @@ class ToolKindTests(TestCase):
         stuffing = "Keyword stuffing detected: 'business' at 2.6% density — diversify vocabulary"
         self.assertEqual(tool_kinds.kind_for("geo", "", stuffing), "keyword_overuse")
 
+    def test_raw_geo_lines_get_a_plain_name(self):
+        lines = {
+            "⚠️ AKAMAI blocks AI crawlers: GPTBot, OAI-SearchBot. Configure your CDN.": "ai_bots_blocked",
+            "⚠️ Content requires JavaScript to render (25 words in raw HTML).": "needs_javascript",
+            "[G-LINKS] Links are not crawlable <a href> elements (JS routes or none)": "links_not_crawlable",
+            "[G-SNIPPET] data-nosnippet hides 11% of the page text": "text_hidden_from_previews",
+            "[G-SITEMAP] No robots.txt, no declared sitemap": "sitemap_missing",
+            "[G-CANONICAL] No rel=canonical: Google picks the canonical on its own": "canonical_missing",
+        }
+        for line, kind in lines.items():
+            with self.subTest(line):
+                self.assertEqual(tool_kinds.kind_for("geo", "k", line), kind)
+
     def test_lighthouse_matches_by_audit_id(self):
         self.assertEqual(tool_kinds.kind_for("lighthouse", "speed-index", "Speed Index"), "slow_page_load")
         self.assertIsNone(tool_kinds.kind_for("lighthouse", "brand-new-audit", "Something"))
