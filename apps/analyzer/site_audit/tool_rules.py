@@ -23,6 +23,51 @@ TOOL_RULES: dict[str, Rule] = {
         dev='publish an RSS or Atom feed and link it in the page head with `<link rel="alternate" '
         'type="application/rss+xml">`.',
     ),
+    "ai_bots_blocked": rule(
+        "Your website turns AI tools away",
+        "technical",
+        "high",
+        30,
+        False,
+        "The protection in front of your site refuses the AI tools that visit it, so they can't read or "
+        "recommend your pages.",
+        "Ask whoever manages your website's security or hosting to let the main AI tools in.",
+        "Then run a new analysis to confirm they get your pages.",
+        dev="allow the verified AI crawlers (GPTBot, OAI-SearchBot, Claude-SearchBot, PerplexityBot, Googlebot) "
+        "in your CDN or firewall bot rules. Match them by their published IP ranges, not by name alone.",
+    ),
+    "needs_javascript": rule(
+        "AI tools see an almost empty page",
+        "technical",
+        "high",
+        120,
+        True,
+        "Your text only appears after scripts run, and most AI tools don't run them, so they miss your content.",
+        "Ask your web developer to send the text with the page itself.",
+        dev="render the main content on the server (SSR, static generation or pre-rendering) so it is in the "
+        "first HTML response.",
+    ),
+    "links_not_crawlable": rule(
+        "Some links can't be followed by Google and AI tools",
+        "technical",
+        "medium",
+        30,
+        True,
+        "Pages that are only reached through these links may never be found.",
+        "Ask your web developer to turn them into normal links.",
+        dev='use `<a href="/page">` with a real address instead of click handlers or script-only routes.',
+    ),
+    "text_hidden_from_previews": rule(
+        "Part of your text is kept out of search previews",
+        "content",
+        "low",
+        15,
+        True,
+        "Google can't show or quote the marked text in its results and AI answers.",
+        "Decide whether that text should be quotable, for example your main description.",
+        "If it should be, ask your web developer to remove the mark from it.",
+        dev="remove the `data-nosnippet` attribute from the elements that may be quoted.",
+    ),
     "ai_bots_not_allowed": rule(
         "Your website doesn't clearly welcome AI tools",
         "technical",

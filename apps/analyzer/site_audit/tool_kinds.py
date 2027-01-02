@@ -76,6 +76,12 @@ def _patterns(*pairs: tuple[str, str]) -> tuple[tuple[re.Pattern, str], ...]:
 
 
 GEO_KIND = _patterns(
+    (r"blocks AI crawlers", "ai_bots_blocked"),
+    (r"requires JavaScript to render", "needs_javascript"),
+    (r"\[G-LINKS\]", "links_not_crawlable"),
+    (r"\[G-SNIPPET\]", "text_hidden_from_previews"),
+    (r"\[G-SITEMAP\]", "sitemap_missing"),
+    (r"\[G-CANONICAL\] No rel=canonical", "canonical_missing"),
     (r"RSS/Atom feed", "news_feed_missing"),
     (r"robots\.txt could not be read", "robots_unreadable"),
     (r"robots\.txt.*(AI bots|Allow rules)", "ai_bots_not_allowed"),
