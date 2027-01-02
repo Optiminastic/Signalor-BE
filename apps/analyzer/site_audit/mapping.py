@@ -15,7 +15,7 @@ import re
 from urllib.parse import urlparse
 
 from apps.analyzer.services.own_brand import brand_key, without_brand
-from apps.analyzer.site_audit import rules, tool_kinds
+from apps.analyzer.site_audit import page_values, rules, tool_kinds
 from apps.analyzer.site_audit.rule import TECHNICAL_DETAIL
 
 FINDING_PREFIX = "sa:"  # keeps Site Audit findings apart from the analyzer's rule codes
@@ -192,10 +192,12 @@ def is_code_fixable(finding_code: str) -> bool | None:
     return name.split(":", 1)[0] in CODE_ENGINES
 
 
-def _render(f: dict) -> dict:
+def _render(f: dict, crawl: dict) -> dict:
     """One Recommendation's fields, in the same shape the analyzer pipeline persists."""
     rule = f["rule"]
     effort = EFFORT[f["priority"]]
+    kept = f["pages"][:MAX_PAGES_KEPT]
+    kind = f["code"].removeprefix(FINDING_PREFIX) if rule else ""
     return {
         "finding_code": f["code"],
         "pillar": f["pillar"],
@@ -209,8 +211,8 @@ def _render(f: dict) -> dict:
         "estimated_minutes": rule.minutes if rule else effort["minutes"],
         "xp_reward": rules.XP_BY_PRIORITY[f["priority"]],
         "source": "analyzer",
-        "affected_pages": f["pages"][:MAX_PAGES_KEPT],
-        "evidence": {"pages": len(f["pages"])},
+        "affected_pages": kept,
+        "evidence": {"pages": len(f["pages"]), **page_values.evidence(kind, kept, crawl)},
     }
 
 
@@ -467,7 +469,7 @@ def recommendations(job: dict) -> list[dict]:
     crawl_checked = crawl.get("status") == "done" and any(
         p.get("status") == HTTP_OK for p in crawl.get("pages") or []
     )
-    return [_render(f) for f in by_code.values() if not _has_nothing_to_act_on(f, crawl_checked)]
+    return [_render(f, crawl) for f in by_code.values() if not _has_nothing_to_act_on(f, crawl_checked)]
 
 
 # ── Competitors, score, Overview ───────────────────────────────────────────

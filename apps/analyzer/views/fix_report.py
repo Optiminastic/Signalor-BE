@@ -12,7 +12,7 @@ from rest_framework.views import APIView
 
 from core.permissions.throttling import ExpensiveThrottle, PollingThrottle
 
-from ..services import fix_report, fix_sheet
+from ..services import fix_report, fix_sheet, page_rewrites
 from ._shared import _scoped_run
 
 logger = logging.getLogger("apps")
@@ -31,6 +31,28 @@ class FixListView(APIView):
         if err:
             return err
         return Response(fix_report.build(run))
+
+
+class FixRewritesView(APIView):
+    """POST runs/s/<slug>/fixes/<id>/rewrites/: a new title or summary for each page of one fix.
+
+    Part of the paid content tools: the `content-` route name puts it behind the result gate.
+    """
+
+    permission_classes = [AllowAny]
+    throttle_classes = [ExpensiveThrottle]
+
+    def post(self, request, slug: str, rec_id: int) -> Response:
+        run, err = _scoped_run(request, slug)
+        if err:
+            return err
+        rec = run.recommendations.filter(pk=rec_id).first()
+        if rec is None:
+            return Response({"error": "Action not found."}, status=status.HTTP_404_NOT_FOUND)
+        try:
+            return Response({"rewrites": page_rewrites.write_for(run, rec)})
+        except page_rewrites.PageRewriteError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_422_UNPROCESSABLE_ENTITY)
 
 
 class FixReportView(APIView):
