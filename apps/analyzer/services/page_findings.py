@@ -15,7 +15,6 @@ from apps.organizations.models import BrandProfile
 from ..models import AnalysisRun, UserAction
 
 MAX_FINDINGS = 6
-_OPEN = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
 
 
 def same_page(a: str, b: str) -> bool:
@@ -39,7 +38,9 @@ def _pages(rec) -> list[str]:
 def page_findings(run: AnalysisRun, url: str) -> list[dict]:
     """The run's open actions whose finding was seen on ``url``, most important first."""
     actions = (
-        UserAction.objects.filter(analysis_run=run, status__in=_OPEN, recommendation__isnull=False)
+        UserAction.objects.filter(
+            analysis_run=run, status__in=UserAction.OPEN_STATUSES, recommendation__isnull=False
+        )
         .select_related("recommendation")
         .order_by("recommendation__daily_priority_rank", "id")
     )

@@ -20,8 +20,6 @@ from . import rules, tool_kinds, wording
 from .mapping import DESCRIPTION_MAX, FINDING_PREFIX, TITLE_MAX
 from .rule import TECHNICAL_DETAIL, Rule
 
-OPEN = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
-
 
 @dataclass
 class Totals:
@@ -90,7 +88,7 @@ def _apply(rec: Recommendation, code: str, fields: dict) -> None:
     for name, value in {**fields, "finding_code": code}.items():
         setattr(rec, name, value)
     rec.save()
-    UserAction.objects.filter(recommendation=rec, status__in=OPEN).update(
+    UserAction.objects.filter(recommendation=rec, status__in=UserAction.OPEN_STATUSES).update(
         title=rec.title[:TITLE_MAX], description=rec.description
     )
 

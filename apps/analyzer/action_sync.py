@@ -77,7 +77,7 @@ PILLAR_KIND = {
 # Statuses that mean "this task is still on the user's plate". An open task for a
 # finding must never be duplicated by a later run; a finished one may legitimately
 # come back, because the finding reappearing is a regression worth re-raising.
-_OPEN_STATUSES = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
+_OPEN_STATUSES = UserAction.OPEN_STATUSES
 
 
 def _identity(finding_code: str, title: str) -> str:

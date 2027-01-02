@@ -149,8 +149,12 @@ class UserAction(models.Model):
     class ActionStatus(models.TextChoices):
         PENDING = "pending", "Pending"
         IN_PROGRESS = "in_progress", "In Progress"
+        AWAITING_CLIENT = "awaiting_client", "Awaiting client"
         COMPLETED = "completed", "Completed"
         VERIFIED = "verified", "Verified (Score Improved)"
+
+    # Still on someone's plate: not done, whoever it waits for.
+    OPEN_STATUSES = (ActionStatus.PENDING, ActionStatus.IN_PROGRESS, ActionStatus.AWAITING_CLIENT)
 
     user_email = models.EmailField(db_index=True)
     # Agency teammate this task is assigned to (blank = unassigned). Distinct from
@@ -630,4 +634,3 @@ class ContentSuggestion(models.Model):
 
     def __str__(self):
         return f"ContentSuggestion<{self.target_field} {self.url}>"
-
