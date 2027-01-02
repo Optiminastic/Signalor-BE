@@ -133,15 +133,19 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | ssh -i ~/.ssh/deploy_key -o BatchMode=yes "$SSH_USER@$SSH_HOST" "$REMOTE"
           echo "Pulled $IMAGE, $SITE_AUDIT_IMAGE and $LIBRECRAWL_IMAGE at $TAG on the server, tagged :latest."
 
-      - name: Trigger Coolify deployment
+      # Restart, not /deploy: /deploy always runs `docker compose pull` first, and when the
+      # server has no valid ghcr.io login that pull fails and the old containers keep running.
+      # The images are already on the server (step above). Restart checks they are all there
+      # before it stops anything, then starts them.
+      - name: Restart the service in Coolify
         env:
           COOLIFY_TOKEN: ${{ secrets.COOLIFY_TOKEN }}
         run: |
           set -euo pipefail
           code=$(curl -sS -o /tmp/coolify-resp -w '%{http_code}' -X POST \
             -H "Authorization: Bearer ${COOLIFY_TOKEN}" \
-            "${COOLIFY_URL}/api/v1/deploy?uuid=${COOLIFY_SERVICE_UUID}&force=true")
-          echo "Coolify deploy HTTP ${code}"
+            "${COOLIFY_URL}/api/v1/services/${COOLIFY_SERVICE_UUID}/restart?latest=false")
+          echo "Coolify restart HTTP ${code}"
           cat /tmp/coolify-resp; echo
           test "${code}" = "200"
 
@@ -157,5 +161,5 @@ jobs:
             if [ "$live" = "$WANT" ]; then echo "Live is running $WANT."; exit 0; fi
             sleep 10
           done
-          echo "::error::Live did not switch to $WANT (it reports '${live:-no version}'). Open the service's startup log in Coolify; 'unauthorized' means the server's ghcr.io login is missing or expired."
+          echo "::error::Live did not switch to $WANT (it reports '${live:-no version}'). Open the service's startup log in Coolify."
           exit 1
