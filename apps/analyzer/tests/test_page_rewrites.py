@@ -180,6 +180,23 @@ class WriteForTests(RewritesCase):
         self.assertEqual(ask.call_count, 3)
         self.assertEqual(pages[urls[19]]["new"]["title"], "Service page number 19 | Brand")
 
+    def test_more_pages_than_one_round_are_finished_by_asking_again(self):
+        urls = [f"https://brand.in/p{i}" for i in range(40)]
+        self.live = {u: live() for u in urls}
+
+        def answer(prompt, *_a, **_k):
+            paths = [line.split("/p")[1] for line in prompt.splitlines() if line.startswith("[")]
+            return self.plan(*("x" * 61 if n == "0" else f"Service page number {n} | Brand" for n in paths))
+
+        rec = self.make_rec(affected_pages=urls)
+        with mock.patch(ASK, side_effect=answer):
+            first = page_rewrites.write_for(self.run, rec)
+            every = page_rewrites.write_for(self.run, rec)
+        self.assertEqual((len(first), set(every)), (page_rewrites.PAGES_PER_ROUND, set(urls)))
+        # The one that never fits doesn't hold up the rest, and is still "shared" with them.
+        self.assertEqual([u for u in urls if "title" not in every[u]["new"]], [urls[0]])
+        self.assertEqual(every[urls[39]]["state"]["title"], "shared")
+
     def test_a_page_that_cannot_be_opened_uses_what_the_analysis_read(self):
         self.live = dict.fromkeys(self.urls)
         values = [{"url": self.urls[0], "value": "Ads", "about": "Ad testing"}]

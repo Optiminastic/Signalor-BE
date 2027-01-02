@@ -24,8 +24,9 @@ from .page_meta import DESCRIPTION, GOOD, HEADING, KEYWORDS, TITLE, UNREAD
 
 PURPOSE = "page-rewrites"
 MAX_TOKENS = 4000
-MAX_PAGES = 25
+PAGES_PER_ROUND = 32  # written per request; the website asks again until every page has its text
 PAGES_PER_CALL = 8
+TRIES = 2  # a page whose main text didn't fit the rules is asked for once more
 # What we ask the writer for, and the widest we still accept.
 AIM = {TITLE: (45, 60), DESCRIPTION: (120, 160), HEADING: (20, 70)}
 ACCEPT = {TITLE: (20, 60), DESCRIPTION: (90, 160), HEADING: (8, 70)}
@@ -145,8 +146,9 @@ def _write(run: AnalysisRun, jobs: list[dict], used: dict[str, set[str]]) -> Non
         plans = [pool.submit(propagate(_ask), brand, notes, batch) for batch in batches]
     for batch, plan in zip(batches, plans, strict=True):
         for copy in (plan.result() or PageCopyPlan()).pages:
-            if 0 <= copy.page < len(batch) and not batch[copy.page]["new"]:
-                batch[copy.page]["new"] = _accepted(copy, batch[copy.page], used)
+            if 0 <= copy.page < len(batch):
+                job = batch[copy.page]
+                job["new"] = {**_accepted(copy, job, used), **job["new"]}
 
 
 def _now(evidence: dict, urls: list[str]) -> dict[str, dict | None]:
@@ -158,6 +160,16 @@ def _now(evidence: dict, urls: list[str]) -> dict[str, dict | None]:
             seen = {**dict.fromkeys(page_meta.FIELDS, ""), HEADING: crawled[url].get("about") or ""}
             pages[url] = {**seen, field: crawled[url].get("value") or "", "partial": True}
     return pages
+
+
+def _others(evidence: dict, saved: dict, urls: list[str]) -> dict[str, dict]:
+    """The pages not read this time, as last seen, so "shared" is judged against the whole list."""
+    field, blank = evidence.get("field"), dict.fromkeys(page_meta.FIELDS, "")
+    crawled = {}
+    if field in page_meta.FIELDS:
+        crawled = {v["url"]: {**blank, field: v.get("value") or ""} for v in evidence.get("values") or []}
+    seen = {**crawled, **{url: {**blank, **page["now"]} for url, page in saved.items()}}
+    return {url: page for url, page in seen.items() if url not in urls}
 
 
 def _states(pages: dict[str, dict | None], field: str | None) -> dict[str, dict[str, str]]:
@@ -175,9 +187,9 @@ def _job(url: str, now: dict | None, states: dict[str, str], lead: str) -> dict:
 
 
 def write_for(run: AnalysisRun, rec: Recommendation) -> dict[str, dict]:
-    """url -> {now, state, new}: the saved ones, plus any page that still has no text."""
+    """url -> {now, state, new}: the saved ones, plus the next pages that still have no text."""
     lead = lead_field(rec)
-    urls = list(dict.fromkeys(rec.affected_pages or []))[:MAX_PAGES]
+    urls = list(dict.fromkeys(rec.affected_pages or []))
     if lead is None or not urls:
         raise PageRewriteError("This action has no page texts to write.")
     evidence = rec.evidence if isinstance(rec.evidence, dict) else {}
@@ -185,12 +197,15 @@ def write_for(run: AnalysisRun, rec: Recommendation) -> dict[str, dict]:
     missing = [u for u in urls if lead not in (saved.get(u) or {}).get("new", {})]
     if not missing:
         return saved
-    # Every page is read again, so "shared" is judged against the whole list.
-    now = _now(evidence, urls)
-    states = _states(now, evidence.get("field"))
+    # Pages never tried come first, so one that can't be written never holds up the others.
+    missing = sorted(missing, key=lambda url: url in saved)[:PAGES_PER_ROUND]
+    now = _now(evidence, missing)
+    states = _states({**now, **_others(evidence, saved, missing)}, evidence.get("field"))
     jobs = [_job(url, now[url], states[url], lead) for url in missing]
     used = {f: {p["new"][f].lower() for p in saved.values() if f in p["new"]} for f in page_meta.FIELDS}
-    _write(run, jobs, used)
+    for _ in range(TRIES):
+        if todo := [job for job in jobs if lead not in job["new"]]:
+            _write(run, todo, used)
     if not saved and not any(job["new"] for job in jobs):
         raise PageRewriteError("We couldn't write these right now. Please try again.")
     for job in jobs:

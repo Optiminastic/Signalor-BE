@@ -23,7 +23,7 @@ FINDING_CODE_MAX = 80  # Recommendation.finding_code max_length
 TITLE_MAX = 255
 DESCRIPTION_MAX = 600
 ACTION_MAX = 1200
-MAX_PAGES_KEPT = 25  # affected pages stored per finding
+MAX_PAGES_KEPT = 1000  # affected pages stored per finding: the largest crawl a plan allows
 HTTP_OK = 200
 # Statuses that mean "the server refused our crawler", not "the URL is broken".
 BOT_REFUSED = {401, 403, 406, 429, 999}
@@ -407,13 +407,39 @@ EMPTY_FIELD_KINDS = {
     "description_missing": "meta_description",
     "h1_missing": "h1",
 }
+# The same for lengths: the field, the shortest and longest the tool accepts, and the findings
+# that already list these pages when another engine ran.
+LENGTH_KINDS = {
+    "title_length": ("title", 10, 60, ("title_too_long", "title_too_short")),
+    "description_length": ("meta_description", 50, 160, ("description_too_long", "description_too_short")),
+}
+
+
+def _has_problem(kind: str, page: dict) -> bool:
+    """Whether CodoSEO's crawl shows this page has the problem a count-only tool reported."""
+    if kind in EMPTY_FIELD_KINDS:
+        return not page.get(EMPTY_FIELD_KINDS[kind])
+    field, shortest, longest, _ = LENGTH_KINDS[kind]
+    length = len(" ".join(str(page.get(field) or "").split()))
+    return length > 0 and not shortest <= length <= longest
+
+
+def _drop_repeats(by_code: dict[str, dict]) -> None:
+    """Remove "too long or too short" when "too long" and "too short" list all its pages."""
+    for kind, (_, _, _, others) in LENGTH_KINDS.items():
+        code = f"{FINDING_PREFIX}{kind}"
+        listed = [by_code[o] for o in (f"{FINDING_PREFIX}{k}" for k in others) if o in by_code]
+        if code not in by_code or not listed:
+            continue
+        if set(by_code[code]["pages"]) <= {url for f in listed for url in f["pages"]}:
+            del by_code[code]
 
 
 def _backfill_pages(by_code: dict[str, dict], job: dict) -> None:
     """Name the pages for a finding that arrived as a bare count.
 
-    Only pages whose field is truly empty in CodoSEO's crawl are added, so a finding is
-    never given pages it does not apply to; when the crawl shows none, it stays as it was.
+    Only pages where CodoSEO's crawl shows the problem are added, so a finding is never
+    given pages it does not apply to; when the crawl shows none, it stays as it was.
     """
     crawl = job.get("codoseo") or {}
     if crawl.get("status") != "done":
@@ -421,10 +447,9 @@ def _backfill_pages(by_code: dict[str, dict], job: dict) -> None:
     pages = [p for p in crawl.get("pages") or [] if p.get("status") == HTTP_OK]
     for f in by_code.values():
         kind = f["code"].removeprefix(FINDING_PREFIX) if f.get("rule") else ""
-        field = EMPTY_FIELD_KINDS.get(kind)
-        if f["pages"] or not field:
+        if f["pages"] or kind not in {*EMPTY_FIELD_KINDS, *LENGTH_KINDS}:
             continue
-        f["pages"] = _unique([p["url"] for p in pages if not p.get(field)])
+        f["pages"] = _unique([p["url"] for p in pages if _has_problem(kind, p)])
 
 
 def _has_nothing_to_act_on(f: dict, crawl_checked: bool) -> bool:
@@ -432,10 +457,10 @@ def _has_nothing_to_act_on(f: dict, crawl_checked: bool) -> bool:
 
     Its action would say "open the affected pages listed below" with no list, so it could
     never be completed. The tool's own sentence, which a catalogue match keeps as a
-    technical detail, is not an example of anything. A kind the catalogue knows keeps its curated steps, except the
-    three a count-only tool reports (``EMPTY_FIELD_KINDS``): once CodoSEO's crawl has
-    finished, loaded pages and shows none with the field empty, the tool's count is not
-    borne out.
+    technical detail, is not an example of anything. A kind the catalogue knows keeps its
+    curated steps, except those a count-only tool reports (``EMPTY_FIELD_KINDS``,
+    ``LENGTH_KINDS``): once CodoSEO's crawl has finished, loaded pages and shows none with
+    the problem, the tool's count is not borne out.
     """
     examples = [e for e in f["examples"] if not e.startswith(TECHNICAL_DETAIL)]
     if f["pages"] or examples:
@@ -443,7 +468,7 @@ def _has_nothing_to_act_on(f: dict, crawl_checked: bool) -> bool:
     if f["rule"] is None:
         return not f["fix"]
     kind = f["code"].removeprefix(FINDING_PREFIX)
-    return crawl_checked and kind in EMPTY_FIELD_KINDS
+    return crawl_checked and kind in {*EMPTY_FIELD_KINDS, *LENGTH_KINDS}
 
 
 def recommendations(job: dict) -> list[dict]:
@@ -465,6 +490,7 @@ def recommendations(job: dict) -> list[dict]:
             else:
                 by_code[f["code"]] = f
     _backfill_pages(by_code, job)
+    _drop_repeats(by_code)
     crawl = job.get("codoseo") or {}
     crawl_checked = crawl.get("status") == "done" and any(
         p.get("status") == HTTP_OK for p in crawl.get("pages") or []
