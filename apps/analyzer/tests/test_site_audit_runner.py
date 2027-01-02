@@ -47,7 +47,7 @@ class FakeClient:
             raise self.fail
         return "job1"
 
-    def wait(self, job_id, on_progress=None):
+    def wait(self, job_id, on_progress=None, *, max_pages=100):
         if on_progress:
             on_progress({**self.snap, "finished": False, "percent": 50, "lighthouse": {"status": "running"}})
         return self.snap
