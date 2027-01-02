@@ -3,10 +3,11 @@
 from datetime import UTC, datetime
 from unittest.mock import patch
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from apps.analyzer.services import page_signals as ps
+from apps.analyzer.services.cited_page_inspector import authority
 from apps.analyzer.services.page_gaps import compare_signals
 from apps.analyzer.tests.auth_helpers import signed_in
 from apps.analyzer.tests.test_cited_urls import OWNER, CitedUrlsCase
@@ -97,6 +98,50 @@ class BestSectionTests(SimpleTestCase):
         self.assertIsNone(ps.best_section(sections, []))
 
 
+class ChunkTests(SimpleTestCase):
+    HTML = """<h2>Prices</h2><table><tr><td>HubSpot starter plan costs nothing at all</td></tr></table>
+    <details><summary>Is HubSpot free?</summary><p>Yes, it is free to start.</p></details>
+    <dl><dt>Who is it for?</dt><dd>Small sales teams.</dd></dl>"""
+
+    def chunks(self):
+        return ps.page_chunks(ps.make_soup(self.HTML))
+
+    def test_tables_and_faqs_are_chunks_of_their_own(self):
+        kinds = [(c.get("kind"), c["heading"]) for c in self.chunks()]
+        self.assertIn(("table", "Prices"), kinds)
+        self.assertIn(("faq", "Is HubSpot free?"), kinds)
+        self.assertIn(("faq", "Who is it for?"), kinds)
+
+    def test_an_answer_taken_from_a_table_points_at_the_table(self):
+        best = ps.best_section(self.chunks(), ["The HubSpot starter plan costs nothing at all."])
+        self.assertEqual((best["kind"], best["heading"]), ("table", "Prices"))
+
+    def test_relevancy_is_the_share_of_topic_words_covered(self):
+        self.assertEqual(ps.relevancy(self.chunks(), ["what is the best free plan"]), 100)
+        self.assertEqual(ps.relevancy(self.chunks(), ["free invoicing"]), 50)
+        self.assertIsNone(ps.relevancy(self.chunks(), ["what is the best"]))
+
+
+class AuthorityTests(TestCase):
+    LOOKUP = "apps.analyzer.services.domain_rank.fetch_domain_metrics"
+
+    def test_a_looked_up_rank_is_kept_and_not_paid_for_twice(self):
+        found = {"g2.com": {"referring_domains": 9, "backlinks": 20, "rank": 734}}
+        with patch(self.LOOKUP, return_value=found) as lookup:
+            self.assertEqual(authority("g2.com"), 7.3)
+            self.assertEqual(authority("g2.com"), 7.3)
+        lookup.assert_called_once()
+
+    def test_a_failed_lookup_is_unknown_not_an_error(self):
+        from apps.integrations.services.dataforseo import DataForSEONotConfigured
+
+        with (
+            patch(self.LOOKUP, side_effect=DataForSEONotConfigured("no key")),
+            patch("apps.integrations.services.openpagerank.fetch_page_rank", return_value={"found": False}),
+        ):
+            self.assertIsNone(authority("g2.com"))
+
+
 class GapTests(SimpleTestCase):
     def sig(self, **over):
         base = {"age_days": 10, "tables": 2, "lists": 3, "questions": 4, "schema": ["Article"], "words": 900}
@@ -127,7 +172,7 @@ class InspectEndpointTests(CitedUrlsCase):
         html = PAGE if url == CITED else "<title>Brand</title><p>short</p>"
         return {
             "signals": ps.inspect_html(html, url, NOW),
-            "sections": ps.split_sections(ps.make_soup(html)),
+            "sections": ps.page_chunks(ps.make_soup(html)),
         }
 
     def test_inspects_a_cited_page_and_compares_it_with_yours(self):
@@ -145,6 +190,10 @@ class InspectEndpointTests(CitedUrlsCase):
         self.assertEqual(body["signals"]["format_label"], "Listicle")
         self.assertEqual(body["influential_section"]["heading"], "HubSpot")
         self.assertEqual(body["authority"], 4.2)
+        self.assertEqual(body["influential_section"]["kind"], "section")
+        self.assertEqual(body["site"], {"pages": 1, "citations": 1})
+        self.assertEqual(body["own_url"], "https://brand.in")
+        self.assertIsNotNone(body["relevancy"])
         self.assertTrue(any(g["signal"] == "Tables" for g in body["gaps"]))
 
     def test_a_page_that_cannot_be_fetched_still_answers(self):

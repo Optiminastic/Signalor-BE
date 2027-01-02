@@ -35,6 +35,11 @@ _COMPARISON = re.compile(r"\bvs\.?\b|\bversus\b|\balternatives?\b|\bcompar(e|iso
 _GUIDE = re.compile(r"\bhow to\b|\bguide\b|\btutorial\b|\bwhat is\b|\bstep[- ]by[- ]step\b", re.I)
 _REVIEW = re.compile(r"\breviews?\b|\brated\b|\bpros and cons\b", re.I)
 _WORDS = re.compile(r"[a-z0-9']+")
+# Words that say nothing about a prompt's topic, so they never count towards relevancy.
+_STOP_WORDS = frozenset(
+    "a an and are as at be best by can do does for from how i in is it me my of on or our should "
+    "that the their this to top us we what when where which who why will with you your".split()
+)
 
 
 def make_soup(html: str) -> BeautifulSoup:
@@ -150,6 +155,49 @@ def split_sections(soup: BeautifulSoup) -> list[dict]:
     return sections[:MAX_SECTIONS]
 
 
+def _text_of(tag) -> str:
+    return tag.get_text(" ", strip=True)
+
+
+def table_chunks(soup: BeautifulSoup) -> list[dict]:
+    """Each table as its own chunk, named by its caption or the heading above it."""
+    chunks = []
+    for table in soup.find_all("table"):
+        text = _text_of(table)[:SECTION_CHARS]
+        caption = table.find("caption") or table.find_previous(["h1", "h2", "h3", "h4"])
+        if text:
+            chunks.append({"heading": _text_of(caption) if caption else "", "text": text, "kind": "table"})
+    return chunks[:MAX_SECTIONS]
+
+
+def faq_chunks(soup: BeautifulSoup) -> list[dict]:
+    """Each visible question and its answer: ``<details>`` blocks and ``<dl>`` pairs."""
+    chunks = []
+    for block in soup.find_all("details"):
+        question = block.find("summary")
+        if question:
+            chunks.append({"heading": _text_of(question), "text": _text_of(block)[:SECTION_CHARS]})
+    for term in soup.find_all("dt"):
+        answer = term.find_next_sibling("dd")
+        if answer:
+            chunks.append({"heading": _text_of(term), "text": _text_of(answer)[:SECTION_CHARS]})
+    return [{**c, "kind": "faq"} for c in chunks if c["text"]][:MAX_SECTIONS]
+
+
+def page_chunks(soup: BeautifulSoup) -> list[dict]:
+    """Everything an answer can lift from: tables and FAQs first, then the headed sections."""
+    return [*table_chunks(soup), *faq_chunks(soup), *split_sections(soup)]
+
+
+def relevancy(chunks: list[dict], prompts: list[str]) -> int | None:
+    """Share (0-100) of the prompts' topic words the page covers. None when there are no such words."""
+    wanted = {w for p in prompts for w in _WORDS.findall(p.lower())} - _STOP_WORDS
+    if not wanted:
+        return None
+    covered = {w for c in chunks for w in _WORDS.findall(f"{c['heading']} {c['text']}".lower())}
+    return round(100 * len(wanted & covered) / len(wanted))
+
+
 def _shingles(text: str) -> set[tuple[str, ...]]:
     words = _WORDS.findall(text.lower())
     return {tuple(words[i : i + SHINGLE]) for i in range(max(0, len(words) - SHINGLE + 1))}
@@ -163,7 +211,12 @@ def best_section(sections: list[dict], answers: list[str]) -> dict | None:
         mine = _shingles(f"{section['heading']} {section['text']}")
         shared = len(mine & answer_shingles)
         if shared and (best is None or shared > best["shared"]):
-            best = {"heading": section["heading"], "snippet": section["text"][:300], "shared": shared}
+            best = {
+                "heading": section["heading"],
+                "snippet": section["text"][:300],
+                "shared": shared,
+                "kind": section.get("kind", "section"),
+            }
     return best
 
 

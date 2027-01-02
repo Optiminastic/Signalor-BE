@@ -62,7 +62,7 @@ def _download(url: str) -> str | None:
 
 def read_page(url: str) -> dict | None:
     """Signals and sections of one page, cached a week. None when it cannot be fetched."""
-    key = _cache_key("cited-page", url)
+    key = _cache_key("cited-page-v2", url)  # v2: tables and FAQs are chunks too
     cached = cache.get(key)
     if cached is not None:
         return cached or None
@@ -73,7 +73,7 @@ def read_page(url: str) -> dict | None:
     soup = page_signals.make_soup(html)
     page = {
         "signals": page_signals.inspect_html(html, url, datetime.now(UTC)),
-        "sections": page_signals.split_sections(soup),
+        "sections": page_signals.page_chunks(soup),
     }
     cache.set(key, page, CACHE_SECONDS)
     return page
@@ -114,10 +114,15 @@ def domain_type(domain: str) -> str:
 
 
 def authority(domain: str) -> float | None:
-    """The domain's Open PageRank (0-10), or None when not configured or not indexed."""
+    """The domain's authority (0-10) from DataForSEO, else Open PageRank. None when neither knows it."""
     from apps.integrations.services.openpagerank import fetch_page_rank
 
+    from .domain_rank import domain_rank
+
     try:
+        rank = domain_rank(domain)
+        if rank:
+            return round(rank / 100, 1)
         data = fetch_page_rank(domain)
     except Exception:  # noqa: BLE001
         # Optional enrichment: a failure here must never block the inspector.
@@ -125,7 +130,7 @@ def authority(domain: str) -> float | None:
     return round(data["page_rank_decimal"], 1) if data.get("found") else None
 
 
-def inspect_cited_page(url: str, answers: list[str], own_url: str) -> dict:
+def inspect_cited_page(url: str, answers: list[str], own_url: str, prompts: list[str] = ()) -> dict:
     """Everything the inspector shows for one cited page, with the brand's own page to compare."""
     domain = urlsplit(url).netloc.lower().removeprefix("www.")
     page = read_page(url)
@@ -142,6 +147,8 @@ def inspect_cited_page(url: str, answers: list[str], own_url: str) -> dict:
     signals = page["signals"]
     result["signals"] = {**signals, "format_label": page_signals.FORMAT_LABELS[signals["format"]]}
     result["influential_section"] = page_signals.best_section(page["sections"], answers)
+    result["relevancy"] = page_signals.relevancy(page["sections"], list(prompts))
+    result["own_url"] = own_url
     yours = read_page(own_url) if own_url else None
     result["you"] = yours["signals"] if yours else None
     result["gaps"] = compare_signals(signals, yours["signals"]) if yours else []
