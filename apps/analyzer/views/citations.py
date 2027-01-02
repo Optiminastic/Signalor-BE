@@ -511,7 +511,7 @@ class RankingsView(APIView):
 
         brand_sentiment = _brand_sentiment(run)
 
-        # Brand avg position (compute_prompt_score style: inverse-position mean).
+        # Brand avg position (the plain mean, as compute_prompt_score shows it).
         positions = list(
             brand_results.filter(brand_mentioned=True, rank_position__gt=0).values_list(
                 "rank_position", flat=True
@@ -519,9 +519,7 @@ class RankingsView(APIView):
         )
         brand_avg_position = None
         if positions:
-            avg_inv = sum(1.0 / p for p in positions) / len(positions)
-            if avg_inv > 0:
-                brand_avg_position = f"#{round(1.0 / avg_inv, 1)}"
+            brand_avg_position = f"#{round(sum(positions) / len(positions), 1)}"
 
         brand_company = (
             visibility_brand_label(run.url or "", run.brand_name or "") or run.brand_name or run.url

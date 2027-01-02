@@ -1548,6 +1548,7 @@ class UsageView(APIView):
             get_account_type,
             get_plan_limits,
             is_internal_email,
+            prompt_allowance,
         )
 
         email, err = resolve_request_email(request, require_verified=True)
@@ -1564,8 +1565,8 @@ class UsageView(APIView):
         # Projects (orgs) owned by this email
         projects_used = Organization.objects.filter(owner_email=email).count()
 
-        # Prompts that consume quota — same scoping as enforcement (non-deleted,
-        # current billing period) so the bar matches what actually gates the user.
+        # Prompts that consume quota - same scoping as enforcement (what each brand
+        # tracks now) so the bar matches what actually gates the user.
         prompts_used = _tracked_prompt_count(email)
 
         # Analysis runs this month
@@ -1632,7 +1633,7 @@ class UsageView(APIView):
         # verbatim — "1 / 1000 projects, 0%" — which reads as a real allowance
         # nobody sells. AGENCY_MAX_PROJECTS is the uncapped marker, not a limit.
         projects_cap = 0 if (is_internal or max_projects >= AGENCY_MAX_PROJECTS) else max_projects
-        prompts_cap = _cap("max_prompts")
+        prompts_cap = 0 if is_internal else prompt_allowance(email)
 
         return Response(
             {

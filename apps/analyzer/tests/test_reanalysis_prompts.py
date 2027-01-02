@@ -3,6 +3,7 @@
 Run: python manage.py test apps.analyzer.tests.test_reanalysis_prompts
 """
 
+import os
 from contextlib import ExitStack
 from datetime import timedelta
 from unittest import mock
@@ -10,8 +11,11 @@ from unittest import mock
 from django.test import TestCase
 from django.utils import timezone
 
+from apps.accounts.models import AccountProfile, Subscription
+from apps.accounts.subscription_utils import prompt_allowance, prompt_batch_would_exceed
+from apps.accounts.subscription_utils import tracked_prompts as quota_prompts
 from apps.analyzer.models import AnalysisRun, PromptTrack
-from apps.analyzer.services.brand_prompts import MAX_CARRIED_PROMPTS, tracked_prompts
+from apps.analyzer.services.brand_prompts import MIN_CARRIED_PROMPTS, tracked_prompts
 from apps.organizations.models import Organization
 
 OWNER = "owner@gifts.example"
@@ -53,11 +57,18 @@ class TrackedPromptsTests(TestCase):
         run = make_run(self.org)
         track(run, "Same")
         track(run, " same ")
-        for i in range(MAX_CARRIED_PROMPTS + 5):
+        for i in range(MIN_CARRIED_PROMPTS + 5):
             track(run, f"prompt {i}")
         prompts = tracked_prompts(self.org)
         self.assertEqual(prompts[0], "Same")
-        self.assertEqual(len(prompts), MAX_CARRIED_PROMPTS)
+        self.assertEqual(len(prompts), MIN_CARRIED_PROMPTS)
+
+    def test_carries_as_many_as_the_plan_sells(self):
+        run = make_run(self.org)
+        for i in range(60):
+            track(run, f"prompt {i}")
+        self.assertEqual(len(tracked_prompts(self.org, 20)), 20)
+        self.assertEqual(len(tracked_prompts(self.org, 50)), 50)
 
     def test_no_brand_or_no_prompts_is_empty(self):
         self.assertEqual(tracked_prompts(None), [])
@@ -111,3 +122,43 @@ class StartAnalysisCarriesPromptsTests(TestCase):
     def test_onboarding_prompts_win_over_tracked_ones(self):
         run = self.start(verify_org_workspace=True, brand_name="Gifts", prompts=["a brand new prompt"])
         self.assertEqual(run.onboarding_prompts, ["a brand new prompt"])
+
+
+@mock.patch.dict(os.environ, {"ENFORCE_PLAN_LIMITS": "true", "SUBSCRIPTION_REQUIRED": "true"})
+class PromptQuotaTests(TestCase):
+    """A plan's prompts are what its brands track now, not every analysis that asked them."""
+
+    def setUp(self):
+        self.org = self.brand("gifts")
+        self.plan("basic")
+
+    def brand(self, name):
+        return Organization.objects.create(name=name, url=f"https://{name}.example/", owner_email=OWNER)
+
+    def plan(self, key):
+        Subscription.objects.update_or_create(email=OWNER, defaults={"plan": key, "status": "active"})
+
+    def fill(self, org, count=10, days_ago=0):
+        run = make_run(org, days_ago=days_ago)
+        for i in range(count):
+            track(run, f"{org.name} prompt {i}")
+
+    def test_asking_the_same_prompts_again_does_not_use_more_of_the_plan(self):
+        self.fill(self.org, days_ago=2)
+        self.fill(self.org, days_ago=1)
+        self.assertEqual(quota_prompts(OWNER).count(), 10)
+
+    def test_a_full_plan_can_still_analyse_its_brand_again(self):
+        self.fill(self.org)
+        self.assertEqual(prompt_batch_would_exceed(OWNER, 10, self.org), (False, ""))
+
+    def test_a_brand_with_no_prompts_still_counts_against_a_full_plan(self):
+        self.fill(self.org)
+        self.assertTrue(prompt_batch_would_exceed(OWNER, 10, self.brand("second"))[0])
+
+    def test_an_agency_gets_its_prompts_for_every_brand(self):
+        AccountProfile.objects.create(email=OWNER, account_type="agency")
+        self.plan("agency_basic")
+        self.assertEqual(prompt_allowance(OWNER), 30)
+        self.fill(self.org)
+        self.assertFalse(prompt_batch_would_exceed(OWNER, 10, self.brand("second"))[0])

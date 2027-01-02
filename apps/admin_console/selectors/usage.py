@@ -26,6 +26,7 @@ from apps.accounts.subscription_utils import (
     is_plan_limits_enforcement_enabled,
     plan_limits_without_overrides,
     plan_max_projects,
+    prompt_allowance,
 )
 from apps.analyzer.models import AnalysisRun, PromptTrack
 from apps.analyzer.services.llm_spend import WINDOW_DAYS as SPEND_WINDOW_DAYS
@@ -117,10 +118,10 @@ def account_usage(email: str) -> dict:
             key="max_prompts",
             label="Tracked prompts",
             used=_tracked_prompt_count(email),
-            limit=float(limits["max_prompts"]),
+            limit=float(prompt_allowance(email)),
             plan_limit=float(plan["max_prompts"]),
             unit="count",
-            window="Current billing period",
+            window="Tracked now",
             scope="account",
             override=overrides.get("max_prompts"),
         ),

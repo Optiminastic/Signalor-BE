@@ -74,6 +74,11 @@ class AgentPlanTests(TestCase):
         pillars = {g["pillar"] for g in body["groups"]}
         self.assertEqual(pillars, {"On-site", "Content", "Off-page"})
 
+    def test_each_action_names_the_rule_behind_it(self):
+        Recommendation.objects.filter(pk=self.rec_top.pk).update(finding_code="no_llms_txt")
+        body = self.client.get(self.url, {"email": OWNER}).json()
+        self.assertEqual(body["top_fix"]["finding_code"], "no_llms_txt")
+
     def test_ordering_top_fix_first_then_rank(self):
         self.client.get(self.url, {"email": OWNER})  # materialize
         res = self.client.get(self.url, {"email": OWNER})

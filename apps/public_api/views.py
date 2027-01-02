@@ -104,7 +104,7 @@ class CreateAnalysisView(PublicApiView):
             allowed, sub_err = analysis_allowed_for_email(email)
             if not allowed:
                 return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
-            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10)
+            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10, self.organization)
             if batch_exceeds:
                 return Response(
                     plan_limit_error_response_dict(batch_msg),
