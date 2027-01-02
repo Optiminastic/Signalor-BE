@@ -20,7 +20,7 @@ from ...pipeline.crawler import CrawlResult, _populate_from_html
 from ...pipeline.eeat import score_eeat
 from ...pipeline.schema import _extract_jsonld, _get_all_objects, score_schema
 from ...site_audit.client import renderer_configured
-from ..page_preview import PreviewError, _fetch, read_page
+from ..page_preview import PreviewError, fetch_html, read_page
 from . import keyterms, markup
 from .dates import parse_date
 
@@ -236,7 +236,7 @@ def _before_javascript(url: str) -> str | None:
     if not renderer_configured():  # local dev: the page itself was read without JavaScript
         return None
     try:
-        return _fetch(url)
+        return fetch_html(url)
     except PreviewError:
         return None  # refused or unreachable for a plain visit: unknown, not hidden
 
