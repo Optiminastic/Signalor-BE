@@ -208,3 +208,40 @@ class CitationSourcesTotalTests(CitedUrlsCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(len(res.json()["domains"]), 40)
         self.assertEqual(res.json()["total_domains"], 45)
+
+
+class FocusTests(CitedUrlsCase):
+    """Start here: the outside pages behind the top buying prompts."""
+
+    def prompt(self, text, intent="transactional", prompt_type="organic"):
+        return PromptTrack.objects.create(
+            analysis_run=self.run, prompt_text=text, intent=intent, prompt_type=prompt_type
+        )
+
+    def focus(self):
+        return self.report()["focus"]
+
+    def test_lists_the_most_cited_page_of_each_outside_site(self):
+        buy = self.prompt("buy 3d prints")
+        self.answer("https://a.com/1", "https://a.com/2", "https://b.com/x", track=buy)
+        self.answer("https://a.com/2", engine="claude", track=buy)
+        self.assertEqual(
+            self.focus(), {"prompts": ["buy 3d prints"], "urls": ["https://a.com/2", "https://b.com/x"]}
+        )
+
+    def test_leaves_out_learning_prompts_and_the_sites_of_you_and_competitors(self):
+        self.answer("https://learn.com/x", track=self.prompt("what is 3d", intent="informational"))
+        self.answer("https://brand.in/a", track=self.prompt("buy a"), kind="owned")
+        self.answer("https://rival.com/a", track=self.prompt("buy b"), kind="competitor")
+        self.assertEqual(self.focus(), {"prompts": [], "urls": []})
+
+    def test_a_comparison_prompt_is_a_buying_prompt(self):
+        versus = self.prompt("a vs b", intent="informational", prompt_type="competitive")
+        self.answer("https://a.com/1", track=versus)
+        self.assertEqual(self.focus()["urls"], ["https://a.com/1"])
+
+    def test_keeps_to_five_prompts_and_five_pages(self):
+        for i in range(7):
+            self.answer(f"https://s{i}.com/", track=self.prompt(f"buy {i}"))
+        focus = self.focus()
+        self.assertEqual((len(focus["prompts"]), len(focus["urls"])), (5, 5))

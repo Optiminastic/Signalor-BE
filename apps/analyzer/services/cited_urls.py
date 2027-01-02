@@ -12,12 +12,15 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from ..models import AnalysisRun, PromptCitation
+from ..models import AnalysisRun, PromptCitation, PromptTrack
 from .answer_metrics import norm_domain
 from .prompt_kpis import Window, latest_answer_ids
 
 MAX_ROWS = 500
 SAMPLE_PROMPTS = 3
+# "Start here": the buying prompts whose sources matter most, and the pages to look at.
+FOCUS_PROMPTS = 5
+FOCUS_PAGES = 5
 TRACKING_PREFIXES = ("utm_",)
 
 
@@ -151,6 +154,60 @@ def _summary(current: list[_Page]) -> dict:
     }
 
 
+def _is_buying(row: dict) -> bool:
+    return (
+        row["prompt_result__prompt_track__intent"] == PromptTrack.SearchIntent.TRANSACTIONAL
+        or row["prompt_result__prompt_track__prompt_type"] == PromptTrack.PromptSurfaceType.COMPETITIVE
+    )
+
+
+def focus_pages(answer_ids: list[int]) -> dict:
+    """The outside pages AI used most for the top buying prompts, one per site, most cited first.
+
+    Top prompts are the ones with the most outside citations: that is where a source decides most.
+    """
+    rows = (
+        PromptCitation.objects.filter(prompt_result_id__in=answer_ids, is_brand=False, is_competitor=False)
+        .exclude(domain="")
+        .values(
+            "url",
+            "domain",
+            "prompt_result__prompt_track__prompt_text",
+            "prompt_result__prompt_track__intent",
+            "prompt_result__prompt_track__prompt_type",
+        )
+    )
+    by_prompt: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        if _is_buying(row):
+            by_prompt[row["prompt_result__prompt_track__prompt_text"]].append(row)
+    prompts = sorted(by_prompt, key=lambda p: (-len(by_prompt[p]), p))[:FOCUS_PROMPTS]
+
+    hits: dict[str, int] = defaultdict(int)
+    shown: dict[str, str] = {}
+    for prompt in prompts:
+        for row in by_prompt[prompt]:
+            key = page_key(row["url"])
+            hits[key] += 1
+            shown.setdefault(key, display_url(row["url"]))
+    urls: list[str] = []
+    sites: set[str] = set()
+    for key in sorted(hits, key=lambda k: (-hits[k], k)):
+        site = norm_domain(urlsplit(key).netloc)
+        if site not in sites and len(urls) < FOCUS_PAGES:
+            sites.add(site)
+            urls.append(shown[key])
+    return {"prompts": prompts, "urls": urls}
+
+
+def site_totals(answer_ids: list[int], domain: str) -> dict:
+    """How many different pages of one site the answers cite, and how many times in all."""
+    site = norm_domain(domain)
+    rows = PromptCitation.objects.filter(prompt_result_id__in=answer_ids, domain__iendswith=site)
+    urls = [url for url, dom in rows.values_list("url", "domain") if norm_domain(dom) == site]
+    return {"pages": len({page_key(u) for u in urls}), "citations": len(urls)}
+
+
 def cited_urls(run: AnalysisRun, window: Window) -> dict:
     """Pages cited in the period, most cited first, then pages that stopped being cited."""
     now = latest_answer_ids(run, window)
@@ -163,6 +220,7 @@ def cited_urls(run: AnalysisRun, window: Window) -> dict:
         "period": {"start": window.start.isoformat(), "end": window.end.isoformat()},
         "compared": compared,
         "summary": _summary(current),
+        "focus": focus_pages(now),
         # Pages cited now or lost since the previous period; `urls` lists the first MAX_ROWS.
         "total_rows": len(ordered),
         "urls": [_row(p, compared) for p in ordered[:MAX_ROWS]],
