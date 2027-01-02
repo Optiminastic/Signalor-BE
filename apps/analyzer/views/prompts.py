@@ -11,6 +11,7 @@ from apps.accounts.subscription_utils import (
     plan_limit_error_response_dict,
     prompt_limit_reached,
 )
+from core.llm import usage
 from core.permissions.middleware import _client_ip
 from core.permissions.throttling import (
     CheapReadsMixin,
@@ -438,8 +439,9 @@ class RecheckPromptView(APIView):
             from ..pipeline.prompt_tracker import recheck_track
 
             close_old_connections()
-            recheck_track(track, brand_name, brand_url)
-            _resync_geo_tasks(run)
+            with usage.for_run(run):
+                recheck_track(track, brand_name, brand_url)
+                _resync_geo_tasks(run)
 
         threading.Thread(target=_do, daemon=True).start()
         return Response({"status": "rechecking"}, status=status.HTTP_202_ACCEPTED)
@@ -589,7 +591,8 @@ class RecheckAllPromptsView(APIView):
             close_old_connections()
             for track in tracks:
                 try:
-                    recheck_track(track, brand_name, brand_url)
+                    with usage.for_run(run):
+                        recheck_track(track, brand_name, brand_url)
                 except Exception as exc:
                     logger.warning("recheck_all: track #%d failed: %s", track.pk, exc)
             _resync_geo_tasks(run)

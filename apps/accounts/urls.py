@@ -10,7 +10,7 @@ from .delete_code_views import DeleteAccountCodeView
 from .enterprise import EnterpriseLeadCreateView
 from .growth_leads import GrowthLeadCreateView
 from .plan_views import PlanAvailabilityView, PlanCatalogueView
-from .settings_views import AccountBrandsView, EmailPreferencesView, UsageDetailView
+from .settings_views import AccountBrandsView, AIUsageView, EmailPreferencesView, UsageDetailView
 from .views import (
     AccountTypeView,
     CancelSubscriptionView,
@@ -42,6 +42,7 @@ urlpatterns = [
     path("payments/cancel/", CancelSubscriptionView.as_view(), name="cancel-subscription"),
     path("payments/usage/", UsageView.as_view(), name="usage"),
     path("payments/usage/detail/", UsageDetailView.as_view(), name="usage-detail"),
+    path("payments/usage/ai/", AIUsageView.as_view(), name="usage-ai"),
     path("payments/credits/", CreditBalanceView.as_view(), name="credit-balance"),
     path("payments/invoice/", DownloadInvoiceView.as_view(), name="download-invoice"),
     path("payments/invoices/", InvoiceListView.as_view(), name="invoice-list"),

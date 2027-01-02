@@ -12,6 +12,8 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from core.llm import usage
+
 from .. import plan_schedule
 from ..models import (
     AnalysisRun,
@@ -55,9 +57,16 @@ def _on_progress(run_id: int):
     return update
 
 
+# How the Site Audit's AI work is named in the usage meter (read by accounts.ai_usage).
+USAGE_PREFIX = "site audit: "
+
+
+def _prompts_costs(snap: dict) -> dict:
+    return ((snap.get("prompts") or {}).get("result") or {}).get("costs") or {}
+
+
 def _prompts_cost(snap: dict) -> float:
-    costs = ((snap.get("prompts") or {}).get("result") or {}).get("costs") or {}
-    return float(costs.get("total_usd") or 0.0)
+    return float(_prompts_costs(snap).get("total_usd") or 0.0)
 
 
 def save_results(run: AnalysisRun, snap: dict) -> None:
@@ -75,6 +84,9 @@ def save_results(run: AnalysisRun, snap: dict) -> None:
     brand = run.brand_name or mapping.overview(snap).get("brand") or ""
     tones = tone.answer_tones(run, brand, mapping.prompt_answers(snap))
     _write_results(run, snap, recs, direct=direct, tones=tones)
+    # The service asks the AI engines itself, so those calls never pass our own meter.
+    steps = _prompts_costs(snap).get("by_step") or {}
+    usage.record_service_totals(run, steps, prefix=USAGE_PREFIX, feature="visibility")
 
 
 @transaction.atomic

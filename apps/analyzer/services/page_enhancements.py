@@ -9,6 +9,8 @@ from datetime import timedelta
 from django.db import close_old_connections
 from django.utils import timezone
 
+from core.llm import usage
+
 from ..models import AnalysisRun, PageEnhancement
 from . import page_enhancer
 from .page_enhancer import PageEnhancerError
@@ -67,7 +69,8 @@ def generate(enh_id: int) -> None:
     if enh is None or enh.status != PageEnhancement.Status.WORKING or enh.analysis_run is None:
         return
     try:
-        result = page_enhancer.enhance_page(enh.analysis_run, enh.url)
+        with usage.for_run(enh.analysis_run, feature="fixes"):
+            result = page_enhancer.enhance_page(enh.analysis_run, enh.url)
     except PageEnhancerError as exc:
         _fail(enh, str(exc))
         return

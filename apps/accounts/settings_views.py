@@ -9,6 +9,7 @@ from core.auth.identity import resolve_request_email
 from core.permissions.throttling import PollingThrottle
 
 from . import email_prefs
+from .ai_usage import ai_usage_by_day
 from .settings_data import brands_detail, usage_detail
 
 
@@ -21,6 +22,17 @@ class UsageDetailView(APIView):
     def get(self, request):
         email, err = resolve_request_email(request, require_verified=True)
         return err or Response(usage_detail(email))
+
+
+class AIUsageView(APIView):
+    """GET /api/payments/usage/ai/ - the account's AI usage in tokens, per day and job."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [PollingThrottle]
+
+    def get(self, request):
+        email, err = resolve_request_email(request, require_verified=True)
+        return err or Response(ai_usage_by_day(email))
 
 
 class AccountBrandsView(APIView):

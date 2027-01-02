@@ -217,6 +217,33 @@ class RunnerTests(TestCase):
         sa.assert_called_once_with(self.run.id)
 
 
+@override_settings(AI_USAGE_TRACKING=True, AI_USAGE_SYNC=True)
+class AIUsageTests(TestCase):
+    """The audit service asks the engines itself; its tokens still count for the owner."""
+
+    STEPS = {
+        "Engine answer": {"requests": 50, "usd": 0.5, "tokens_in": 4000, "tokens_out": 9000},
+        "Write prompts + fan-out": {"requests": 1, "usd": 0.01, "tokens_in": 300, "tokens_out": 200},
+        "Google search": {"requests": 10, "usd": 0.01, "tokens_in": 0, "tokens_out": 0},
+    }
+
+    def test_tokens_are_counted_once_per_analysis(self):
+        from apps.accounts.ai_usage import ai_usage_by_day
+
+        org = Organization.objects.create(name="Acme", owner_email=OWNER, url="https://acme.com")
+        run = AnalysisRun.objects.create(organization=org, url="https://acme.com", email=OWNER)
+        result = {**SNAP["prompts"]["result"], "costs": {"total_usd": 0.52, "by_step": self.STEPS}}
+        snap = {**SNAP, "prompts": {"status": "done", "result": result}}
+        with mock.patch("apps.analyzer.pipeline.answer_sentiment.classify", return_value="neutral"):
+            runner.save_results(run, snap)
+            runner.save_results(run, snap)
+        jobs = ai_usage_by_day(OWNER)["jobs"]
+        self.assertEqual(
+            [(j["label"], j["group"], j["tokens_in"], j["tokens_out"]) for j in jobs],
+            [("AI answers collected", "analysis", 4000, 9000), ("Prompt ideas", "other", 300, 200)],
+        )
+
+
 class OverviewEndpointTests(TestCase):
     def setUp(self):
         org = Organization.objects.create(name="Acme", owner_email=OWNER)

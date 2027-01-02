@@ -33,6 +33,7 @@ class SignInRequiredTests(TestCase):
             "subscription-status",
             "usage",
             "usage-detail",
+            "usage-ai",
             "invoice-list",
             "download-invoice",
             "account-type",

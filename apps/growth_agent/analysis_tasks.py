@@ -14,6 +14,17 @@ import threading
 from config.celery_rabbit import analysis_app
 
 
+def _metered(model: str, pk: int, owner_path: str):
+    """Count the AI calls made inside this block as the brand owner's Agent usage: a
+    background job has no signed-in user to take the account from."""
+    from django.apps import apps
+
+    from core.llm import usage
+
+    rows = apps.get_model("growth_agent", model).objects.filter(pk=pk)
+    return usage.attributed(rows.values_list(owner_path, flat=True).first() or "", feature="growth")
+
+
 def _build(report_id: int) -> None:
     from django.db import close_old_connections
 
@@ -23,7 +34,8 @@ def _build(report_id: int) -> None:
 
     close_old_connections()
     try:
-        build_report(report_id)
+        with _metered("PositioningReport", report_id, "program__organization__owner_email"):
+            build_report(report_id)
         # A finished report lets an onboarding program create its plan right away.
         advance_onboarding(PositioningReport.objects.select_related("program").get(pk=report_id).program)
     finally:
@@ -49,7 +61,8 @@ def _track(snapshot_id: int) -> None:
 
     close_old_connections()
     try:
-        run_snapshot(snapshot_id)
+        with _metered("WeeklySnapshot", snapshot_id, "cycle__program__organization__owner_email"):
+            run_snapshot(snapshot_id)
     finally:
         close_old_connections()
 
@@ -74,7 +87,8 @@ def run_growth_task(task_id: int) -> None:
 
     close_old_connections()
     try:
-        run_task(task_id)
+        with _metered("GrowthTask", task_id, "cycle__program__organization__owner_email"):
+            run_task(task_id)
     finally:
         close_old_connections()
 
@@ -119,7 +133,8 @@ def _preview(task_id: int) -> None:
 
     close_old_connections()
     try:
-        run_preview(task_id)
+        with _metered("GrowthTask", task_id, "cycle__program__organization__owner_email"):
+            run_preview(task_id)
     finally:
         close_old_connections()
 
@@ -143,7 +158,8 @@ def _run(task_id: int) -> None:
 
     close_old_connections()
     try:
-        run_task(task_id)
+        with _metered("GrowthTask", task_id, "cycle__program__organization__owner_email"):
+            run_task(task_id)
     finally:
         close_old_connections()
 
@@ -192,7 +208,8 @@ def queue_prepare(task_id: int) -> None:
     if analysis_app.conf.task_always_eager:
         from .services.execution.executor import run_task  # same reason as queue_send
 
-        run_task(task_id)
+        with _metered("GrowthTask", task_id, "cycle__program__organization__owner_email"):
+            run_task(task_id)
     else:
         run_growth_task.delay(task_id)
 
@@ -255,7 +272,8 @@ def _rank_satellite(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.filter(pk=program_id).first()
         if program is not None:
-            satellite_rank.run_checks(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                satellite_rank.run_checks(program)
     finally:
         close_old_connections()
 
@@ -283,7 +301,8 @@ def _check_social(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            social_check.run_check(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                social_check.run_check(program)
     finally:
         close_old_connections()
 
@@ -311,7 +330,8 @@ def _find_guest_sites(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            finder.run_find(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                finder.run_find(program)
     finally:
         close_old_connections()
 
@@ -339,7 +359,8 @@ def _refresh_keywords(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            refresh.run_refresh(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                refresh.run_refresh(program)
     finally:
         close_old_connections()
 
@@ -367,7 +388,8 @@ def _check_site(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            watch.run_check(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                watch.run_check(program)
     finally:
         close_old_connections()
 
@@ -395,7 +417,8 @@ def _check_ranks(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            check.run_check(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                check.run_check(program)
     finally:
         close_old_connections()
 
@@ -464,7 +487,8 @@ def _check_prompt_presence(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            check.run_check(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                check.run_check(program)
     finally:
         close_old_connections()
 
@@ -479,7 +503,8 @@ def _check_business_profile(program_id: int) -> None:
     try:
         program = GrowthProgram.objects.select_related("organization").filter(pk=program_id).first()
         if program is not None:
-            profile.run_check(program)
+            with _metered("GrowthProgram", program_id, "organization__owner_email"):
+                profile.run_check(program)
     finally:
         close_old_connections()
 
@@ -532,9 +557,7 @@ def dispatch_prepare(task_id: int) -> None:
 
     cache.add(prepare_queued_key(task_id), 1, PREPARE_QUEUED_SECONDS)  # shown as "working" until drafted
     if analysis_app.conf.task_always_eager:
-        from .services.execution.executor import run_task
-
-        threading.Thread(target=run_task, args=(task_id,), daemon=True).start()
+        threading.Thread(target=_run, args=(task_id,), daemon=True).start()
     else:
         run_growth_task.delay(task_id)
 
