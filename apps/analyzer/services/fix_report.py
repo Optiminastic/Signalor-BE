@@ -36,9 +36,9 @@ _MENTION_TITLE = "get mentioned on "
 
 
 def has_full_report(run) -> bool:
-    """True when the brand's owner has a plan (or plans are not enforced)."""
+    """True when the brand's owner sees its actions whole: on a plan, or in the seven open days."""
     owner = run.organization.owner_email if run.organization else run.email
-    return result_access.has_full_access(owner)
+    return result_access.state_for(owner, "actions") == result_access.VISIBLE
 
 
 def _steps(rec) -> list[str]:

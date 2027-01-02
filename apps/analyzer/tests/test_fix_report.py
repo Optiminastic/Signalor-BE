@@ -7,6 +7,7 @@ from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from openpyxl import load_workbook
 
+from apps.accounts import result_preview
 from apps.accounts.models import Subscription
 from apps.analyzer.models import AnalysisRun, Recommendation, UserAction
 from apps.analyzer.services import fix_offer, fix_sheet
@@ -73,6 +74,12 @@ class FixListTests(FixReportCase):
 
     def test_with_a_plan_every_fix_has_its_steps(self):
         Subscription.objects.create(email=OWNER, plan="starter", status="active")
+        items = self.group("on_page")["items"]
+        self.assertEqual([i["locked"] for i in items], [False, False])
+        self.assertEqual(items[1]["steps"], ["Minor secret step"])
+
+    def test_every_fix_has_its_steps_during_the_open_days(self):
+        result_preview.start(OWNER, self.run.url)
         items = self.group("on_page")["items"]
         self.assertEqual([i["locked"] for i in items], [False, False])
         self.assertEqual(items[1]["steps"], ["Minor secret step"])
