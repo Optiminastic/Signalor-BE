@@ -50,7 +50,7 @@ def mark_refreshed(run) -> None:
 
 
 _PRIORITY_ORDER = {"critical": 0, "high": 1, "medium": 2, "low": 3}
-_OPEN_STATUSES = (UserAction.ActionStatus.PENDING, UserAction.ActionStatus.IN_PROGRESS)
+_OPEN_STATUSES = UserAction.OPEN_STATUSES
 _DONE_STATUSES = (UserAction.ActionStatus.COMPLETED, UserAction.ActionStatus.VERIFIED)
 
 # Site audit findings about the page heading, e.g. sa:h1_missing, sa:h1_multiple.

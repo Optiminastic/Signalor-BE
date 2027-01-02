@@ -68,7 +68,11 @@ def _seed_fields(action: UserAction) -> dict:
             "shared_at": started,
             "live_at": action.verified_at or action.updated_at,
         }
-    if action.status in (UserAction.ActionStatus.IN_PROGRESS, UserAction.ActionStatus.COMPLETED):
+    if action.status in (
+        UserAction.ActionStatus.IN_PROGRESS,
+        UserAction.ActionStatus.AWAITING_CLIENT,
+        UserAction.ActionStatus.COMPLETED,
+    ):
         return {"status": St.AWAITING_CLIENT, "shared_at": started}
     return {"status": St.READY_TO_SHARE}
 

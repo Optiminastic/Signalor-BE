@@ -31,6 +31,8 @@ from ..serializers import (
 
 # One request should not be able to queue unbounded writes.
 MAX_BULK_RECOMMENDATIONS = 50
+# Statuses that mean work has begun, so the start time is kept.
+_STARTED_STATUSES = (UserAction.ActionStatus.IN_PROGRESS, UserAction.ActionStatus.AWAITING_CLIENT)
 
 
 class UserGamificationView(APIView):
@@ -253,8 +255,8 @@ class UpdateUserActionView(APIView):
         if new_status and new_status != old_status:
             action.status = new_status
 
-            if new_status == UserAction.ActionStatus.IN_PROGRESS and not action.started_at:
-                action.started_at = timezone.now()
+            if new_status in _STARTED_STATUSES:
+                action.started_at = action.started_at or timezone.now()
 
             elif new_status == UserAction.ActionStatus.COMPLETED:
                 if not action.completed_at:
@@ -485,6 +487,7 @@ class ActionStatsView(APIView):
             total=Count("id"),
             pending=Count("id", filter=Q(status=UserAction.ActionStatus.PENDING)),
             in_progress=Count("id", filter=Q(status=UserAction.ActionStatus.IN_PROGRESS)),
+            awaiting_client=Count("id", filter=Q(status=UserAction.ActionStatus.AWAITING_CLIENT)),
             completed=Count("id", filter=Q(status=UserAction.ActionStatus.COMPLETED)),
             verified=Count("id", filter=Q(status=UserAction.ActionStatus.VERIFIED)),
         )
@@ -492,6 +495,7 @@ class ActionStatsView(APIView):
             "total_actions": _c["total"],
             "pending_actions": _c["pending"],
             "in_progress_actions": _c["in_progress"],
+            "awaiting_client_actions": _c["awaiting_client"],
             "completed_actions": _c["completed"],
             "verified_actions": _c["verified"],
             "total_points": gamification.total_points,
