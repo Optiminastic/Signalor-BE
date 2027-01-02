@@ -10,7 +10,7 @@ from django.utils import timezone
 from apps.accounts.models import Subscription
 from apps.analyzer import plan_schedule
 from apps.analyzer.enrollment import enroll_organization
-from apps.analyzer.models import AnalysisRun, ScheduledAnalysis
+from apps.analyzer.models import AnalysisRun, PromptTrack, ScheduledAnalysis
 from apps.analyzer.scheduled_runs import execute_scheduled_analysis, next_run_after
 from apps.analyzer.site_audit import runner
 from apps.organizations.models import Organization
@@ -143,6 +143,20 @@ class ScheduledRunsNeedAPlanTests(TestCase):
         on_plan("plus")
         self.assertTrue(execute_scheduled_analysis(schedule.id))
         analyze.assert_called_once()
+
+    @mock.patch("apps.analyzer.tasks.run_single_page_analysis")
+    @mock.patch("apps.analyzer.tasks._kickoff_sitemap_audit")
+    def test_a_scheduled_run_asks_the_prompts_the_brand_tracks(self, _audit, _analyze):
+        schedule = self.due_schedule()
+        on_plan("plus")
+        earlier = AnalysisRun.objects.create(
+            organization=schedule.organization, url=schedule.url, email=OWNER, status="complete"
+        )
+        for i in range(15):
+            PromptTrack.objects.create(analysis_run=earlier, prompt_text=f"my prompt {i}")
+        execute_scheduled_analysis(schedule.id)
+        run = AnalysisRun.objects.exclude(pk=earlier.pk).get()
+        self.assertEqual(run.onboarding_prompts, [f"my prompt {i}" for i in range(15)])
 
 
 @mock.patch.dict(os.environ, PAYWALL)
