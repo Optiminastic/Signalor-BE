@@ -147,6 +147,8 @@ def _fire_and_save_prompt(track: PromptTrack, brand_name: str, brand_url: str):
     """Background worker: fires prompt across engines and saves PromptResult rows."""
     from django.db import close_old_connections
 
+    from core.llm import usage
+
     from ..pipeline.citations import competitor_hosts_for_run, host_of, persist_prompt_result
     from ..pipeline.prompt_tracker import fire_prompt_across_engines
 
@@ -154,9 +156,10 @@ def _fire_and_save_prompt(track: PromptTrack, brand_name: str, brand_url: str):
     try:
         em = (track.analysis_run.email or "").strip()
         allowed = get_plan_limits(em)["engines"] if is_plan_limits_enforcement_enabled() and em else None
-        engine_results = fire_prompt_across_engines(
-            track.prompt_text, brand_name, brand_url, allowed_engines=allowed
-        )
+        with usage.for_run(track.analysis_run):
+            engine_results = fire_prompt_across_engines(
+                track.prompt_text, brand_name, brand_url, allowed_engines=allowed
+            )
         brand_host = host_of(brand_url)
         rival_hosts = competitor_hosts_for_run(track.analysis_run)
         for r in engine_results:

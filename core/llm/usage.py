@@ -124,10 +124,22 @@ FEATURE_RULES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("chat", ("chat",)),
     (
         "fixes",
-        ("fix", "enrich", "rewrite", "answer-block", "schema", "faq", "content-optimisation", "geo improvement"),
+        (
+            "fix",
+            "enrich",
+            "rewrite",
+            "answer-block",
+            "schema",
+            "faq",
+            "content-optimisation",
+            "geo improvement",
+        ),
     ),
     ("competitors", ("competitor",)),
-    ("visibility", ("rank tracker", "prompt track", "ai engine", "probe", "visibility", "perception", "engine")),
+    (
+        "visibility",
+        ("rank tracker", "prompt track", "ai engine", "probe", "visibility", "perception", "engine"),
+    ),
     ("offsite", ("backlink", "outreach", "reddit", "wikipedia")),
 )
 
@@ -181,7 +193,9 @@ def _int(value) -> int:
         return 0
 
 
-def build_event(*, model: str, purpose: str, usage: dict | None, status: str, duration_ms: int, web_search) -> dict:
+def build_event(
+    *, model: str, purpose: str, usage: dict | None, status: str, duration_ms: int, web_search
+) -> dict:
     from django.utils import timezone
 
     who = current()
@@ -227,6 +241,43 @@ def record(**call) -> None:
         _ensure_writer()
     except Exception:  # noqa: BLE001 - metering must never affect the call
         logger.warning("AI usage record failed", exc_info=True)
+
+
+def record_service_totals(run, steps: dict[str, dict], *, prefix: str, feature: str) -> None:
+    """Meter AI work a separate service did for ``run``, one event per step. Never raises.
+
+    The service sums its own calls: ``{step: {tokens_in, tokens_out, usd}}``. A run is
+    counted once, so saving its results again adds nothing.
+    """
+    try:
+        if not _setting("AI_USAGE_TRACKING", False):
+            return
+        from django.apps import apps
+
+        metered = apps.get_model("admin_console", "AIUsageEvent").objects
+        if metered.filter(run_id=run.pk, purpose__startswith=prefix).exists():
+            return
+        with for_run(run, feature=feature):
+            _write(
+                [
+                    build_event(
+                        model="",
+                        purpose=f"{prefix}{step}",
+                        usage={
+                            "prompt_tokens": used.get("tokens_in"),
+                            "completion_tokens": used.get("tokens_out"),
+                            "cost": used.get("usd"),
+                        },
+                        status="success",
+                        duration_ms=0,
+                        web_search=False,
+                    )
+                    for step, used in steps.items()
+                    if _int(used.get("tokens_in")) or _int(used.get("tokens_out"))
+                ]
+            )
+    except Exception:  # noqa: BLE001 - metering must never affect the analysis
+        logger.warning("AI usage totals not recorded for run %s", getattr(run, "pk", "?"), exc_info=True)
 
 
 def _write(events: list[dict]) -> None:

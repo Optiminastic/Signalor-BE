@@ -27,6 +27,7 @@ from apps.growth_agent.services.execution.writer import (
     WRITER_TIER,
     build_topic_prompt,
 )
+from core.llm import usage
 from core.llm.structured import ask_structured
 
 from ..models import ContentDraft, UserAction
@@ -234,6 +235,8 @@ def start_generation(draft_id: int) -> threading.Thread:
 def _run(draft_id: int) -> None:
     close_old_connections()
     try:
-        generate_draft(draft_id)
+        owner = ContentDraft.objects.filter(pk=draft_id).values_list("organization__owner_email", flat=True)
+        with usage.attributed(owner.first() or "", feature="fixes"):
+            generate_draft(draft_id)
     finally:
         close_old_connections()
