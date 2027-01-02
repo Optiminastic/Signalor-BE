@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import result_preview
 from .models import Subscription
 from .subscription_utils import is_internal_email, is_subscription_enforcement_enabled
 
@@ -39,6 +40,10 @@ SECTION_STATES: dict[str, str] = {
     "autofix": LOCKED,
     "site_audit": LOCKED,
 }
+
+# Sections that spend AI credits: a preview (see result_preview.py) never opens them.
+PAID_TOOLS = frozenset({"agent", "autofix", "content"})
+READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 # Rows an unpaid account still sees for real in a blurred list, such as the first 3 actions.
 BLURRED_KEEP_ROWS = 3
@@ -154,17 +159,29 @@ def has_full_access(email: str | None) -> bool:
     return bool(sub and sub.is_active)
 
 
+def _preview_states() -> dict[str, str]:
+    return {s: state if s in PAID_TOOLS else VISIBLE for s, state in SECTION_STATES.items()}
+
+
 def state_for(email: str | None, section: str) -> str:
     """`visible`, `blurred` or `locked` for this account and section."""
-    if has_full_access(email):
-        return VISIBLE
-    return SECTION_STATES.get(section, VISIBLE)
+    return access_map(email).get(section, VISIBLE)
+
+
+def request_state(email: str | None, section: str, method: str) -> str:
+    """The section's state for one request. A preview opens a locked section for reading only."""
+    state = state_for(email, section)
+    if state != VISIBLE or SECTION_STATES.get(section) != LOCKED or has_full_access(email):
+        return state
+    return VISIBLE if method in READ_METHODS else LOCKED
 
 
 def access_map(email: str | None) -> dict[str, str]:
     """Every section's state for this account, for the dashboard to draw."""
     if has_full_access(email):
         return {section: VISIBLE for section in SECTION_STATES}
+    if result_preview.ends_at(email):
+        return _preview_states()
     return dict(SECTION_STATES)
 
 
