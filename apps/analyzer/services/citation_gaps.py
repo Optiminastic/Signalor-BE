@@ -34,6 +34,9 @@ logger = logging.getLogger("apps")
 # nobody starts.
 MAX_TARGETS = 15
 
+# Open platforms and reference sites shown beside them: cited too, but not for sale.
+MAX_OPEN_SITES = 25
+
 # Presence checks are IO-bound and independent. Capped rather than one-per-target
 # so a full list does not open MAX_TARGETS sockets at once.
 _VERIFY_WORKERS = 6
@@ -173,8 +176,12 @@ def collect_gaps(run) -> list[CitationGap]:
     return _scan(run)[0]
 
 
-def _scan(run) -> tuple[list[CitationGap], int]:
-    """``(ranked gaps, prompts actually lost)``.
+def _scan(run) -> tuple[list[CitationGap], int, list[CitationGap]]:
+    """``(ranked gaps, prompts actually lost, open sites)``.
+
+    Open sites are cited in the same answers but cannot be pitched (Reddit, YouTube,
+    Wikipedia, universities). They complete the picture of what AI reads, and never
+    count as a gap or a lost prompt.
 
     Only prompts the brand lost outright count. A prompt where the brand was
     already mentioned is not a gap, however many other sources were cited
@@ -223,7 +230,7 @@ def _scan(run) -> tuple[list[CitationGap], int]:
                 domain = (citation.domain or "").lower().removeprefix("www.")
                 if not domain or citation.is_brand:
                     continue
-                if domain == own_domain or not is_reachable_target(domain):
+                if domain == own_domain:
                     continue
                 prompts_by_domain.setdefault(domain, set()).add(track.id)
                 named_by_domain.setdefault(domain, set()).update(named)
@@ -248,8 +255,20 @@ def _scan(run) -> tuple[list[CitationGap], int]:
         if len(track_ids) >= MIN_PROMPTS
     ]
     gaps.sort(key=lambda g: (-g.prompts_won, -g.citations, g.domain))
-    lost = len({track_id for ids in prompts_by_domain.values() for track_id in ids})
-    return gaps[:MAX_TARGETS], lost
+    targets = [g for g in gaps if is_reachable_target(g.domain)]
+    open_sites = [g for g in gaps if not is_reachable_target(g.domain)]
+    lost = len({t for d, ids in prompts_by_domain.items() if is_reachable_target(d) for t in ids})
+    return targets[:MAX_TARGETS], lost, open_sites[:MAX_OPEN_SITES]
+
+
+def _open_site_dict(gap: CitationGap) -> dict:
+    return {
+        "domain": gap.domain,
+        "prompts_won": gap.prompts_won,
+        "citations": gap.citations,
+        "example_url": gap.example_url,
+        "category": gap.category,
+    }
 
 
 def _stored_status(org, domains: list[str]) -> dict[str, tuple[str, str]]:
@@ -348,10 +367,10 @@ def report_for_run(run, *, verify: bool = True) -> dict:
     each. Useful for a fast read where only the ranking matters.
     """
     try:
-        gaps, lost = _scan(run)
+        gaps, lost, open_sites = _scan(run)
     except Exception:
         logger.exception("citation_gaps: collection failed for run %s", getattr(run, "id", "?"))
-        return {"targets": [], "summary": {"total": 0, "prompts_lost": 0, "live": 0}}
+        return {"targets": [], "open_sites": [], "summary": {"total": 0, "prompts_lost": 0, "live": 0}}
 
     org = getattr(run, "organization", None)
     stored = _stored_status(org, [g.domain for g in gaps])
@@ -370,11 +389,12 @@ def report_for_run(run, *, verify: bool = True) -> dict:
     _verify_all(brand, pending)
     _attach_offers(gaps)
     _attach_matches(run, gaps)
-    pending_categories = _attach_categories(run, gaps)
+    pending_categories = _attach_categories(run, [*gaps, *open_sites])
     requests = _attach_requests(org, gaps)
 
     return {
         "targets": [g.as_dict() for g in gaps],
+        "open_sites": [_open_site_dict(g) for g in open_sites],
         "requests": requests,
         "summary": {
             "total": len(gaps),
