@@ -105,7 +105,7 @@ def quote(text: str, aliases: list[str]) -> str:
 
 def _read(page: dict, brand: Brand, plain_name: str, rivals: list[tuple[str, list[str]]]) -> dict:
     try:
-        html = page_preview._fetch(page["url"])
+        html = page_preview.fetch_html(page["url"])
     except page_preview.PreviewError:
         return {**page, "status": UNKNOWN, "names": [], "quotes": {}}
     title, text = _text(html)

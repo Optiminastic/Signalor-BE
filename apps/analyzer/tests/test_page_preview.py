@@ -71,7 +71,7 @@ class PreviewEndpointTests(TestCase):
     @override_settings(CACHES={"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}})
     def test_owner_gets_cleaned_page_and_it_is_cached(self):
         cache.clear()
-        with mock.patch.object(page_preview, "_fetch", return_value=PAGE) as fetch:
+        with mock.patch.object(page_preview, "fetch_html", return_value=PAGE) as fetch:
             first = self.client.get(self.endpoint, {"email": OWNER, "url": "https://shop.example/a"})
             again = self.client.get(self.endpoint, {"email": OWNER, "url": "https://shop.example/a"})
         self.assertEqual(first.status_code, 200)
@@ -80,20 +80,20 @@ class PreviewEndpointTests(TestCase):
         fetch.assert_called_once()
 
     def test_stranger_gets_404_and_nothing_is_fetched(self):
-        with mock.patch.object(page_preview, "_fetch") as fetch:
+        with mock.patch.object(page_preview, "fetch_html") as fetch:
             res = self.client.get(self.endpoint, {"email": STRANGER, "url": "https://shop.example/a"})
         self.assertEqual(res.status_code, 404)
         fetch.assert_not_called()
 
     def test_other_sites_are_refused(self):
-        with mock.patch.object(page_preview, "_fetch") as fetch:
+        with mock.patch.object(page_preview, "fetch_html") as fetch:
             res = self.client.get(self.endpoint, {"email": OWNER, "url": "http://169.254.169.254/"})
         self.assertEqual(res.status_code, 400)
         fetch.assert_not_called()
 
     def test_unreachable_page_is_a_clear_error(self):
         with mock.patch.object(
-            page_preview, "_fetch", side_effect=page_preview.PreviewError("Couldn't reach the page.")
+            page_preview, "fetch_html", side_effect=page_preview.PreviewError("Couldn't reach the page.")
         ):
             res = self.client.get(self.endpoint, {"email": OWNER, "url": "https://shop.example/a"})
         # Not a 5xx: Cloudflare swaps those for its own page and the browser loses the reason.
@@ -111,12 +111,12 @@ class BlockedSiteTests(SimpleTestCase):
     def test_bot_protection_refusals_say_the_site_blocks_us(self):
         for status in (401, 403, 429):
             with self._answer(status), self.assertRaises(page_preview.PreviewError) as caught:
-                page_preview._fetch("https://www.fiverr.example/about")
+                page_preview.fetch_html("https://www.fiverr.example/about")
             self.assertEqual(str(caught.exception), page_preview.BLOCKED_MESSAGE)
 
     def test_other_errors_keep_their_status(self):
         with self._answer(404), self.assertRaises(page_preview.PreviewError) as caught:
-            page_preview._fetch("https://shop.example/gone")
+            page_preview.fetch_html("https://shop.example/gone")
         self.assertEqual(str(caught.exception), "The page answered 404.")
 
 
@@ -199,7 +199,7 @@ class RenderedReadTests(SimpleTestCase):
     def test_preview_uses_the_rendered_page(self):
         with (
             self._post(200, {"html": "<html><body>Rendered</body></html>"}) as post,
-            mock.patch.object(page_preview, "_fetch") as fetch,
+            mock.patch.object(page_preview, "fetch_html") as fetch,
         ):
             self.assertIn("Rendered", page_preview.read_page("https://acme.example/"))
         self.assertTrue(post.call_args.args[0].endswith("/api/render"))
