@@ -418,7 +418,7 @@ class ApplyGeoFixesAndReanalyzeView(APIView):
             if not allowed:
                 return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
 
-            batch_exceeds, batch_msg = prompt_batch_would_exceed(run.email or "", 10)
+            batch_exceeds, batch_msg = prompt_batch_would_exceed(run.email or "", 10, run.organization)
             if batch_exceeds:
                 return Response(
                     plan_limit_error_response_dict(batch_msg),

@@ -26,6 +26,7 @@ from django.utils import timezone
 
 from . import plan_schedule
 from .models import AnalysisRun, ScheduledAnalysis
+from .services.brand_prompts import tracked_prompts
 
 logger = logging.getLogger("apps")
 
@@ -182,6 +183,8 @@ def execute_scheduled_analysis(schedule_id: int) -> bool:
         brand_name=schedule.brand_name,
         run_type="single_page",
         status="pending",
+        # The brand's own prompts again, so its results stay comparable from run to run.
+        onboarding_prompts=tracked_prompts(schedule.organization, plan_schedule.prompts_for(owner)),
     )
     ScheduledAnalysis.objects.filter(pk=schedule.pk).update(last_run_slug=run.slug)
 

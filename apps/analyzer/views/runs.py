@@ -176,7 +176,9 @@ class StartAnalysisView(APIView):
         # Plan cap: each completed analysis adds up to 10 prompt tracks.
         # Anonymous (no email) requests are free-tool scans — no account to cap.
         if email:
-            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10)
+            brands = Organization.objects.filter(owner_email=email)
+            brand = brands.filter(pk=org_id).first() if org_id else brands.first()
+            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10, brand)
             if batch_exceeds:
                 return Response(
                     plan_limit_error_response_dict(batch_msg),
@@ -257,9 +259,10 @@ class StartAnalysisView(APIView):
         if verify_workspace and cleaned_prompts:
             run_prompts = list(cleaned_prompts)
         else:
+            from ..plan_schedule import prompts_for
             from ..services.brand_prompts import tracked_prompts
 
-            run_prompts = tracked_prompts(org)
+            run_prompts = tracked_prompts(org, prompts_for(email))
 
         run = AnalysisRun.objects.create(
             organization=org,

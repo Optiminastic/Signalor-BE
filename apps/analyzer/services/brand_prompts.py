@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from apps.analyzer.models import AnalysisRun, PromptTrack
 
+# At least this many are carried, also on plans that sell fewer: a brand that already
+# tracks them keeps them.
+MIN_CARRIED_PROMPTS = 12
 # The analysis service asks at most this many given prompts (prompt_rank.MAX_PROMPTS).
-MAX_CARRIED_PROMPTS = 12
+MAX_CARRIED_PROMPTS = 50
 
 
-def tracked_prompts(organization) -> list[str]:
-    """The live (not deleted) prompts on the brand's newest run that has any,
+def tracked_prompts(organization, plan_prompts: int = 0) -> list[str]:
+    """Up to ``plan_prompts`` (what the owner's plan sells) of the live (not deleted) prompts on the brand's newest run that has any,
     oldest first, de-duplicated. Empty for a brand with no prompts yet."""
     if organization is None:
         return []
@@ -31,7 +34,8 @@ def tracked_prompts(organization) -> list[str]:
             .values_list("prompt_text", flat=True)
         )
         if texts:
-            return _dedupe(texts)[:MAX_CARRIED_PROMPTS]
+            limit = min(MAX_CARRIED_PROMPTS, max(MIN_CARRIED_PROMPTS, plan_prompts))
+            return _dedupe(texts)[:limit]
     return []
 
 

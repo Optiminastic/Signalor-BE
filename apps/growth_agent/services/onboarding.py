@@ -93,11 +93,11 @@ def _reusable_run(org: Organization) -> AnalysisRun | None:
     return run if run.status == AnalysisRun.Status.COMPLETE and is_fresh else None
 
 
-def _analysis_block_reason(email: str) -> str:
+def _analysis_block_reason(email: str, org: Organization | None = None) -> str:
     allowed, reason = analysis_allowed_for_email(email)
     if not allowed:
         return reason
-    exceeds, reason = prompt_batch_would_exceed(email, PROMPTS_PER_ANALYSIS)
+    exceeds, reason = prompt_batch_would_exceed(email, PROMPTS_PER_ANALYSIS, org)
     return reason if exceeds else ""
 
 
@@ -116,7 +116,7 @@ def _start_analysis(email: str, org: Organization) -> AnalysisRun:
 
 def analysis_block_reason(organization: Organization) -> str:
     """Why the owner can't start an analysis right now (plan or usage limits), or ""."""
-    return _analysis_block_reason(organization.owner_email)
+    return _analysis_block_reason(organization.owner_email, organization)
 
 
 def restart_analysis(organization: Organization) -> AnalysisRun | None:
@@ -146,7 +146,7 @@ def onboard_from_url(email: str, raw_url: str) -> OnboardResult:
 
     run = _reusable_run(org)
     if run is None:
-        reason = _analysis_block_reason(email)
+        reason = _analysis_block_reason(email, org)
         if reason:
             return OnboardResult(Outcome.BLOCKED, organization=org, message=reason)
         run = _start_analysis(email, org)

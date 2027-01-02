@@ -25,6 +25,13 @@ class UnpricedDomainsAreNotSoldTests(TestCase):
         self.assertIn("priced.com", domains)
         self.assertNotIn("unpriced.com", domains)
 
+    def test_reading_the_catalog_never_adds_sample_sites(self):
+        BacklinkProduct.objects.all().delete()
+        res = self.client.get(f"/api/analyzer/runs/s/{self.run.slug}/backlinks/catalog/")
+        self.assertEqual(res.json()["products"], [])
+        self.assertFalse(BacklinkProduct.objects.exists())
+        self.assertEqual(BacklinkProvider.objects.count(), 1)
+
     def test_an_unpriced_domain_cannot_be_ordered(self):
         res = self.client.post(
             f"/api/analyzer/runs/s/{self.run.slug}/backlinks/orders/",
