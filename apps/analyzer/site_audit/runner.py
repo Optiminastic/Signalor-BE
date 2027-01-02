@@ -215,15 +215,17 @@ def run_site_audit_analysis(run_id: int) -> None:
     )
     try:
         client = SiteAuditClient.from_settings()
+        max_pages = plan_schedule.pages_for(_owner_email(run))
         job_id = client.start(
             run.url,
+            max_pages=max_pages,
             prompts=plan_schedule.prompts_for(_owner_email(run)),
             custom_prompts=_own_prompts(run),
             previous_job=_previous_job(run),
             market=brand_setup.market(run.organization),
             competitors=brand_setup.competitors(run.organization),
         )
-        snap = client.wait(job_id, on_progress=_on_progress(run_id))
+        snap = client.wait(job_id, on_progress=_on_progress(run_id), max_pages=max_pages)
         run.refresh_from_db()
         save_results(run, snap)
         logger.info("Site Audit analysis complete for run %d", run_id)

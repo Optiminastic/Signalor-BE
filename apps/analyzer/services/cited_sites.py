@@ -59,10 +59,6 @@ def split_gaps(listed: list[CitationGap]) -> tuple[list[CitationGap], list[Citat
     return yes, [g for g in listed if g not in yes]
 
 
-def placeable_gaps(run) -> list[CitationGap]:
-    return split_gaps(collect_gaps(run))[0]
-
-
 def _sorting(run, listed: list[CitationGap]) -> bool:
     """True while new sites are still being labelled, for a short while after the first look.
     Starts the labelling, so a company's site isn't taken for one we could ask for."""

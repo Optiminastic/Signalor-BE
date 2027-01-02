@@ -10,9 +10,10 @@ from django.utils import timezone
 from apps.accounts.models import Subscription
 from apps.analyzer import plan_schedule
 from apps.analyzer.enrollment import enroll_organization
-from apps.analyzer.models import AnalysisRun, ScheduledAnalysis
+from apps.analyzer.models import AnalysisRun, PromptTrack, ScheduledAnalysis
 from apps.analyzer.scheduled_runs import execute_scheduled_analysis, next_run_after
 from apps.analyzer.site_audit import runner
+from apps.analyzer.site_audit.client import run_deadline_sec
 from apps.organizations.models import Organization
 
 OWNER = "maya@northwind.com"
@@ -48,6 +49,13 @@ class WhatThePlanSellsTests(TestCase):
     def test_an_account_without_a_plan_gets_the_free_analysis_size(self):
         self.assertEqual(plan_schedule.prompts_for(OWNER), plan_schedule.DEFAULT_PROMPTS)
         self.assertFalse(plan_schedule.may_run_on_schedule(OWNER))
+
+    def test_each_plan_reads_the_pages_it_sells(self):
+        self.assertEqual(plan_schedule.pages_for(OWNER), 1)
+        sold = {"basic": 5, "plus": 25, "max": 100, "brand_max": 1000, "agency_plus": 25, "starter": 100}
+        for plan, pages in sold.items():
+            on_plan(plan)
+            self.assertEqual(plan_schedule.pages_for(OWNER), pages, plan)
 
     def test_a_plan_that_has_ended_counts_as_no_plan(self):
         on_plan("max", status="canceled")
@@ -144,17 +152,42 @@ class ScheduledRunsNeedAPlanTests(TestCase):
         self.assertTrue(execute_scheduled_analysis(schedule.id))
         analyze.assert_called_once()
 
+    @mock.patch("apps.analyzer.tasks.run_single_page_analysis")
+    @mock.patch("apps.analyzer.tasks._kickoff_sitemap_audit")
+    def test_a_scheduled_run_asks_the_prompts_the_brand_tracks(self, _audit, _analyze):
+        schedule = self.due_schedule()
+        on_plan("plus")
+        earlier = AnalysisRun.objects.create(
+            organization=schedule.organization, url=schedule.url, email=OWNER, status="complete"
+        )
+        for i in range(15):
+            PromptTrack.objects.create(analysis_run=earlier, prompt_text=f"my prompt {i}")
+        execute_scheduled_analysis(schedule.id)
+        run = AnalysisRun.objects.exclude(pk=earlier.pk).get()
+        self.assertEqual(run.onboarding_prompts, [f"my prompt {i}" for i in range(15)])
+
 
 @mock.patch.dict(os.environ, PAYWALL)
 class PromptsAskedTests(TestCase):
-    def prompts_asked(self) -> int:
+    def asked(self) -> dict:
         org = brand()
         run = AnalysisRun.objects.create(organization=org, url=org.url, email=OWNER)
         client = mock.Mock()
         client.start.side_effect = runner.SiteAuditError("stop here")
         with mock.patch.object(runner.SiteAuditClient, "from_settings", return_value=client):
             runner.run_site_audit_analysis(run.id)
-        return client.start.call_args.kwargs["prompts"]
+        return client.start.call_args.kwargs
+
+    def prompts_asked(self) -> int:
+        return self.asked()["prompts"]
+
+    def test_the_analysis_reads_the_pages_the_plan_sells(self):
+        on_plan("basic")
+        self.assertEqual(self.asked()["max_pages"], 5)
+
+    def test_a_large_crawl_gets_longer_to_finish(self):
+        self.assertEqual(run_deadline_sec(5), 600)
+        self.assertEqual(run_deadline_sec(1000), 1050)
 
     def test_the_analysis_asks_the_number_of_prompts_the_plan_sells(self):
         on_plan("max")

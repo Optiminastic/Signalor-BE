@@ -82,6 +82,8 @@ def _action_dict(
         "action_id": action.id,
         "recommendation_id": rec.id if rec else None,
         "title": action.title,
+        # The rule behind it, so the page can show its plain name.
+        "finding_code": rec.finding_code if rec else "",
         "description": action.description,
         "pillar": pillar,
         "group": PILLAR_GROUP.get(shown, "On-site"),

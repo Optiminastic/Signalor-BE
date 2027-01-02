@@ -425,28 +425,52 @@ def plan_max_projects(email: str | None) -> int:
 
 
 def tracked_prompts(email: str):
-    """The tracked prompts that consume this email's plan quota.
+    """The tracked prompts that consume this email's plan quota: what each brand tracks now.
 
-    Two deliberate scoping rules so a low-prompt plan (e.g. 10) isn't a
-    one-run-ever trap:
-      - Exclude soft-deleted prompts (``deleted_at`` set) — deleting a prompt
-        frees its slot.
-      - Scope to the current billing period when known (``current_period_end``),
-        so re-analysis in a new cycle doesn't permanently consume the cap. This
-        matches the billing UI's "counts reset on your next billing date" copy.
-        Users without an active subscription (no period) fall back to an
-        all-time count of their non-deleted prompts.
+    Every analysis stores its own rows for the prompts it asks, so the same ten prompts exist
+    once per analysis. Only the newest analysis that has prompts counts for a brand; counting
+    every row made a second analysis of a full plan look like ten more prompts. Deleting a
+    prompt frees its slot.
     """
     from apps.analyzer.models import PromptTrack
 
-    qs = PromptTrack.objects.filter(analysis_run__email=email, deleted_at__isnull=True)
-    sub = _get_sub(email)
-    if sub and sub.current_period_end:
-        # Monthly cycles: the current period began ~1 month before its end.
-        # 31 days is intentionally generous at month boundaries.
-        period_start = sub.current_period_end - timedelta(days=31)
-        qs = qs.filter(created_at__gte=period_start)
-    return qs
+    live = PromptTrack.objects.filter(analysis_run__email=email, deleted_at__isnull=True)
+    newest_run: dict = {}
+    runs = live.order_by("-analysis_run__created_at", "-analysis_run_id").values_list(
+        "analysis_run_id", "analysis_run__organization_id", "analysis_run__url"
+    )
+    for run_id, org_id, url in runs:
+        newest_run.setdefault(org_id or url, run_id)
+    return live.filter(analysis_run_id__in=set(newest_run.values()))
+
+
+def prompt_allowance(email: str | None) -> int:
+    """How many prompts the whole account may track.
+
+    An agency plan sells its prompts per brand, so the account gets that many for each brand
+    the plan covers. A staff override is already a figure for the whole account.
+    """
+    from . import plan_catalogue
+
+    per_plan = get_plan_limits(email)["max_prompts"]
+    if "max_prompts" in active_limit_overrides(email):
+        return per_plan
+    spec = plan_catalogue.spec_for(_effective_plan_key(email))
+    if spec is None or not spec.key.startswith("agency_"):
+        return per_plan
+    return per_plan * max(1, effective_max_projects(email))
+
+
+def brand_has_prompts(organization) -> bool:
+    """Whether the brand already tracks prompts, which its next analysis asks again."""
+    from apps.analyzer.models import PromptTrack
+
+    return (
+        organization is not None
+        and PromptTrack.objects.filter(
+            analysis_run__organization=organization, deleted_at__isnull=True
+        ).exists()
+    )
 
 
 def _tracked_prompt_count(email: str) -> int:
@@ -538,7 +562,7 @@ def prompt_limit_reached(email: str | None, run_id: int | None = None) -> tuple[
 
     limits = get_plan_limits(email)
     count = _tracked_prompt_count(em)
-    max_prompts = limits["max_prompts"]
+    max_prompts = prompt_allowance(email)
     if count >= max_prompts:
         pk = _effective_plan_key(email)
         return True, (
@@ -548,8 +572,14 @@ def prompt_limit_reached(email: str | None, run_id: int | None = None) -> tuple[
 
 
 @records_block("prompts")
-def prompt_batch_would_exceed(email: str | None, additional: int) -> tuple[bool, str]:
-    """True if adding `additional` prompt rows would exceed the plan cap."""
+def prompt_batch_would_exceed(email: str | None, additional: int, organization=None) -> tuple[bool, str]:
+    """True if adding `additional` prompts would exceed the plan cap.
+
+    Pass the brand being analysed as `organization`: one that already tracks prompts is asked
+    the same ones again, so its analysis adds none and the cap does not apply.
+    """
+    if brand_has_prompts(organization):
+        return False, ""
     if is_internal_email(email):
         return False, ""
     if not is_plan_limits_enforcement_enabled():
@@ -561,7 +591,7 @@ def prompt_batch_would_exceed(email: str | None, additional: int) -> tuple[bool,
 
     limits = get_plan_limits(email)
     count = _tracked_prompt_count(em)
-    max_prompts = limits["max_prompts"]
+    max_prompts = prompt_allowance(email)
     if count + additional > max_prompts:
         pk = _effective_plan_key(email)
         return True, (

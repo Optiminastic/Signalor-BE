@@ -72,7 +72,8 @@ class PlanSpec:
 
 # Free's prompts, cadence and credits are not in the sheet yet, so they stay None
 # instead of being guessed.
-_FREE = PlanSpec(key="free", label="Free", price_inr=0, pages=1)
+FREE_PAGES = 1
+_FREE = PlanSpec(key="free", label="Free", price_inr=0, pages=FREE_PAGES)
 _BASIC = PlanSpec(
     key="basic",
     label="Basic",

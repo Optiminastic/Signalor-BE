@@ -178,7 +178,7 @@ class DeployView(PublicApiView):
                 deployment.error_message = sub_err
                 deployment.save(update_fields=["status", "error_message"])
                 return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
-            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10)
+            batch_exceeds, batch_msg = prompt_batch_would_exceed(email, 10, org)
             if batch_exceeds:
                 deployment.status = NextJsDeployment.Status.FAILED
                 deployment.error_message = batch_msg

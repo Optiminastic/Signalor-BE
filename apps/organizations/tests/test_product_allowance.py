@@ -4,7 +4,6 @@ Run: python manage.py test apps.organizations.tests.test_product_allowance
 """
 
 from datetime import timedelta
-from unittest import mock
 
 from django.test import TestCase
 from django.utils import timezone
@@ -12,7 +11,6 @@ from django.utils import timezone
 from apps.accounts.models import AccountProfile, Subscription
 from apps.accounts.plan_catalogue import plans_for
 from apps.accounts.product_allowance import _BY_PLAN, product_allowance
-from apps.analyzer.services import onboarding_profile as op
 from apps.organizations.models import BrandProfile, Organization
 
 OWNER = "owner@acme.example"
@@ -77,18 +75,6 @@ class ProductAllowanceTests(TestCase):
     def test_the_profile_tells_the_form_what_is_allowed(self):
         data = self.client.get(self.url, {"email": OWNER}).json()
         self.assertEqual(data["product_allowance"], {"found": 5, "max": 5})
-
-    def test_reading_the_site_asks_for_the_plans_number(self):
-        self.plan("max")
-        draft = op.DraftProfile(products=[f"P{i}" for i in range(20)])
-        with (
-            mock.patch.object(op, "read_site", return_value=[{"url": self.org.url, "text": "Acme"}]),
-            mock.patch.object(op, "search_results", return_value=[]),
-            mock.patch("core.llm.structured.ask_structured", return_value=draft) as ask,
-        ):
-            sections, _ = op._read_sources(self.org, "Acme", self.org.url)
-        self.assertEqual(len(sections["canonical_facts"]["products"]), 10)
-        self.assertIn("The first 10 together", ask.call_args.args[0])
 
     def test_every_plan_on_sale_has_its_own_number(self):
         """A plan missing here would quietly get the smallest number, with nothing to add."""

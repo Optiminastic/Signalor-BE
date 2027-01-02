@@ -18,6 +18,8 @@ POLL_SEC = 3
 RUN_DEADLINE_SEC = 600  # an audit is ~2 minutes; past this something is stuck
 BUSY_RETRY_LIMIT = 40  # x Retry-After (30 s) = 20 minutes waiting for a free slot
 DEFAULT_MAX_PAGES = 100
+# The crawler reads 3 pages a second, so a crawl past the default size gets this much longer.
+EXTRA_SEC_PER_PAGE = 0.5
 DEFAULT_PROMPTS = 6
 
 
@@ -121,9 +123,10 @@ class SiteAuditClient:
             raise SiteAuditError(f"Site Audit job {job_id} unreadable ({resp.status_code})")
         return resp.json()
 
-    def wait(self, job_id: str, on_progress=None) -> dict:
+    def wait(self, job_id: str, on_progress=None, *, max_pages: int = DEFAULT_MAX_PAGES) -> dict:
         """Poll until the audit finishes; calls on_progress(snapshot) after each poll."""
-        deadline = time.monotonic() + RUN_DEADLINE_SEC
+        allowed = run_deadline_sec(max_pages)
+        deadline = time.monotonic() + allowed
         while time.monotonic() < deadline:
             snap = self.job(job_id)
             if on_progress:
@@ -131,7 +134,12 @@ class SiteAuditClient:
             if snap.get("finished"):
                 return snap
             time.sleep(POLL_SEC)
-        raise SiteAuditError(f"Site Audit job {job_id} did not finish within {RUN_DEADLINE_SEC} s")
+        raise SiteAuditError(f"Site Audit job {job_id} did not finish within {allowed} s")
+
+
+def run_deadline_sec(max_pages: int) -> int:
+    """How long an audit of this many pages may take."""
+    return RUN_DEADLINE_SEC + int(max(0, max_pages - DEFAULT_MAX_PAGES) * EXTRA_SEC_PER_PAGE)
 
 
 def _error_text(resp: requests.Response) -> str:

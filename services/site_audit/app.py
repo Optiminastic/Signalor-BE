@@ -42,7 +42,7 @@ KEEP_JOBS = 50  # finished jobs kept in memory; older ones are dropped (their fi
 NOT_FOUND = b'{"error":"not found"}'
 UNAUTHORIZED = b'{"error":"unauthorized"}'
 DEFAULT_MAX_PAGES = 100
-MAX_PAGES_LIMIT = 500
+MAX_PAGES_LIMIT = 1000  # the largest plan reads 1,000 pages
 DEFAULT_PROMPTS = 4
 MAX_PROMPTS = 50  # as prompt_rank.MAX_PROMPTS: the largest plan tracks 50
 JOBS: dict[str, dict] = {}
@@ -197,7 +197,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b'{"error":"enter a website, e.g. example.com"}')
         selected = [e for e in body.get("engines") or [] if e in engines.RUNNERS] or list(engines.RUNNERS)
         opts = {
-            "max_pages": max(10, min(int(body.get("max_pages") or DEFAULT_MAX_PAGES), MAX_PAGES_LIMIT)),
+            "max_pages": max(1, min(int(body.get("max_pages") or DEFAULT_MAX_PAGES), MAX_PAGES_LIMIT)),
             "prompts": max(1, min(int(body.get("prompts") or DEFAULT_PROMPTS), MAX_PROMPTS)),
             # The user's own prompts (onboarding); Prompt Rank asks these instead of writing new ones.
             "custom_prompts": [p for p in body.get("custom_prompts") or [] if isinstance(p, str)][

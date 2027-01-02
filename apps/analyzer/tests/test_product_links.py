@@ -9,6 +9,7 @@ import requests
 from bs4 import BeautifulSoup
 from django.test import SimpleTestCase
 
+from apps.analyzer.services import onboarding_profile as op
 from apps.analyzer.services import product_links as pl
 from apps.analyzer.services.onboarding_profile import DraftProfile
 from apps.analyzer.url_guard import SSRFValidationError
@@ -140,3 +141,18 @@ class OpensTests(SimpleTestCase):
     def test_no_connection_or_a_private_address_is_dropped(self):
         self.assertFalse(self.opens(error=requests.ConnectionError()))
         self.assertFalse(self.opens(error=SSRFValidationError("private")))
+
+
+class PlanNumberTests(SimpleTestCase):
+    def test_reading_the_site_asks_for_the_plans_number(self):
+        draft = DraftProfile(products=[f"P{i}" for i in range(20)])
+        org = mock.Mock(owner_email="owner@acme.example")
+        with (
+            mock.patch.object(op, "product_allowance", return_value={"found": 10, "max": None}),
+            mock.patch.object(op, "read_site", return_value=[{"url": BASE, "text": "Acme"}]),
+            mock.patch.object(op, "search_results", return_value=[]),
+            mock.patch("core.llm.structured.ask_structured", return_value=draft) as ask,
+        ):
+            sections, _ = op._read_sources(org, "Acme", BASE)
+        self.assertEqual(len(sections["canonical_facts"]["products"]), 10)
+        self.assertIn("The first 10 together", ask.call_args.args[0])

@@ -52,3 +52,33 @@ class GapCategoryTests(_Base):
             report = cg.report_for_run(self.run, verify=False)
         self.assertEqual(len(report["targets"]), 3)
         self.assertTrue(all(t["category"] is None for t in report["targets"]))
+
+
+class OpenSitesTests(_Base):
+    """Reddit, YouTube or a university are cited too: shown by kind, never as a target."""
+
+    def setUp(self):
+        super().setUp()
+        self._prompt("best crm", cites=["g2.com", "stackexchange.com", "youtube.com", "reddit.com"])
+        self._prompt("what is a crm", cites=["wikipedia.org", "mit.edu"])
+
+    def report(self):
+        with patch("apps.analyzer.services.domain_categories._classify_in_background"):
+            return cg.report_for_run(self.run, verify=False)
+
+    def test_they_are_listed_with_their_category_apart_from_the_targets(self):
+        report = self.report()
+        # Reddit is open to a request (backlink_requests.askable), so it is a target.
+        self.assertEqual([t["domain"] for t in report["targets"]], ["g2.com", "reddit.com"])
+        kinds = {s["domain"]: s["category"] for s in report["open_sites"]}
+        self.assertEqual(set(kinds), {"stackexchange.com", "youtube.com", "wikipedia.org", "mit.edu"})
+        self.assertEqual(kinds["stackexchange.com"], "forums")
+        self.assertEqual(kinds["youtube.com"], "video")
+
+    def test_they_do_not_count_as_gaps_or_lost_prompts(self):
+        summary = self.report()["summary"]
+        self.assertEqual((summary["total"], summary["prompts_lost"]), (2, 1))
+
+    def test_nothing_about_them_can_be_bought_or_requested(self):
+        for site in self.report()["open_sites"]:
+            self.assertEqual(set(site), {"domain", "prompts_won", "citations", "example_url", "category"})

@@ -961,7 +961,7 @@ def compute_prompt_score(results: list[dict]) -> dict:
     else:
         label = "Weak"
 
-    avg_display_position = round(1.0 / avg_inv_pos, 1) if avg_inv_pos > 0 else 0
+    avg_display_position = round(sum(positions) / len(positions), 1) if positions else 0
 
     return {
         "score": round(score, 3),

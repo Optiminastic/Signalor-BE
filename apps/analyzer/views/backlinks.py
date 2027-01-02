@@ -31,9 +31,8 @@ class BacklinkCatalogView(APIView):
     """
     GET /runs/s/<slug>/backlinks/catalog/
 
-    Returns the cached catalog for all enabled providers. Refreshes from each
-    provider on first call (when the cache is empty) so the UI never sees an
-    empty list.
+    Returns the sites staff added for the enabled vendors. Nothing is added here: reading
+    the list used to fill an empty vendor with sample sites, which were then on sale.
     """
 
     permission_classes = [AllowAny]
@@ -48,13 +47,7 @@ class BacklinkCatalogView(APIView):
         # slug exists keeps the URL shape consistent with the rest of the API.
         get_object_or_404(AnalysisRun, slug=slug)
 
-        # Idempotent — adds any newly-defined providers without touching existing rows.
-        self._seed_default_providers()
         providers = list(BacklinkProvider.objects.filter(is_enabled=True))
-
-        for provider in providers:
-            if not provider.products.exists():
-                self._refresh_provider_catalog(provider)
 
         # Optional filters: ?link_type=guest_post&min_da=70&niche=tech
         # retail 0 = added in the admin console without a customer price yet: not for sale.
@@ -80,70 +73,6 @@ class BacklinkCatalogView(APIView):
                 "products": [_serialize_product(p) for p in qs[:200]],
             }
         )
-
-    @staticmethod
-    def _seed_default_providers():
-        from ..models import BacklinkProvider
-
-        BacklinkProvider.objects.get_or_create(
-            slug="fatjoe",
-            defaults={
-                "display_name": "FATJOE",
-                "homepage_url": "https://fatjoe.com",
-                "is_enabled": True,
-                "notes": "Reseller / white-label backlinks marketplace.",
-            },
-        )
-        BacklinkProvider.objects.get_or_create(
-            slug="budget_links",
-            defaults={
-                "display_name": "BudgetLinks",
-                "homepage_url": "",
-                "is_enabled": True,
-                "notes": "Budget-tier reseller — sub-$50 placements, niche guest posts, profile citations.",
-            },
-        )
-
-    @staticmethod
-    def _refresh_provider_catalog(provider):
-        """Pull current catalog from the provider and upsert into BacklinkProduct."""
-        from apps.integrations.services.backlink_providers import get_client
-
-        from ..models import BacklinkProduct
-
-        try:
-            client = get_client(provider.slug)
-            rows = client.list_products()
-        except Exception as exc:
-            logger.warning(
-                "BacklinkCatalogView: failed to refresh %s catalog: %s",
-                provider.slug,
-                exc,
-            )
-            return
-
-        for row in rows:
-            BacklinkProduct.objects.update_or_create(
-                provider=provider,
-                sku=row.sku,
-                defaults={
-                    "domain": row.domain,
-                    "title": row.title,
-                    "link_type": row.link_type,
-                    "domain_authority": row.domain_authority,
-                    "domain_rank": row.domain_rank,
-                    "monthly_traffic": row.monthly_traffic,
-                    "niche_tags": row.niche_tags,
-                    "language": row.language,
-                    "country": row.country,
-                    "do_follow": row.do_follow,
-                    "wholesale_price_cents": row.wholesale_price_cents,
-                    "retail_price_cents": row.retail_price_cents,
-                    "currency": row.currency,
-                    "lead_time_days": row.lead_time_days,
-                    "extras": row.extras,
-                },
-            )
 
 
 class BacklinkOrderListCreateView(CheapReadsMixin, APIView):

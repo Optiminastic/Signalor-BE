@@ -152,7 +152,7 @@ def build(run) -> dict:
 def sheet_context(run) -> dict:
     """The same list with what the Excel file adds: the brand, the date and the sites' names."""
     report = build(run)
-    sites = cited_sites.placeable_gaps(run)
+    sites, _blocked = cited_sites.split_gaps(cited_sites.collect_gaps(run))
     shown = sites[: SHEET_SITES if report["full"] else FREE_SITES]
     for_sale = marketplace.offers_for([g.domain for g in shown])
     return {
