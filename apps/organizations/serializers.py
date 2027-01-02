@@ -1,5 +1,7 @@
 from rest_framework import serializers
 
+from apps.accounts.product_allowance import product_allowance
+
 from .models import BrandProfile, Organization
 
 
@@ -30,6 +32,8 @@ class BrandProfileSerializer(serializers.ModelSerializer):
     workflow fields (status/confidence/last_verified_at/source_run/sources) are
     read-only over the API -- status changes only via the review endpoint."""
 
+    product_allowance = serializers.SerializerMethodField()
+
     class Meta:
         model = BrandProfile
         fields = [
@@ -42,6 +46,7 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "audience",
             "voice",
             "canonical_facts",
+            "product_allowance",
             "competitors",
             "sources",
             "author",
@@ -58,6 +63,20 @@ class BrandProfileSerializer(serializers.ModelSerializer):
             "updated_at",
         ]
 
+    def get_product_allowance(self, profile) -> dict:
+        return product_allowance(profile.organization.owner_email)
+
+    def validate_canonical_facts(self, value):
+        """No more products than the owner's plan allows; a longer list saved earlier may stay."""
+        if self.instance is None:
+            return value
+        most = product_allowance(self.instance.organization.owner_email)["max"]
+        if most is None:
+            return value
+        if _product_count(value) > max(most, _product_count(self.instance.canonical_facts)):
+            raise serializers.ValidationError(f"Your plan includes {most} products and services.")
+        return value
+
     def validate_author(self, value):
         """{"name", "bio"}: plain text, both optional (an empty name means no author)."""
         if not isinstance(value, dict) or set(value) - {"name", "bio"}:
@@ -69,6 +88,14 @@ class BrandProfileSerializer(serializers.ModelSerializer):
                 f"Keep the name under {AUTHOR_NAME_MAX} and the bio under {AUTHOR_BIO_MAX} characters."
             )
         return {"name": name, "bio": bio} if name else {}
+
+
+def _product_count(facts) -> int:
+    """Products in the profile's facts, whether they have a name, a link or both."""
+    if not isinstance(facts, dict):
+        return 0
+    names, links = facts.get("products"), facts.get("product_links")
+    return max(len(x) if isinstance(x, (list, dict)) else 0 for x in (names, links))
 
 
 AUTHOR_NAME_MAX = 120
