@@ -26,7 +26,7 @@ from ..pipeline.citations import classify, competitor_hosts_for_run, host_of
 from ..services import competitor_choices
 from ..services.geo_pillars import runner as geo_pillars
 from ..services.score_engine import ScoreInputs, compute_score
-from . import brand_setup, mapping, rivals, tone, wording
+from . import brand_setup, live_jobs, mapping, rivals, tone, wording
 from .client import SiteAuditClient, SiteAuditError
 
 logger = logging.getLogger("apps")
@@ -44,6 +44,7 @@ def _on_progress(run_id: int):
 
     def update(snap: dict) -> None:
         percent, phase = mapping.progress(snap)
+        live_jobs.save(run_id, snap)
         # update(), not save(): only these columns, so nothing else on the row is overwritten.
         AnalysisRun.objects.filter(pk=run_id).update(
             status=AnalysisRun.Status.ANALYZING,

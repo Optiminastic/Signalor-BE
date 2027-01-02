@@ -103,7 +103,7 @@ class LatestRunProgressTests(TestCase):
         """
         self.assertEqual(
             set(self._get(email=self.email).json()),
-            {"found", "slug", "status", "progress", "phase"},
+            {"found", "slug", "status", "progress", "phase", "jobs"},
         )
 
     def test_an_account_with_no_runs_is_reported_not_404(self):

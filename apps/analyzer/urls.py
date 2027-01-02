@@ -184,6 +184,7 @@ from .views import (
     WorkerHealthView,
 )
 from .views.cited_urls import CitedPageInspectView, CitedUrlsView
+from .views.fix_report import FixListView, FixReportView
 from .views.keywords import (
     KeywordRanksRefreshView,
     KeywordRanksView,
@@ -294,6 +295,8 @@ urlpatterns = [
         name="keyword-ranks-refresh",
     ),
     path("runs/s/<str:slug>/kpis/", OverviewKpisView.as_view(), name="overview-kpis"),
+    path("runs/s/<str:slug>/fixes/", FixListView.as_view(), name="fix-list"),
+    path("runs/s/<str:slug>/fixes/report/", FixReportView.as_view(), name="fix-report"),
     path("runs/s/<str:slug>/report/qbr/", QbrReportView.as_view(), name="qbr-report"),
     path("runs/s/<str:slug>/plan/", PlanView.as_view(), name="plan"),
     path("runs/s/<str:slug>/plan/sow/", MasterSowView.as_view(), name="plan-master-sow"),

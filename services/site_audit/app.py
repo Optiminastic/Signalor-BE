@@ -79,6 +79,7 @@ def snapshot(job: dict) -> dict:
     return {
         **job,
         "percent": engines.overall_percent(job, RUNS / job["id"]),
+        "live": engines.live(job, RUNS / job["id"]),
         "finished": finished,
         "elapsed": job.get("seconds", round(time.time() - job["started_at"], 1)),
         "overview": overview.build(job, prompts, previous_prompts(job) if prompts else None),

@@ -45,6 +45,7 @@ from ..serializers import (
     AnalysisRunListSerializer,
     StartAnalysisSerializer,
 )
+from ..site_audit import brand_setup, live_jobs
 from ..tasks import start_analysis_task
 from ._shared import (
     logger,
@@ -387,6 +388,11 @@ class AnalysisRunListView(APIView):
         return Response(serializer.data)
 
 
+_RUNNING = {AnalysisRun.Status.CRAWLING, AnalysisRun.Status.ANALYZING, AnalysisRun.Status.SCORING}
+SETUP_PROMPTS = 4  # what the analysing screen has room for
+SETUP_COMPETITORS = 3
+
+
 class LatestRunProgressView(APIView):
     """GET /runs/progress/?email= — just enough to drive the progress bar.
 
@@ -439,8 +445,30 @@ class LatestRunProgressView(APIView):
                 # What the pipeline is doing right now. Two stages account for
                 # most of the wall-clock, so a bare percentage reads as frozen.
                 "phase": run.phase or "",
+                # Each part's own state: they run at once and finish in any order.
+                "jobs": live_jobs.read(run.id) if run.status in _RUNNING else [],
+                **self._setup(request, run),
             }
         )
+
+    def _setup(self, request, run) -> dict:
+        """The brand being analysed, sent only when asked for (`setup=1`, once per visit).
+
+        Prompts and competitors are private, so a caller who only claims an email gets none.
+        """
+        from core.auth.identity import verified_email
+
+        if request.query_params.get("setup") != "1" or not verified_email(request):
+            return {}
+        org = run.organization
+        return {
+            "setup": {
+                "brand": run.brand_name or (org.name if org else ""),
+                "site": run.url,
+                "prompts": [p for p in run.onboarding_prompts or [] if isinstance(p, str)][:SETUP_PROMPTS],
+                "competitors": brand_setup.competitors(org)[:SETUP_COMPETITORS],
+            }
+        }
 
 
 class AnalysisRunDetailView(APIView):
