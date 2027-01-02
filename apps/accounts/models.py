@@ -468,6 +468,23 @@ class Subscription(models.Model):
         return PLAN_LIMITS.get(self.plan, PLAN_LIMITS["starter"])
 
 
+class ResultPreview(models.Model):
+    """The days an unpaid account sees its whole results, from its first analysis.
+
+    The row is never removed or restarted, so each account and each website gets this once.
+    Rules: ``result_preview.py``.
+    """
+
+    email = models.EmailField(unique=True)
+    site = models.CharField(max_length=255, unique=True)
+    started_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.email} ({self.site})"
+
+
 class EmailPreference(models.Model):
     """Which report emails an account wants, and when each was last sent.
 

@@ -24,7 +24,7 @@ from apps.referrals.models import Referral
 from core.auth.identity import resolve_request_email, verified_email
 from core.permissions.throttling import PollingThrottle
 
-from . import plan_products, result_access
+from . import plan_products, result_access, result_preview
 from .account_deletion import delete_account_data
 from .billing_emails import send_billing_emails
 from .brand_quota import (
@@ -384,9 +384,12 @@ def _lifecycle_status_fields(email, sub=None):
 
     from .free_grant import GRANT_DAYS, is_free_grant_eligible
 
+    preview_end = None if result_access.has_full_access(email) else result_preview.ends_at(email)
     return {
         # Which result sections this account sees, sees blurred, or cannot open yet.
         "access": result_access.access_map(email),
+        # When the unpaid account's days of full results end; null when none are running.
+        "preview_ends_at": preview_end.isoformat() if preview_end else None,
         # Days of free access the first analysis will unlock, 0 when it will not.
         "free_grant_days": GRANT_DAYS if is_free_grant_eligible(email) else 0,
         "is_free_grant": bool(sub and sub.is_free_grant),

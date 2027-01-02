@@ -7,6 +7,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts import result_preview
 from apps.accounts.subscription_utils import (
     analysis_allowed_for_email,
     analysis_count_limit_reached,
@@ -151,6 +152,7 @@ class StartAnalysisView(APIView):
         # per-IP ExpensiveThrottle on this view. With SUBSCRIPTION_REQUIRED=true
         # an unconditional check here 403'd every free-tool scan with
         # "Email is required", which the tool cannot ever satisfy.
+        is_free_run = False
         if email:
             allowed, sub_err = analysis_allowed_for_email(email, data["url"])
             if not allowed:
@@ -158,6 +160,7 @@ class StartAnalysisView(APIView):
                 sub_err = free_analysis_block(email, data["url"])
                 if sub_err:
                     return Response({"error": sub_err}, status=status.HTTP_403_FORBIDDEN)
+                is_free_run = True
 
         # Project cap: if the caller is at their plan's project limit AND this
         # analysis would land in a fresh org (no existing org for this email),
@@ -275,6 +278,9 @@ class StartAnalysisView(APIView):
             onboarding_prompts=run_prompts,
             storefront_password=data.get("storefront_password", ""),
         )
+
+        if is_free_run:
+            result_preview.start(email, data["url"])
 
         # Start background task
         start_analysis_task(run.id)

@@ -49,7 +49,7 @@ class ResultGateMiddleware:
         email = _owner_email(view_kwargs["slug"])
         if email is None:
             return None  # unknown run: the view answers 404 as it always did
-        state = result_access.state_for(email, section)
+        state = result_access.request_state(email, section, request.method)
         if state == result_access.LOCKED:
             return JsonResponse(
                 {
