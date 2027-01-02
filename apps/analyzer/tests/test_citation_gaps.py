@@ -37,13 +37,9 @@ class _Base(TestCase):
 
     def _prompt(self, text, *, mentioned=False, cites=()):
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text=text)
-        result = PromptResult.objects.create(
-            prompt_track=track, engine="chatgpt", brand_mentioned=mentioned
-        )
+        result = PromptResult.objects.create(prompt_track=track, engine="chatgpt", brand_mentioned=mentioned)
         for domain in cites:
-            PromptCitation.objects.create(
-                prompt_result=result, url=f"https://{domain}/x", domain=domain
-            )
+            PromptCitation.objects.create(prompt_result=result, url=f"https://{domain}/x", domain=domain)
         return track
 
     def _gaps(self):
@@ -70,9 +66,7 @@ class RankingTests(_Base):
     def test_repeated_citations_in_one_answer_count_as_one_prompt(self):
         """Otherwise a verbose source outranks a broadly-cited one."""
         track = PromptTrack.objects.create(analysis_run=self.run, prompt_text="q")
-        result = PromptResult.objects.create(
-            prompt_track=track, engine="chatgpt", brand_mentioned=False
-        )
+        result = PromptResult.objects.create(prompt_track=track, engine="chatgpt", brand_mentioned=False)
         for i in range(5):
             PromptCitation.objects.create(
                 prompt_result=result, url=f"https://loud.com/{i}", domain="loud.com"
@@ -101,9 +95,9 @@ class ExclusionTests(_Base):
         self.assertEqual([g.domain for g in self._gaps()], ["hubspot.com"])
 
     def test_open_platforms_are_excluded(self):
-        """'Get mentioned on medium.com' is not a task anyone can complete."""
-        self._prompt("q", cites=["medium.com", "youtube.com", "reddit.com", "hubspot.com"])
-        self.assertEqual([g.domain for g in self._gaps()], ["hubspot.com"])
+        """Nobody can be placed on YouTube; a post or an article on Medium or Reddit is possible."""
+        self._prompt("q", cites=["medium.com", "youtube.com", "reddit.com", "x.com", "hubspot.com"])
+        self.assertEqual({g.domain for g in self._gaps()}, {"hubspot.com", "medium.com", "reddit.com"})
 
     def test_citations_flagged_as_the_brand_are_skipped(self):
         track = self._prompt("q", cites=["hubspot.com"])
@@ -241,16 +235,15 @@ class EndpointTests(_Base):
 
     def test_get_can_skip_verification(self):
         self._prompt("q", cites=["hubspot.com"])
-        with self._as_owner(), patch.object(
-            cg, "_verify_live", side_effect=AssertionError("should not verify")
+        with (
+            self._as_owner(),
+            patch.object(cg, "_verify_live", side_effect=AssertionError("should not verify")),
         ):
             resp = self.client.get(self._url(), {"verify": "0"})
         self.assertEqual(resp.status_code, 200)
 
     def test_patch_records_outreach_state(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(self.org.owner_email):
             resp = self.client.patch(
                 self._url(),
                 data={"domain": "hubspot.com", "status": "pitched"},
@@ -260,9 +253,7 @@ class EndpointTests(_Base):
         self.assertEqual(resp.json()["status"], "pitched")
 
     def test_patching_live_is_rejected(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(self.org.owner_email):
             resp = self.client.patch(
                 self._url(),
                 data={"domain": "hubspot.com", "status": "live"},
@@ -364,7 +355,10 @@ class ReachableTargetTests(_Base):
         self.assertFalse(cg.is_reachable_target("ox.ac.uk"))
 
     def test_open_platforms_remain_excluded(self):
-        self.assertFalse(cg.is_reachable_target("medium.com"))
+        for domain in ("youtube.com", "facebook.com", "wikipedia.org", "github.com"):
+            self.assertFalse(cg.is_reachable_target(domain), domain)
+        for domain in ("medium.com", "substack.com", "reddit.com", "quora.com", "linkedin.com"):
+            self.assertTrue(cg.is_reachable_target(domain), domain)
 
     def test_pitchable_publications_and_tools_are_kept(self):
         for domain in ("blog.hubspot.com", "frase.io", "g2.com", "techcrunch.com", "airops.com"):
@@ -399,9 +393,7 @@ class WriteAuthorizationTests(_Base):
         )
 
     def test_an_enforced_deployment_refuses_an_anonymous_write(self):
-        with self.settings(
-            BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True):
             self.assertEqual(self._patch().status_code, 401)
 
     def test_an_unconfigured_enforced_deployment_says_so_rather_than_401(self):
@@ -409,21 +401,21 @@ class WriteAuthorizationTests(_Base):
             self.assertEqual(self._patch().status_code, 503)
 
     def test_the_owner_may_write(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(self.org.owner_email):
             self.assertEqual(self._patch().status_code, 200)
 
     def test_a_verified_non_owner_gets_404_not_403(self):
         """403 would confirm the run exists to someone who should not know."""
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            "stranger@example.com"
+        with (
+            self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"),
+            self._as("stranger@example.com"),
         ):
             self.assertEqual(self._patch().status_code, 404)
 
     def test_owner_match_is_case_insensitive(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email.upper()
+        with (
+            self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"),
+            self._as(self.org.owner_email.upper()),
         ):
             self.assertEqual(self._patch().status_code, 200)
 
@@ -436,9 +428,7 @@ class WriteAuthorizationTests(_Base):
             member_email="mate@agency.com",
             status=AgencyMembership.Status.ACTIVE,
         )
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            "mate@agency.com"
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as("mate@agency.com"):
             self.assertEqual(self._patch().status_code, 200)
 
     def test_an_invited_but_inactive_teammate_may_not_write(self):
@@ -449,9 +439,7 @@ class WriteAuthorizationTests(_Base):
             member_email="pending@agency.com",
             status=AgencyMembership.Status.INVITED,
         )
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            "pending@agency.com"
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as("pending@agency.com"):
             self.assertEqual(self._patch().status_code, 404)
 
 
@@ -479,9 +467,7 @@ class ReadScopingTests(_Base):
             self.assertEqual(self._get().status_code, 200)
 
     def test_flipping_the_rollout_flag_closes_the_anonymous_path(self):
-        with self.settings(
-            BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True):
             self.assertEqual(self._get().status_code, 401)
 
     def test_an_unconfigured_deployment_says_so_rather_than_401(self):
@@ -490,26 +476,21 @@ class ReadScopingTests(_Base):
             self.assertEqual(self._get().status_code, 503)
 
     def test_the_owner_may_read(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(self.org.owner_email):
             self.assertEqual(self._get().status_code, 200)
 
     def test_a_verified_stranger_cannot_read_another_brands_run(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            "stranger@example.com"
+        with (
+            self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"),
+            self._as("stranger@example.com"),
         ):
             self.assertEqual(self._get().status_code, 404)
 
     def test_an_unknown_slug_is_404_for_a_verified_caller(self):
-        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(
-            self.org.owner_email
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks"), self._as(self.org.owner_email):
             self.assertEqual(self._get("nope").status_code, 404)
 
     def test_an_enforced_deployment_does_not_leak_which_slugs_exist(self):
         """Both 401: looking the run up first would distinguish real from fake."""
-        with self.settings(
-            BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True
-        ):
+        with self.settings(BETTER_AUTH_JWKS_URL="https://auth.example/jwks", REQUIRE_VERIFIED_IDENTITY=True):
             self.assertEqual(self._get().status_code, self._get("nope").status_code)

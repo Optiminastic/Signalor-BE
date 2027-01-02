@@ -9,9 +9,12 @@ from __future__ import annotations
 from django.db import transaction
 from django.utils import timezone
 
+from apps.analyzer.models import DomainCategory
+
 from . import marketplace
 from .domain_categories import categorise
 
+Category = DomainCategory.Category
 MONTHLY_LIMIT = 5
 
 
@@ -19,12 +22,30 @@ class RequestError(ValueError):
     """A request we can't take; the message is written for the customer."""
 
 
-def shops(domains: list[str]) -> set[str]:
-    """Online shops and app stores: AI cites them, but nobody can place a backlink there."""
-    from apps.analyzer.models import DomainCategory
+# The kinds of site we can be asked to get a brand onto. Company sites, review platforms,
+# shops, video, social media, directories and reference works are cited too, but nobody can
+# place a backlink there.
+_ASKABLE = frozenset({Category.NEWS, Category.BLOGS, Category.FORUMS})
+# Social media is out, except LinkedIn: its articles and groups work like a forum.
+_ASKABLE_SITES = ("linkedin.com",)
 
+
+def shops(domains: list[str]) -> set[str]:
+    """Online shops and app stores."""
     labels, _pending = categorise(list(domains), set(), frozenset())
-    return {d for d in domains if labels.get(d) == DomainCategory.Category.MARKETPLACES}
+    return {d for d in domains if labels.get(d) == Category.MARKETPLACES}
+
+
+def askable(domains: list[str]) -> set[str]:
+    """The sites a backlink can be requested on. One whose type isn't known yet counts too."""
+    labels, _pending = categorise(list(domains), set(), frozenset())
+    return {
+        d
+        for d in domains
+        if labels.get(d) is None
+        or labels[d] in _ASKABLE
+        or any(d == site or d.endswith(f".{site}") for site in _ASKABLE_SITES)
+    }
 
 
 def _this_month(org):
@@ -42,15 +63,11 @@ def attach(org, gaps: list) -> None:
         return
     domains = [g.domain for g in gaps]
     stored = dict(org.backlink_requests.filter(domain__in=domains).values_list("domain", "status"))
-    not_placeable = shops(domains)
+    can_ask = askable(domains)
     for gap in gaps:
         gap.request = stored.get(gap.domain)
-        gap.can_request = not (
-            gap.request
-            or gap.offer
-            or gap.is_competitor
-            or gap.status == "live"
-            or gap.domain in not_placeable
+        gap.can_request = gap.domain in can_ask and not (
+            gap.request or gap.offer or gap.is_competitor or gap.status == "live"
         )
 
 
@@ -60,7 +77,7 @@ def _requestable_gap(run, domain: str):
     gap = next((g for g in collect_gaps(run) if g.domain == domain), None)
     if gap is None:
         raise RequestError("This site isn't in your citation gaps any more.")
-    if gap.is_competitor or shops([domain]):
+    if gap.is_competitor or not askable([domain]):
         raise RequestError("Backlinks can't be placed on this site.")
     if marketplace.offers_for([domain]):
         raise RequestError("This site is already in the Marketplace.")

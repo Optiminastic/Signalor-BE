@@ -96,12 +96,12 @@ def _open_recommendations(run) -> list:
     return list(run.recommendations.exclude(id__in=done))
 
 
-def _grouped(run, listed_sites: set[str]) -> dict[str, list[dict]]:
+def _grouped(run, skipped_sites: set[str]) -> dict[str, list[dict]]:
     groups: dict[str, list[dict]] = {key: [] for key in GROUPS}
     for rec in _open_recommendations(run):
         title = rec.title.strip().lower()
-        if title.startswith(_MENTION_TITLE) and title[len(_MENTION_TITLE) :] in listed_sites:
-            continue  # the site is in the list of sites already
+        if title.startswith(_MENTION_TITLE) and title[len(_MENTION_TITLE) :] in skipped_sites:
+            continue  # in the list of sites already, or a site nobody can be placed on
         shown = display_pillar(rec.pillar, rec.finding_code)
         group = _GROUP_KEYS[PILLAR_GROUP.get(shown, "On-site")]
         groups[group].append(_item(rec, group))
@@ -128,8 +128,8 @@ def _problems(run) -> dict | None:
 def build(run) -> dict:
     """Every open fix by group, worst first, with the steps this account may see."""
     full = has_full_report(run)
-    sites = cited_sites.placeable_gaps(run)
-    groups = _grouped(run, {g.domain.lower() for g in sites})
+    sites, blocked = cited_sites.split_gaps(cited_sites.collect_gaps(run))
+    groups = _grouped(run, {g.domain.lower() for g in sites + blocked})
     for items in groups.values():
         if not full:
             _lock_steps(items)

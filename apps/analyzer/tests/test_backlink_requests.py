@@ -5,7 +5,8 @@ from unittest.mock import patch
 
 from django.utils import timezone
 
-from apps.analyzer.models import BacklinkRequest, PromptCitation, PromptResult, PromptTrack
+from apps.analyzer.models import BacklinkRequest, DomainCategory, PromptCitation, PromptResult, PromptTrack
+from apps.analyzer.services import backlink_requests
 from apps.analyzer.services.citation_gaps import report_for_run
 
 from .test_marketplace import OWNER, _as, _Base
@@ -77,6 +78,26 @@ class AskTests(_Requests):
         for domain in ("amazon.in", "techblog.com", "rival.store"):
             self.assertFalse(self.gap(domain)["can_request"], domain)
         self.assertFalse(BacklinkRequest.objects.exists())
+
+    def test_only_kinds_of_site_we_can_get_are_offered(self):
+        for domain, kind in (("slack.com", "vendors"), ("nicheblog.net", "blogs"), ("tradenews.net", "news")):
+            DomainCategory.objects.create(domain=domain, category=kind, source="model")
+        yes = ("nicheblog.net", "tradenews.net", "forbes.com", "reddit.com", "quora.com", "medium.com",
+               "substack.com", "linkedin.com", "in.linkedin.com", "unknown.net")  # fmt: skip
+        no = ("slack.com", "g2.com", "crunchbase.com", "gartner.com", "docs.aws.amazon.com")
+        for domain in yes + no:
+            self.cite(domain)
+        self.assertEqual(backlink_requests.askable(list(yes + no)), set(yes))
+        for domain in no:
+            self.assertFalse(self.gap(domain)["can_request"], domain)
+            self.assertEqual(self.ask(domain).status_code, 400, domain)
+        self.assertEqual(self.ask("reddit.com").status_code, 201)
+
+    def test_a_request_made_before_the_type_was_known_stays(self):
+        self.cite("slack.com")
+        self.ask("slack.com")
+        DomainCategory.objects.create(domain="slack.com", category="vendors", source="model")
+        self.assertEqual(self.gap("slack.com")["request"], "new")
 
     def test_only_a_signed_in_member_can_ask(self):
         self.cite("reviews.net")

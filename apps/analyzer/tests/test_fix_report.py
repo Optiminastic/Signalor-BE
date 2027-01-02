@@ -88,6 +88,12 @@ class FixListTests(FixReportCase):
         off_page = self.group("off_page")
         self.assertEqual((off_page["count"], off_page["items"]), (1, []))
 
+    def test_no_task_asks_for_a_site_nobody_can_get_on(self):
+        self.rec("Get mentioned on g2.com", "ai_visibility", "high", "Ask them")
+        with mock.patch(GAPS, return_value=[gap("news.com"), gap("g2.com")]):
+            off_page = self.group("off_page")
+        self.assertEqual((off_page["count"], off_page["items"]), (1, []))
+
     def test_someone_else_cannot_read_them(self):
         self.assertEqual(self.get(email="other@x.com").status_code, 404)
         self.assertEqual(self.get("fix-report", email="other@x.com").status_code, 404)
