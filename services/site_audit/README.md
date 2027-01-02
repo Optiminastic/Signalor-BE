@@ -46,6 +46,6 @@ cd services/site_audit && python -m pytest test_overview.py -q
 
 ## Limits that keep an audit under about 2 minutes
 
-- 100 pages (CodoSEO, LibreCrawl), 500 URLs (SiteOne), 6 pages (Lighthouse).
+- 100 pages by default, 1 to 1,000 with `max_pages` (CodoSEO, LibreCrawl), 500 URLs (SiteOne), 6 pages (Lighthouse).
 - LibreCrawl stops at 75 s, Lighthouse and GEO Optimizer at 100 s, keeping what they finished.
 - One audit at a time per container (Chromium needs about 1-2 GB).

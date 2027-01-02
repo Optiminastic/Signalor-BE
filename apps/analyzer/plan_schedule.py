@@ -1,11 +1,13 @@
-"""What a brand's plan entitles its analyses to: how often they run and how many prompts they ask.
+"""What a brand's plan entitles its analyses to: how often they run, how many prompts they ask
+and how many pages they read.
 
 The pricing sheet sells each plan a cadence (every two weeks, weekly, daily) and a number of
 prompts (10, 20, 50). Until now every brand was analysed weekly and every analysis asked 6
 prompts, whatever had been bought. The plan's figures come from ``apps.accounts.plan_catalogue``,
 so there is one place to change them.
 
-Plans from before the catalogue (and internal accounts) keep what they had: weekly, 6 prompts.
+Plans from before the catalogue (and internal accounts) keep what they had: weekly, 6 prompts,
+100 pages.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from .models import ScheduledAnalysis
 Frequency = ScheduledAnalysis.Frequency
 
 DEFAULT_PROMPTS = 6
+DEFAULT_PAGES = 100
 DEFAULT_FREQUENCY = Frequency.WEEKLY
 
 CADENCE_FREQUENCY = {
@@ -61,6 +64,14 @@ def prompts_for(email: str | None) -> int:
 
 def interval_of(frequency: str) -> timedelta:
     return FREQUENCY_INTERVAL.get(frequency, FREQUENCY_INTERVAL[DEFAULT_FREQUENCY])
+
+
+def pages_for(email: str | None) -> int:
+    """How many pages one analysis reads for this owner."""
+    if not result_access.has_full_access(email):
+        return plan_catalogue.FREE_PAGES
+    spec = _plan_spec(email)
+    return spec.pages if spec and spec.pages else DEFAULT_PAGES
 
 
 def may_run_on_schedule(email: str | None) -> bool:
