@@ -131,6 +131,10 @@ def _platform_domains() -> frozenset[str]:
     return _PLATFORM_DOMAINS
 
 
+# Open platforms a brand can still be placed on by hand: a post, an answer or an article.
+_POSTABLE_PLATFORMS = frozenset({"reddit.com", "quora.com", "linkedin.com", "medium.com", "substack.com"})
+
+
 def is_reachable_target(domain: str) -> bool:
     """Whether a brand could realistically earn a placement on this domain.
 
@@ -141,7 +145,7 @@ def is_reachable_target(domain: str) -> bool:
     clean = (domain or "").lower().removeprefix("www.")
     if not clean:
         return False
-    if clean in _platform_domains():
+    if clean in _platform_domains() - _POSTABLE_PLATFORMS:
         return False
     return not any(
         clean == suffix.lstrip(".") or clean.endswith(suffix if suffix.startswith(".") else f".{suffix}")

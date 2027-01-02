@@ -34,6 +34,28 @@ class CollectTests(SimpleTestCase):
         self.assertEqual([r["name"] for r in rows], ["Bags", "Support desks", "Coin", "Kite"])
         self.assertEqual(rows[0]["url"], f"{BASE}/collections/bags")
 
+    def test_what_the_site_puts_forward_comes_first(self):
+        rows = collect(
+            """<nav><a href="/products/stocks">Stocks</a><a href="/products/funds">Funds</a></nav>
+            <main><a href="/products/gold">Gold</a><a href="/products/funds">See funds</a><a href="/products/funds">Funds</a>
+            <a href="/products/loans">Loans</a><a href="/products/loans/">Loans</a></main>
+            <footer><nav><a href="/products/gold">Gold</a><a href="/products/tax">Tax</a>
+            <a href="/products/gold">Gold</a></nav></footer>"""
+        )
+        self.assertEqual([r["name"] for r in rows], ["Funds", "Stocks", "Gold", "Loans", "Tax"])
+        self.assertEqual([r["menu"] for r in rows], [True, True, False, False, False])
+        links = pl.mark_found(rows, [{"url": "https://www.acme.example/products/stocks/"}, {"url": ""}])
+        told = pl.listed(links).splitlines()
+        self.assertTrue(told[0].endswith("/funds (main menu, linked often)"), told[0])
+        self.assertTrue(told[1].endswith("/stocks (main menu, in Google results)"), told[1])
+        self.assertTrue(told[4].endswith("/tax"), told[4])
+
+    def test_a_page_listing_everything_is_left_out(self):
+        rows = collect(
+            '<a href="/products">All</a><a href="/collections/all">All</a><a href="/shop/mugs">Mugs</a>'
+        )
+        self.assertEqual([r["name"] for r in rows], ["Mugs"])
+
     def test_a_vague_link_is_named_after_its_address(self):
         self.assertEqual(collect('<a href="/collections/face-wash">Shop now</a>')[0]["name"], "face wash")
 
@@ -69,11 +91,29 @@ class ResolveTests(SimpleTestCase):
             [{"name": "Bags", "link": 1}, {"name": "Kits", "link": 2}],
             opens={f"{BASE}/bags": False, f"{BASE}/kits": True},
         )
-        self.assertEqual(found, {"products": ["Bags", "Kits"], "product_links": {"Kits": f"{BASE}/kits"}})
+        self.assertEqual(found, {"products": ["Kits", "Bags"], "product_links": {"Kits": f"{BASE}/kits"}})
+
+    def test_a_spare_with_a_page_takes_the_place_of_one_without(self):
+        with mock.patch(f"{SVC}._opens", return_value=True):
+            found = pl.resolve(
+                [
+                    pl.DraftProduct(name="Idea"),
+                    pl.DraftProduct(name="Bags", link=1),
+                    pl.DraftProduct(name="Kits", link=2),
+                ],
+                self.links,
+                2,
+            )
+        self.assertEqual(found["products"], ["Bags", "Kits"])
 
     def test_no_more_than_the_limit(self):
         found = self.resolve([{"name": f"P{i}"} for i in range(20)])
         self.assertEqual(len(found["products"]), pl.MAX_PRODUCTS)
+
+    def test_the_plan_sets_the_limit(self):
+        many = [pl.DraftProduct(name=f"P{i}") for i in range(20)]
+        for limit in (5, 10):
+            self.assertEqual(len(pl.resolve(many, [], limit)["products"]), limit)
 
     def test_plain_names_from_the_model_are_accepted(self):
         self.assertEqual(DraftProfile(products=["Bags"]).products[0].name, "Bags")

@@ -33,6 +33,8 @@ from django.db import transaction
 from django.utils import timezone
 from pydantic import BaseModel, Field, field_validator
 
+from apps.accounts.product_allowance import product_allowance
+
 from . import product_links
 
 logger = logging.getLogger("apps")
@@ -224,7 +226,8 @@ def search_results(brand: str, url: str) -> list[dict]:
 # ── Model ─────────────────────────────────────────────────────────────────
 
 
-def _brief(brand: str, url: str, sources: list[dict], links: list[dict]) -> str:
+def _brief(brand: str, url: str, sources: list[dict], links: list[dict], products: int) -> str:
+    wanted = products + product_links.SPARE_PRODUCTS
     listed = "\n\n".join(f"[S{i + 1}] {s['url']}\n{s['text']}" for i, s in enumerate(sources))
     return (
         f"Write a factual profile of the brand {brand} ({url}) for its owner to check.\n"
@@ -232,8 +235,14 @@ def _brief(brand: str, url: str, sources: list[dict], links: list[dict]) -> str:
         'empty ("" or []). Never fill a field from general knowledge or by guessing.\n'
         "- identity.short_description: 2-3 plain sentences on what the company does and for whom.\n"
         '- identity.industry and positioning.category: short labels, e.g. "IT services and consulting".\n'
-        f"- products: its main products or services, 6 to {product_links.MAX_PRODUCTS} when it has that many, "
-        "each with a short name. Prefer ranges or categories over single items, unless it only sells a few. "
+        f"- products: its main products or services, each with a short name: {wanted} when it has that "
+        "many, never more, the most important first. Start with its core business: what most customers "
+        f"come to it for. The first {products} together must cover the different things it sells, so no "
+        "near-duplicates there: one style, model or version of a range is part of that range, so give the "
+        "range. Between equals, prefer what it puts forward itself (the notes in LINKS: main menu, linked "
+        "often, in Google results); those notes are a hint, not a ranking. Only things it sells: no offers, "
+        "sales, gift cards, tools, calculators, learning or help pages. Prefer ranges or categories over "
+        "single items, unless it only sells a few. "
         "link = the number of the page in LINKS that is about that product, 0 when none is. "
         "Never use a page that lists everything it sells.\n"
         "- audience.primary_segment: who buys it.\n"
@@ -246,11 +255,13 @@ def _brief(brand: str, url: str, sources: list[dict], links: list[dict]) -> str:
     )
 
 
-def _ask(brand: str, url: str, sources: list[dict], links: list[dict]) -> DraftProfile | None:
+def _ask(
+    brand: str, url: str, sources: list[dict], links: list[dict], products: int = product_links.MAX_PRODUCTS
+) -> DraftProfile | None:
     from core.llm.structured import ask_structured
 
     return ask_structured(
-        _brief(brand, url, sources, links),
+        _brief(brand, url, sources, links, products),
         DraftProfile,
         tier="strong",
         max_tokens=1500,
@@ -336,7 +347,12 @@ def grounded_competitors(draft: DraftProfile, sources: list[dict], own_url: str)
 
 
 def _sections(
-    draft: DraftProfile, brand: str, url: str, sources: list[dict], links: list[dict] | None = None
+    draft: DraftProfile,
+    brand: str,
+    url: str,
+    sources: list[dict],
+    links: list[dict] | None = None,
+    products: int = product_links.MAX_PRODUCTS,
 ) -> dict:
     identity = draft.identity.model_dump()
     identity["name"] = identity.get("name") or brand  # what the owner typed wins when empty
@@ -345,7 +361,7 @@ def _sections(
         "identity": identity,
         "positioning": draft.positioning.model_dump(),
         "audience": draft.audience.model_dump(),
-        "canonical_facts": product_links.resolve(draft.products, links or []),
+        "canonical_facts": product_links.resolve(draft.products, links or [], products),
         "competitors": grounded_competitors(draft, sources, url),
         "sources": {"onboarding": [s["url"] for s in sources if s["url"]]},
     }
@@ -360,16 +376,18 @@ def _has_draft(profile) -> bool:
     return "onboarding" in (profile.sources or {}) and profile.status == profile.Status.PENDING
 
 
-def _read_sources(brand: str, url: str) -> tuple[dict, float]:
+def _read_sources(organization, brand: str, url: str) -> tuple[dict, float]:
     """(profile sections, confidence) from a fresh reading of the site and Google."""
+    products = product_allowance(organization.owner_email)["found"]
     pages, search = read_site(url), search_results(brand, url)
     sources = pages + search
-    links = pages[0].get("links", []) if pages else []
-    draft = _ask(brand, url, sources, links) if sources else None
+    links = product_links.mark_found(pages[0].get("links", []) if pages else [], search)
+    draft = _ask(brand, url, sources, links, products) if sources else None
     if draft is None:
         sections, confidence = _sections(DraftProfile(), brand, url, []), 0.0
     else:
-        sections, confidence = _sections(draft, brand, url, sources, links), _confidence(pages, search)
+        sections = _sections(draft, brand, url, sources, links, products)
+        confidence = _confidence(pages, search)
         sections["sources"] |= {"website_pages": len(pages), "search_results": len(search)}
     sections["sources"]["checked_at"] = timezone.now().isoformat()
     return sections, confidence
@@ -412,7 +430,7 @@ def _fill_gaps(profile, *, brand: str, url: str):
     """Read again and fill only what is empty; anything already there stays as it is."""
     from apps.organizations.models import BrandProfile
 
-    found, confidence = _read_sources(brand, url)
+    found, confidence = _read_sources(profile.organization, brand, url)
     if not profile.competitors:
         # Suggest for what the owner already has on the form, not only for this reading.
         for section, key in (("identity", "short_description"), ("audience", "target_markets")):
@@ -452,7 +470,7 @@ def draft_profile(organization, *, brand: str, url: str):
         return existing  # never clobber approval
     if existing and _has_draft(existing):
         return _fill_gaps(existing, brand=brand, url=url) if _due(existing) else existing
-    sections, confidence = _read_sources(brand, url)
+    sections, confidence = _read_sources(organization, brand, url)
     sections = _with_suggestions(sections, brand, url)
     profile, _ = BrandProfile.objects.update_or_create(
         organization=organization,

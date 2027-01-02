@@ -1,11 +1,35 @@
 """The first-visit popup: cited sites split into those we sell and those we can ask for."""
 
-from apps.analyzer.models import AnalysisRun, PromptCitation, PromptResult, PromptTrack
+from unittest.mock import patch
+
+from apps.analyzer.models import (
+    AnalysisRun,
+    DomainCategory,
+    DomainTopic,
+    PromptCitation,
+    PromptResult,
+    PromptTrack,
+)
+from apps.analyzer.services import cited_sites
 
 from .test_marketplace import OWNER, _as, _Base
 
 
 class CitedSitesTests(_Base):
+    def setUp(self):
+        super().setUp()
+        for target in ("gap_match._label_in_background", "domain_categories._classify_in_background"):
+            patcher = patch(f"apps.analyzer.services.{target}")
+            self.label = patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def finish(self):
+        AnalysisRun.objects.filter(pk=self.run.pk).update(status=AnalysisRun.Status.COMPLETE)
+
+    def known(self, domain, category, topics=()):
+        DomainCategory.objects.create(domain=domain, category=category, source="model")
+        DomainTopic.objects.create(domain=domain, topics=list(topics))
+
     def _answer(self, prompt, domains, *, engine="chatgpt", named=False, **flags):
         track, _ = PromptTrack.objects.get_or_create(analysis_run=self.run, prompt_text=prompt)
         result = PromptResult.objects.create(
@@ -51,6 +75,42 @@ class CitedSitesTests(_Base):
         body = self.get()
         self.assertEqual((body["total"], body["on_request"]["count"]), (1, 1))
         self.assertNotIn("amazon.in", str(body))
+
+    def test_company_sites_are_never_on_request(self):
+        for domain, kind in (("slack.com", "vendors"), ("nicheblog.net", "blogs")):
+            self.known(domain, kind)
+        self._answer("best cases", ["slack.com", "g2.com", "nicheblog.net", "reddit.com"])
+        self.finish()
+        body = self.get()
+        self.assertEqual({s["domain"] for s in body["on_request"]["sites"]}, {"nicheblog.net", "reddit.com"})
+        self.assertEqual(body["total"], 2)
+        self.assertNotIn("slack.com", str(body))
+
+    def test_a_similar_site_we_sell_stands_in_for_one_nobody_can_get(self):
+        self.cheap.niche_tags = ["Software"]
+        self.cheap.save()
+        self.known("slack.com", "vendors", ["Software"])
+        self.known("glean.com", "vendors", ["Software"])
+        self._answer("best cases", ["slack.com", "glean.com", "amazon.in"])
+        self.finish()
+        body = self.get()
+        self.assertEqual(body["available"]["count"], 1)
+        site = body["available"]["sites"][0]
+        self.assertEqual((site["domain"], site["like"]), ("techblog.com", "glean.com"))
+        self.assertEqual((body["total"], body["on_request"]["count"]), (1, 0))
+
+    def test_waits_while_new_sites_are_labelled_but_not_forever(self):
+        self._answer("best cases", ["new.net"])
+        self.assertFalse(self.get()["sorting"])  # not the first analysis yet: no popup to wait for
+        self.label.assert_not_called()
+        self.finish()
+        self.assertTrue(self.get()["sorting"])
+        self.label.assert_called()
+        with patch.object(cited_sites, "SORTING_SECONDS", -1):
+            body = self.get()
+        self.assertEqual((body["sorting"], body["on_request"]["count"]), (False, 1))
+        self.known("new.net", "blogs")
+        self.assertFalse(self.get()["sorting"])
 
     def test_prompts_that_name_the_brand_dont_count(self):
         self._answer("best cases", ["reviews.net"], named=True)
